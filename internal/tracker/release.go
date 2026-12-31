@@ -16,6 +16,7 @@ import (
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 // The labels of Proofmill, see docs/reference/proofmill.md. Only Release sets one of them.
@@ -33,6 +34,8 @@ var (
 	ErrNotPublished = errors.New("the present plan is not published")
 	// ErrNotShown means that the session has another plan or repo than the release names. GitHub was not called.
 	ErrNotShown = errors.New("the session has another plan or another repo")
+	// ErrNoProofmill means that the repo is on GitLab. Proofmill knows only GitHub. No tracker was called.
+	ErrNoProofmill = errors.New("Proofmill works only with GitHub")
 )
 
 // NotReleasable is a key that cannot be released. GitHub was not called.
@@ -94,6 +97,8 @@ func CheckRelease(sess *session.Session, r ReleaseRequest) error {
 	switch {
 	case sess.Plan == nil:
 		return fmt.Errorf("%w: there is no plan", ErrNotPublished)
+	case issue.IsGitLab(sess.Repo):
+		return ErrNoProofmill
 	case plan.Hash(*sess.Plan) != r.Hash, sess.Repo == "", sess.Repo != r.Repo:
 		return ErrNotShown
 	case sess.Stage != session.StagePublished:

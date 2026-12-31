@@ -11,6 +11,7 @@ With a key of Anthropic:
 export ANTHROPIC_API_KEY=...            # your key
 export IDEAMILL_MODEL=...               # the name of a model
 export IDEAMILL_GITHUB_TOKEN=...        # to publish tickets and to read private repos
+export IDEAMILL_GITLAB_TOKEN=...        # only to publish to GitLab
 docker compose up
 ```
 
@@ -26,6 +27,16 @@ docker compose up
 `localhost` inside the container is the container itself; `host.docker.internal` is your machine. On Linux the model server must also
 listen on the address of the Docker bridge, not only on `127.0.0.1`. The page then names `host.docker.internal` as the place that gets
 your words.
+
+For a GitLab server of your own set `IDEAMILL_GITLAB_URL` to its address. If it has a private certificate, put the PEM file into the
+container with a file `compose.override.yaml`, and set `IDEAMILL_GITLAB_CA=/gitlab-ca.pem`. User 65532 must be able to read it:
+
+```yaml
+services:
+  ideamill:
+    volumes:
+      - ./gitlab-ca.pem:/gitlab-ca.pem:ro
+```
 
 The settings can also stand in a file `.env` beside `compose.yaml`. Git and the image leave it out.
 
@@ -43,7 +54,7 @@ The faster way on a Mac is `whisper-server` from Homebrew together with `ideamil
 
 ## Check the parts
 
-`ideamill doctor` checks model, speech, GitHub and the data folder and says for each what to do. It ends with 1 if one needs
+`ideamill doctor` checks model, speech, GitHub and the data folder, but not GitLab, and says for each what to do. It ends with 1 if one needs
 something, and never shows a key. While Ideamill runs:
 
 ```bash

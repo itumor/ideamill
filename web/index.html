@@ -62,9 +62,9 @@
       <section id="repo" aria-labelledby="repo-title">
         <h3 id="repo-title">Repo</h3>
         <form id="repo-form" aria-labelledby="repo-title">
-          <label for="repo-name">Repo on GitHub that the idea is about, as owner/name</label>
+          <label for="repo-name">Repo that the idea is about: owner/name on GitHub, or gitlab.com/group/project on GitLab</label>
           <input id="repo-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="repo-help">
-          <p id="repo-help" class="empty">Leave it empty if there is none. Ideamill reads README, AGENTS.md or CLAUDE.md, the names of files, the languages and the open issues, and gives them to the model.</p>
+          <p id="repo-help" class="empty">Leave it empty if there is none. Ideamill reads README, AGENTS.md or CLAUDE.md, the names of files, the languages and the open issues of a repo on GitHub, and gives them to the model. A project on GitLab is only chosen for publishing.</p>
           <button id="repo-send" type="submit">Read the repo</button>
         </form>
         <p id="repo-working" role="status"></p>

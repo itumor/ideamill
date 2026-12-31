@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -14,10 +13,11 @@ import (
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const (
-	publishBase = 5 * time.Minute // for what is read, and for a wait that GitHub asks for
+	publishBase = 5 * time.Minute // for what is read, and for a wait that the tracker asks for
 	// The client pauses one second between two writes, and each needs time for its answer.
 	publishWrite = 3 * time.Second
 )
@@ -39,7 +39,7 @@ type publishReport struct {
 }
 
 // publishPlan publishes the plan with the hash and to the repo that the page showed. Nothing
-// goes to GitHub before the session was found to have both, and an approval of that plan.
+// goes to the tracker before the session was found to have both, and an approval of that plan.
 func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		DryRun *bool  `json:"dry_run"`
@@ -81,14 +81,16 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 		writePublishError(w, in.Repo, err)
 		return
 	}
-	client, err := s.openPublisher()
+	if issue.IsGitLab(in.Repo) {
+		if problem := s.otherGitLab(in.Repo); problem != "" {
+			writeError(w, http.StatusConflict, problem)
+			return
+		}
+	}
+	client, err := s.openTracker(in.Repo)
 	if err != nil {
 		log.Printf("publish: %v", err) // names the variable, never the token
-		sentence := "Set " + github.TokenVariable + " to a token that may write issues and start Ideamill again: the variable is missing."
-		if strings.TrimSpace(os.Getenv(github.TokenVariable)) != "" {
-			sentence = "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token."
-		}
-		writeError(w, http.StatusServiceUnavailable, sentence)
+		writeError(w, http.StatusServiceUnavailable, placeOf(in.Repo).noClient())
 		return
 	}
 
@@ -113,6 +115,12 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
+// publishClient is what the server needs of a tracker.
+type publishClient interface {
+	tracker.Client
+	IsPublic(ctx context.Context, repo string) (bool, error)
+}
+
 // checkedClient looks at the session again at the first call of tracker.Publish, which has read
 // the session by then. So Publish cannot work with a plan or a repo that the person did not see.
 type checkedClient struct {
@@ -120,9 +128,9 @@ type checkedClient struct {
 	check func() error
 }
 
-func (c checkedClient) Viewer(ctx context.Context) (github.User, error) {
+func (c checkedClient) Viewer(ctx context.Context) (issue.User, error) {
 	if err := c.check(); err != nil {
-		return github.User{}, err
+		return issue.User{}, err
 	}
 	return c.Client.Viewer(ctx)
 }
@@ -157,9 +165,10 @@ func publishLimit(p plan.Plan) time.Duration {
 }
 
 func writePublishError(w http.ResponseWriter, repo string, err error) {
-	var failed *github.Error
+	at := placeOf(repo)
+	var failed *issue.Error
 	called := errors.As(err, &failed)
-	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: publishing stopped. What is on GitHub already is not created twice."
+	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: publishing stopped. What is on "+at.name+" already is not created twice."
 	switch {
 	case errors.Is(err, errPlanChanged):
 		writePlanError(w, err)
@@ -177,16 +186,16 @@ func writePublishError(w http.ResponseWriter, repo string, err error) {
 		status, sentence = http.StatusConflict, "Pick the repo again that this session was published to: its issues are in another one."
 	case errors.Is(err, tracker.ErrChanged):
 		status, sentence = http.StatusConflict, "Look at the plan and the repo, approve the plan and publish again: they were changed while the issues were written."
-	case errors.Is(err, github.ErrNoRepo):
-		status, sentence = http.StatusNotFound, "Check the name, and that the token in "+github.TokenVariable+" may read the repo: GitHub shows no repo "+repo+"."
-	case errors.Is(err, github.ErrToken):
-		sentence = "Check " + github.TokenVariable + " and start Ideamill again: GitHub does not accept the token."
+	case isNoRepo(err):
+		status, sentence = http.StatusNotFound, "Check the name, and that the token in "+at.variable+" may read the repo: "+at.name+" shows no repo "+repo+"."
+	case errors.Is(err, issue.ErrToken):
+		sentence = "Check " + at.variable + " and start Ideamill again: " + at.name + " does not accept the token."
 	case errors.Is(err, context.DeadlineExceeded):
-		status, sentence = http.StatusGatewayTimeout, "Go on: GitHub took too long. What is there already is not created twice."
-	case errors.Is(err, github.ErrLimit):
-		status, sentence = http.StatusServiceUnavailable, "Go on later: GitHub allows no more calls now. What is there already is not created twice."
+		status, sentence = http.StatusGatewayTimeout, "Go on: "+at.name+" took too long. What is there already is not created twice."
+	case errors.Is(err, issue.ErrLimit):
+		status, sentence = http.StatusServiceUnavailable, "Go on later: "+at.name+" allows no more calls now. What is there already is not created twice."
 	case called && (failed.Status == http.StatusForbidden || failed.Status == http.StatusNotFound):
-		sentence = "Give the token in " + github.TokenVariable + " the right to write issues in " + repo + ": GitHub refused it."
+		sentence = at.refused(repo)
 	case called && failed.Status == http.StatusGone:
 		sentence = "Turn on the issues of " + repo + " in its settings on GitHub: they are turned off."
 	}

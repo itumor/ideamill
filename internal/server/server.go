@@ -25,6 +25,7 @@ import (
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/gitlab"
 )
 
 const (
@@ -47,6 +48,9 @@ type Config struct {
 	Whisper string // address of the whisper.cpp server, empty for no speech
 
 	WhisperRemote bool // allows a Whisper outside this machine
+
+	GitLabURL string // address of the GitLab server, empty for GitLab.com
+	GitLabCA  string // PEM file with a private certificate of that server, empty for none
 }
 
 // Server holds what the routes share.
@@ -64,7 +68,8 @@ type Server struct {
 	openGitHub func() (*github.Reader, error) // reads the token at each use, so that no field holds it
 
 	openPublisher func() (*github.Client, error) // the same for the client that writes
-	publishing    sync.Map                       // ids of the sessions that are being published
+	openGitLab    func() (*gitlab.Client, error)
+	publishing    sync.Map // ids of the sessions that are being published
 
 	roundsMu sync.Mutex      // guards rounds
 	rounds   map[string]bool // ids of the sessions in which a round runs
@@ -115,6 +120,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	if _, err := newProvider(cfg); err != nil {
 		return err
+	}
+	if err := gitlab.Check(cfg.GitLabURL, cfg.GitLabCA); err != nil {
+		return fmt.Errorf("check --gitlab-url and --gitlab-ca: %w", err)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)

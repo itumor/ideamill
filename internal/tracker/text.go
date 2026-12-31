@@ -45,12 +45,12 @@ func textHash(title, body string) string {
 }
 
 // epicBody is the text of an epic.
-func epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string {
+func (k *kind) epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string {
 	var b strings.Builder
-	paragraph(&b, "Goal", e.Goal)
+	k.paragraph(&b, "Goal", e.Goal)
 	for _, m := range milestones {
 		if m.Key == e.Milestone {
-			paragraph(&b, "Milestone", strings.TrimSuffix(m.Title+": "+m.Goal, ": "))
+			k.paragraph(&b, "Milestone", strings.TrimSuffix(m.Title+": "+m.Goal, ": "))
 			break
 		}
 	}
@@ -60,22 +60,22 @@ func epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string
 
 // ticketBody is the text of a ticket. waits are the references to the tickets that must be done first, and like
 // those to old issues that a person linked it to. Both are written by us.
-func ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string, like ...string) string {
+func (k *kind) ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string, like ...string) string {
 	var b strings.Builder
-	paragraph(&b, "Goal", t.Goal)
-	list(&b, "What to build", "- ", clean(t.Build))
-	list(&b, "Done when", "- [ ] ", clean(t.Acceptance))
-	list(&b, "Tests", "- ", clean(t.Tests))
-	list(&b, "Not in this ticket", "- ", clean(t.NotIn))
+	k.paragraph(&b, "Goal", t.Goal)
+	list(&b, "What to build", "- ", k.clean(t.Build))
+	list(&b, "Done when", "- [ ] ", k.clean(t.Acceptance))
+	list(&b, "Tests", "- ", k.clean(t.Tests))
+	list(&b, "Not in this ticket", "- ", k.clean(t.NotIn))
 	list(&b, "Waits for", "- ", waits)
 	list(&b, "Looks like", "- ", like)
-	list(&b, "Assumptions", "- ", clean(assumptions))
+	list(&b, "Assumptions", "- ", k.clean(assumptions))
 	b.WriteString(marker(sessionID, t.Key))
 	return b.String()
 }
 
-func paragraph(b *strings.Builder, heading, text string) {
-	if text = markdown(text); text != "" {
+func (k *kind) paragraph(b *strings.Builder, heading, text string) {
+	if text = k.markdown(text); text != "" {
 		fmt.Fprintf(b, "## %s\n\n%s\n\n", heading, text)
 	}
 }
@@ -92,21 +92,21 @@ func list(b *strings.Builder, heading, bullet string, items []string) {
 	b.WriteString("\n")
 }
 
-func clean(items []string) []string {
+func (k *kind) clean(items []string) []string {
 	var out []string
 	for _, item := range items {
-		if item = markdown(item); item != "" {
+		if item = k.markdown(item); item != "" {
 			out = append(out, item)
 		}
 	}
 	return out
 }
 
-// title makes a title of GitHub from the text of a model. Titles are not Markdown, so escapes would be seen.
-func title(s string) string {
-	s = defuse(oneLine(s))
-	if runes := []rune(s); len(runes) > maxTitle {
-		s = strings.TrimSpace(string(runes[:maxTitle-1])) + "…"
+// title makes a title from the text of a model. Titles are not Markdown, so escapes would be seen.
+func (k *kind) title(s string) string {
+	s = k.defuse(oneLine(s))
+	if runes := []rune(s); len(runes) > k.maxTitle {
+		s = strings.TrimSpace(string(runes[:k.maxTitle-1])) + "…"
 	}
 	return s
 }
@@ -114,15 +114,15 @@ func title(s string) string {
 var (
 	// startsBlock finds what is Markdown only at the start of a line: headings, lists and rules.
 	startsBlock = regexp.MustCompile(`^([0-9]*)([-+=#.)])`)
-	escapes     = strings.NewReplacer(
+	escaped     = []string{
 		"&", "&amp;", "<", "&lt;", ">", "&gt;", // no HTML, also not in the raw text
 		`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "~", `\~`, "|", `\|`, "[", `\[`, "]", `\]`,
-	)
+	}
 )
 
 // markdown makes one line that shows the text of a model as it is, wherever it stands in a body.
-func markdown(s string) string {
-	s = escapes.Replace(defuse(oneLine(s)))
+func (k *kind) markdown(s string) string {
+	s = k.escapes.Replace(k.defuse(oneLine(s)))
 	return startsBlock.ReplaceAllString(s, `$1\$2`)
 }
 
@@ -148,4 +148,47 @@ func defuse(s string) string {
 	s = strings.ReplaceAll(s, "@", "@"+zeroWidth)
 	s = reference.ReplaceAllString(s, "${1}"+zeroWidth+"${2}")
 	return strings.TrimSuffix(s, zeroWidth)
+}
+
+var (
+	// addressGitLab finds the end of the address of an issue and its like, from which GitLab makes a reference.
+	addressGitLab = regexp.MustCompile(`(?i)(/(?:issues|work_items|merge_requests|epics|milestones|snippets)/)([0-9])`)
+	// signlessGitLab finds the other references that have no sign: GL-1, [issue:1] and the /-/ of newer addresses.
+	signlessGitLab = regexp.MustCompile(`(?i)(\bGL-|\[|/-)([0-9]|[a-z_]+:|/)`)
+)
+
+// signsGitLab begin a mention or a reference: @name, #issue, !merge request, &epic, ~label, %milestone and $snippet.
+const signsGitLab = "@#!&~%$"
+
+// defuseGitLab breaks mentions, references and quick actions, and looks the same. A line that begins with / is
+// a command to GitLab, such as /close. Names can follow a sign as well as numbers, so every sign is broken.
+func defuseGitLab(s string) string {
+	s = addressGitLab.ReplaceAllString(s, "${1}"+zeroWidth+"${2}")
+	s = signlessGitLab.ReplaceAllString(s, "${1}"+zeroWidth+"${2}")
+	var b strings.Builder
+	if strings.HasPrefix(s, "/") {
+		b.WriteString(zeroWidth)
+	}
+	broken := false // the last character was a sign
+	for _, r := range s {
+		if broken && r != ' ' && !strings.ContainsRune(zeroWidth, r) {
+			b.WriteString(zeroWidth)
+		}
+		b.WriteRune(r)
+		broken = strings.ContainsRune(signsGitLab, r)
+	}
+	return b.String()
+}
+
+// The texts of GitHub, for which the release and the tests ask by these names.
+
+func title(s string) string    { return gitHub.title(s) }
+func markdown(s string) string { return gitHub.markdown(s) }
+
+func epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string {
+	return gitHub.epicBody(sessionID, e, milestones)
+}
+
+func ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string, like ...string) string {
+	return gitHub.ticketBody(sessionID, t, waits, assumptions, like...)
 }

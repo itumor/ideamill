@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/itumor/ideamill/internal/plan"
@@ -69,11 +67,7 @@ func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 	client, err := s.openPublisher()
 	if err != nil {
 		log.Printf("release: %v", err) // names the variable, never the token
-		sentence := "Set " + github.TokenVariable + " to a token that may write issues and start Ideamill again: the variable is missing."
-		if strings.TrimSpace(os.Getenv(github.TokenVariable)) != "" {
-			sentence = "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token."
-		}
-		writeError(w, http.StatusServiceUnavailable, sentence)
+		writeError(w, http.StatusServiceUnavailable, placeOf(in.Repo).noClient())
 		return
 	}
 
@@ -126,6 +120,8 @@ func writeReleaseError(w http.ResponseWriter, repo string, err error) {
 		status, sentence = http.StatusUnprocessableEntity, fmt.Sprintf("Choose only tickets that are ready: %q cannot be released, because %s.", refused.Key, refused.Reason)
 	case errors.Is(err, tracker.ErrNotPublished), errors.Is(err, tracker.ErrNotApproved):
 		status, sentence = http.StatusConflict, "Approve and publish the plan first: only tickets of a published plan can be built."
+	case errors.Is(err, tracker.ErrNoProofmill):
+		status, sentence = http.StatusConflict, "Hand over the tickets in another way: Proofmill works only with GitHub, and this session is on GitLab."
 	case errors.Is(err, tracker.ErrNotShown):
 		status, sentence = http.StatusConflict, "Look at the plan and the repo again, then choose the tickets: they are not the ones that the page showed."
 	case errors.Is(err, tracker.ErrBusy):

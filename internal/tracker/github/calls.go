@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const (
@@ -20,58 +22,23 @@ const (
 	maxLabelName = 50
 )
 
-// IssueID is the field "id" of an issue. Links between issues need it. It is not the number that people see.
-type IssueID int64
-
-// User is an account on GitHub. The id stays when the login changes.
-type User struct {
-	ID    int64  `json:"id"`
-	Login string `json:"login"`
-}
-
-// Issue is an issue, or a pull request where PullRequest is set.
-type Issue struct {
-	ID          IssueID      `json:"id"`
-	Number      int          `json:"number"`
-	Title       string       `json:"title"`
-	Body        string       `json:"body"`
-	State       string       `json:"state"`        // open or closed
-	StateReason string       `json:"state_reason"` // such as completed or not_planned
-	URL         string       `json:"html_url"`
-	User        User         `json:"user"` // the author; empty when the account is gone
-	Labels      []Label      `json:"labels"`
-	Created     time.Time    `json:"created_at"`
-	Updated     time.Time    `json:"updated_at"`
-	Closed      *time.Time   `json:"closed_at"`
-	PullRequest *PullRequest `json:"pull_request"`
-}
-
-// PullRequest is what an issue says about the pull request that it is.
-type PullRequest struct {
-	URL    string     `json:"html_url"`
-	Merged *time.Time `json:"merged_at"`
-}
-
-// Label is a label of a repo.
-type Label struct {
-	Name        string `json:"name"`
-	Color       string `json:"color"` // six hex digits without #
-	Description string `json:"description"`
-}
-
-// NewIssue is an issue to create.
-type NewIssue struct {
-	Title  string   `json:"title"`
-	Body   string   `json:"body"`
-	Labels []string `json:"labels,omitempty"`
-}
-
-// IssueChange is what to change in an issue. A nil field stays as it is.
-type IssueChange struct {
-	Title *string `json:"title,omitempty"`
-	Body  *string `json:"body,omitempty"`
-	State *string `json:"state,omitempty"` // open or closed
-}
+// The types that all trackers share, see package issue.
+type (
+	// IssueID is the field "id" of an issue. Links between issues need it. It is not the number that people see.
+	IssueID = issue.ID
+	// User is an account on GitHub. The id stays when the login changes.
+	User = issue.User
+	// Issue is an issue, or a pull request where PullRequest is set.
+	Issue = issue.Issue
+	// PullRequest is what an issue says about the pull request that it is.
+	PullRequest = issue.PullRequest
+	// Label is a label of a repo.
+	Label = issue.Label
+	// NewIssue is an issue to create.
+	NewIssue = issue.New
+	// IssueChange is what to change in an issue. A nil field stays as it is.
+	IssueChange = issue.Change
+)
 
 // Event is one entry in the timeline of an issue.
 type Event struct {
@@ -221,7 +188,7 @@ func (c *Client) CreateLabel(ctx context.Context, repo string, label Label) erro
 	}
 	err = c.do(ctx, r, nil)
 	var e *Error
-	if errors.As(err, &e) && e.Status == http.StatusUnprocessableEntity && e.exists {
+	if errors.As(err, &e) && e.Status == http.StatusUnprocessableEntity && e.Exists {
 		return nil
 	}
 	return err
