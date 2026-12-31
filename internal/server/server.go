@@ -19,6 +19,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/itumor/ideamill/internal/speech"
 )
 
 const (
@@ -37,7 +39,9 @@ type Config struct {
 	Data    string // folder of the sessions
 	LLM     string // name of the model provider
 	Model   string
-	Whisper string // address of the whisper.cpp server
+	Whisper string // address of the whisper.cpp server, empty for no speech
+
+	WhisperRemote bool // allows a Whisper outside this machine
 }
 
 // Server holds what the routes share.
@@ -45,6 +49,8 @@ type Server struct {
 	cfg  Config
 	mux  *http.ServeMux
 	self self
+
+	speech *speech.Client // nil without a whisper server
 }
 
 var parts []func(*Server)
@@ -78,9 +84,12 @@ func (s *Server) handler() http.Handler {
 	return secureHeaders(s.self.guard(s.mux))
 }
 
-// Run creates the data folder, listens, writes the address of the page to out
-// and serves until ctx ends. It returns nil after such an end.
+// Run checks the settings, creates the data folder, listens, writes the address
+// of the page to out and serves until ctx ends. It returns nil after such an end.
 func Run(ctx context.Context, cfg Config, out io.Writer) error {
+	if _, err := newSpeech(cfg); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)
 	}

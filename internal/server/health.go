@@ -10,11 +10,15 @@ func init() {
 
 type health struct {
 	OK     bool   `json:"ok"`
-	Speech bool   `json:"speech"` // false until the part speech exists
+	Speech bool   `json:"speech"` // whether the whisper server answers now
 	LLM    string `json:"llm"`
 	GitHub bool   `json:"github"` // false until the part tracker exists
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, health{OK: true, LLM: s.cfg.LLM})
+	writeJSON(w, http.StatusOK, health{
+		OK:     true,
+		Speech: s.speech != nil && s.speech.Answers(r.Context()),
+		LLM:    s.cfg.LLM,
+	})
 }
