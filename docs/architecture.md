@@ -7,7 +7,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
                                  |-- notes      file or pasted text -> plain text
                                  |-- interview  one round of questions        --> llm
-                                 |-- plan       types, check and order of a plan, no model
+                                 |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
@@ -161,6 +161,51 @@ type Ticket struct {
 	Covers     []string `json:"covers"`     // items of brief.in_scope, word for word
 }
 ```
+
+The requirements of a plan have types of their own, beside `plan.Plan`. They are not stored, shown or written to files yet.
+
+```go
+package plan
+
+type Spec struct {
+	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
+	Requirements []Requirement `json:"requirements"`
+}
+
+type Requirement struct {
+	ID        string     `json:"id"`   // R1, given by Go and never given again
+	Epic      string     `json:"epic"` // key of the epic
+	Name      string     `json:"name"` // unique in the epic
+	Kind      string     `json:"kind"` // functional, quality, security, privacy, compatibility, operation
+	Text      string     `json:"text"` // with SHALL or MUST, at most 500 characters
+	Critical  bool       `json:"critical"`
+	From      []int      `json:"from"` // numbers of statements
+	Scenarios []Scenario `json:"scenarios"`
+}
+
+type Scenario struct {
+	ID    string      `json:"id"` // R1.1
+	Name  string      `json:"name"`
+	Given []string    `json:"given"`
+	When  []string    `json:"when"`
+	Then  []string    `json:"then"`
+	Of    []Criterion `json:"of"`    // the criteria that it carries
+	Test  string      `json:"test"`  // how it is checked
+	Plain bool        `json:"plain"` // Go wrote it without a model
+}
+
+type Criterion struct{ Ticket, Text string } // JSON: ticket, text; the key of the ticket and the criterion word for word
+```
+
+- **`plan.Complete(plan, spec)`** returns the specification with a plain requirement for each criterion that no scenario carries, so a
+  second run changes nothing. If `plan.Split` understands the criterion, its condition and its result are the steps. Otherwise they are
+  WHEN `the ticket "<title>" is checked` and THEN the criterion. A text of more than 500 characters becomes a sentence that points to the
+  scenario, where the whole criterion stands. A new number is higher than `last` and than every number that is there.
+- **`plan.CheckSpec(plan, spec)`** returns problems like `plan.Check`; `key` is the number of the requirement or the scenario, or the key of
+  the ticket. It finds criteria without a scenario, scenarios and requirements without a source, unknown epics, tickets and criteria,
+  equal names in one epic, missing scenarios and steps, texts that are too long or have neither SHALL nor MUST, and wrong or doubled
+  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem.
+- **`plan.Split`** is the rule that takes a criterion apart into one condition and one result. `internal/openspec` uses the same one.
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
 the scope and the open points. `plan.Check` wants each open point word for word in `open` of at least one ticket.
@@ -344,7 +389,7 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
-  becomes a requirement with SHALL and a scenario, in its own words. Go decides this with fixed English rules, not a model.
+  becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
   "Y when X" counts only if Y is surely complete without the rest: in "A person can set when the mail is sent" there is no condition.
 - **Nothing is invented.** Every other criterion, also one that makes a requirement of more than 500 characters, stands with the key of its
   ticket in `design.md` below Risks / Trade-offs. So does an epic without any requirement, which gets no `spec.md`. A plan without any
