@@ -275,3 +275,45 @@ func TestSpecNumbersAreNeverGivenAgain(t *testing.T) {
 	now = getSpec(t, s, id)
 	want(10, "R7", "R8", "R9", "R10")
 }
+
+func TestScenarioNumbersAreNeverGivenAgain(t *testing.T) {
+	s := sessionServer(t)
+	id, now := specified(t, s)
+	// put stores R1 with these scenarios and returns the numbers that they have then.
+	put := func(ids ...string) []string {
+		t.Helper()
+		next := getSpec(t, s, id).Spec
+		first := next.Requirements[0].Scenarios[0]
+		next.Requirements[0].Scenarios = nil
+		for _, number := range ids {
+			one := first
+			one.ID, one.Name = number, "Case "+number
+			next.Requirements[0].Scenarios = append(next.Requirements[0].Scenarios, one)
+		}
+		now = answer[specReport](t, putSpec(t, s, id, now.Hash, now.SpecHash, next), http.StatusOK)
+		got := []string{}
+		for _, one := range now.Spec.Requirements[0].Scenarios {
+			got = append(got, one.ID)
+		}
+		return got
+	}
+	for _, step := range []struct{ send, want []string }{
+		{[]string{"R1.1", "R1.2"}, []string{"R1.1", "R1.2"}},
+		{[]string{"R1.1"}, []string{"R1.1"}},
+		{[]string{"R1.1", "R1.2"}, []string{"R1.1", "R1.3"}}, // R1.2 was something else
+	} {
+		if got := put(step.send...); !slices.Equal(got, step.want) {
+			t.Fatalf("%v became %v, want %v", step.send, got, step.want)
+		}
+	}
+
+	// It holds too when the plan changed between the two.
+	put("R1.1")
+	p := goodPlan()
+	p.Summary = "Another summary"
+	save(t, s, id, p)
+	now = getSpec(t, s, id)
+	if got := put("R1.1", "R1.3"); !slices.Equal(got, []string{"R1.1", "R1.4"}) {
+		t.Errorf("after a change of the plan: %v, want R1.1 and R1.4", got)
+	}
+}

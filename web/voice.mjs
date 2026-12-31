@@ -1,7 +1,8 @@
 // Speaking instead of typing: the microphone button and the space bar. The words go into the
 // message field, and from there the same way as typed ones. In a conversation Ideamill also
 // reads its answers aloud and opens the microphone by itself. A second button does the same for
-// an instruction about the plan, which is never sent by itself and is no part of a conversation.
+// an instruction about the plan, and a third one for feedback about the result. Their words are never
+// sent by themselves and are no part of a conversation.
 import { inPieces, meaningOf, startConversation, textToRead, watchSilence } from "./conversation.mjs";
 import { onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
@@ -32,7 +33,10 @@ const placeOf = (name, field) => ({
   button: $(name), words: $(`${name}-words`), level: $(`${name}-level`), news: $(`${name}-news`), problem: $(`${name}-problem`), field: $(field),
 });
 const message = placeOf("speak", "message");
-const instruction = placeOf("instruct-speak", "instruct");
+// What the person presses when the words in the field are right.
+const instruction = { ...placeOf("instruct-speak", "instruct"), send: "Show the changes" };
+const feedback = { ...placeOf("feedback-speak", "feedback-text"), send: "Send what I think" };
+const places = [message, instruction, feedback];
 const { button, field } = message;
 
 let state = "ready";
@@ -70,17 +74,18 @@ function say(text, problem = "", at = message) {
   at.problem.textContent = problem;
 }
 
-const isInstructing = () => run !== null && place === instruction;
+// isApart tells whether the recording is for a field outside of the interview.
+const isApart = () => run !== null && place !== message;
 
 function press(at) {
   if (state !== "ready" && at !== place) say("Finish the other recording first, or press Escape to cancel it.", "", at);
   else if (state === "listening") stopByHand();
   else if (state === "starting") cancel();
   else if (state === "ready" && !opening && !$("session").hidden) {
-    if (at === instruction) {
+    if (at !== message) {
       conversation.tell("leave"); // Ideamill may be reading aloud
       keepAndSay();
-      speak(instruction);
+      speak(at);
     } else if (conversation.state() === "off") speak();
     else conversation.tell("talk");
   }
@@ -247,8 +252,8 @@ function insert(text, edited, at) {
   }
   const draft = at.field.value;
   at.field.value = draft === "" || /\s$/.test(draft) ? draft + text : `${draft} ${text}`;
-  if (at === instruction) {
-    say("Your words are in the field. Press Show the changes when they are right.", "", at);
+  if (at !== message) {
+    say(`Your words are in the field. Press ${at.send} when they are right.`, "", at);
     return;
   }
   // Who typed while speaking may not be done with it.
@@ -290,7 +295,7 @@ function usesSpace(element) {
   return element !== button && Boolean(element?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(element?.tagName));
 }
 
-for (const at of [message, instruction]) {
+for (const at of places) {
   at.button.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     at.button.setPointerCapture(event.pointerId); // the finger may slip off
@@ -310,7 +315,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (run) cancel();
     else keepAndSay();
-  } else if (event.key === "Enter" && event.repeat && [button, instruction.button].includes(document.activeElement)) {
+  } else if (event.key === "Enter" && event.repeat && places.some((at) => at.button === document.activeElement)) {
     event.preventDefault(); // a held key would start and stop all the time
   } else if (event.key === " " && spaceDown) {
     event.preventDefault(); // the key repeats while it is held
@@ -364,7 +369,7 @@ function setConversation(on) {
     return;
   }
   conversation.tell("on");
-  if (isInstructing()) return;
+  if (isApart()) return;
   // A recording that runs already belongs to the conversation now.
   if (run) conversation.tell("talk");
   if (state === "writing") conversation.tell("heard");
@@ -393,7 +398,7 @@ if (synth) {
     const { checked } = $("conversation-on");
     chooseConversation(checked);
     // Start with what the person is asked now. Without an answer they begin.
-    if (checked && !opening && !isInstructing() && latest?.id === openID() && latest.text) conversation.tell("answer", latest);
+    if (checked && !opening && !isApart() && latest?.id === openID() && latest.text) conversation.tell("answer", latest);
   });
   $("conversation-stop").addEventListener("click", () => {
     $("conversation-on").focus(); // the button goes away
@@ -404,7 +409,7 @@ if (synth) {
 onAnswer((answer) => {
   latest = answer;
   if (!answer?.fresh || answer.id !== openID()) return;
-  if (isInstructing()) return; // nothing is read into the instruction
+  if (isApart()) return; // nothing is read into the recording
   // Who used a button instead of speaking hears the answer too, with the microphone closed.
   if (conversation.state() === "listening" && !run?.heard()) cancel();
   conversation.tell("answer", answer);

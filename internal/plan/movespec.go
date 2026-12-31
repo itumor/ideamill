@@ -11,8 +11,9 @@ import (
 // that a typed number cannot use up the ones that Go still has to give.
 const highestNumber = 1_000_000
 
-// ErrSpecNumber means that a specification has a number that is too high to go on from.
-var ErrSpecNumber = errors.New("the number of a requirement is too high")
+// ErrSpecNumber means that a specification has a number that is too high to go on from,
+// of a requirement or of a scenario.
+var ErrSpecNumber = errors.New("a number of the specification is too high")
 
 // MoveSpec returns the specification for a plan that was changed. References to criteria that the
 // plan does not have go away, then requirements without any criterion, and Complete adds what is
@@ -41,35 +42,91 @@ func MoveSpec(plan Plan, spec Spec) Spec {
 }
 
 // ReplaceSpec returns the specification that a person wrote in place of old, completed for the
-// plan. Last never falls below a number that was given. A requirement that comes with the number
-// of one that is gone gets a new number. It changes none of its arguments.
-func ReplaceSpec(plan Plan, old, next Spec) (Spec, error) {
+// plan. Last never falls below a number that was given. A requirement or a scenario gets a new
+// number if its own is missing, wrong or doubled, or belonged to one that is gone. lastScenarios is
+// what LastScenarios returned for the specifications before. It changes none of its arguments.
+func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec, error) {
 	given := highest(old)
 	last := max(given, highest(next))
 	if last > max(given, highestNumber) {
 		return Spec{}, fmt.Errorf("%w: %d", ErrSpecNumber, last)
 	}
+	lastScenarios = LastScenarios(lastScenarios, old)
 	present := map[string]bool{}
 	for _, r := range old.Requirements {
 		present[r.ID] = true
+		for _, s := range r.Scenarios {
+			present[s.ID] = true
+		}
 	}
 	next = copySpec(next)
 	next.Last = last
+	taken := map[string]bool{}
 	for i := range next.Requirements {
 		r := &next.Requirements[i]
-		if n, ok := requirementNumber(r.ID); !ok || n > given || present[r.ID] {
-			continue
+		if n, ok := requirementNumber(r.ID); !ok || taken[r.ID] || n <= given && !present[r.ID] {
+			next.Last++
+			r.ID = fmt.Sprintf("R%d", next.Last)
 		}
-		next.Last++
-		id := fmt.Sprintf("R%d", next.Last)
-		for j := range r.Scenarios {
-			if number, ok := strings.CutPrefix(r.Scenarios[j].ID, r.ID+"."); ok {
-				r.Scenarios[j].ID = id + "." + number
-			}
+		taken[r.ID] = true
+		if err := numberScenarios(r, lastScenarios[r.ID], present); err != nil {
+			return Spec{}, err
 		}
-		r.ID = id
 	}
 	return copySpec(Complete(plan, next)), nil
+}
+
+// numberScenarios gives a new number to each scenario of r that cannot keep its own. given is the
+// highest number that a scenario of r ever had, and present has those that are still there.
+func numberScenarios(r *Requirement, given int, present map[string]bool) error {
+	last := max(given, highestScenario(*r))
+	if last > max(given, highestNumber) {
+		return fmt.Errorf("%w: %s.%d", ErrSpecNumber, r.ID, last)
+	}
+	taken := map[string]bool{}
+	for i := range r.Scenarios {
+		s := &r.Scenarios[i]
+		if n, ok := scenarioNumberOf(r.ID, s.ID); !ok || taken[s.ID] || n <= given && !present[s.ID] {
+			last++
+			s.ID = fmt.Sprintf("%s.%d", r.ID, last)
+		}
+		taken[s.ID] = true
+	}
+	return nil
+}
+
+// LastScenarios returns the highest number that a scenario of each requirement ever had: what is
+// known already, together with the specification. It changes neither of them.
+func LastScenarios(known map[string]int, spec Spec) map[string]int {
+	last := map[string]int{}
+	for id, n := range known {
+		last[id] = n
+	}
+	for _, r := range spec.Requirements {
+		if n := highestScenario(r); n > last[r.ID] {
+			last[r.ID] = n
+		}
+	}
+	return last
+}
+
+func highestScenario(r Requirement) int {
+	last := 0
+	for _, s := range r.Scenarios {
+		if n, ok := scenarioNumberOf(r.ID, s.ID); ok {
+			last = max(last, n)
+		}
+	}
+	return last
+}
+
+// scenarioNumberOf returns 2 for R1.2 of the requirement R1, and false for everything else.
+func scenarioNumberOf(requirement, id string) (int, bool) {
+	number, ok := strings.CutPrefix(id, requirement+".")
+	if !ok {
+		return 0, false
+	}
+	return requirementNumber("R" + number) // the same digits, with the same limit
 }
 
 // highest returns the highest number that the specification knows of.

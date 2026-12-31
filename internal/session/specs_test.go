@@ -20,19 +20,22 @@ func TestReopenKeepsSpecs(t *testing.T) {
 			Of: []plan.Criterion{{Ticket: "t1", Text: "criterion"}}, Test: "by hand", Plain: true,
 		}},
 	}}}
-	if _, err := s.Update(id, func(x *Session) error { x.Specs["hash"] = want; return nil }); err != nil {
+	if _, err := s.Update(id, func(x *Session) error { x.Specs["hash"], x.LastScenarios["R2"] = want, 3; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := open(t, data).Get(id)
 	if err != nil || !reflect.DeepEqual(got.Specs["hash"], want) {
 		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
 	}
+	if err == nil && got.LastScenarios["R2"] != 3 {
+		t.Errorf("the last scenarios are %v, want 3 for R2", got.LastScenarios)
+	}
 }
 
 func TestSpecsAreNeverNil(t *testing.T) {
 	s := open(t, t.TempDir())
 	made := create(t, s, "Ideas")
-	if made.Specs == nil {
+	if made.Specs == nil || made.LastScenarios == nil {
 		t.Error("nil after create")
 	}
 
@@ -49,16 +52,17 @@ func TestSpecsAreNeverNil(t *testing.T) {
 		t.Errorf("a new file has the specs %s", fields["specs"])
 	}
 	delete(fields, "specs")
+	delete(fields, "last_scenarios")
 	if file, err = json.Marshal(fields); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(s.path(made.ID), file, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Get(made.ID); err != nil || got.Specs == nil {
+	if got, err := s.Get(made.ID); err != nil || got.Specs == nil || got.LastScenarios == nil {
 		t.Errorf("an older file: nil or %v", err)
 	}
-	if got, err := s.Update(made.ID, func(x *Session) error { x.Specs = nil; return nil }); err != nil || got.Specs == nil {
+	if got, err := s.Update(made.ID, func(x *Session) error { x.Specs, x.LastScenarios = nil, nil; return nil }); err != nil || got.Specs == nil || got.LastScenarios == nil {
 		t.Errorf("after a write: nil or %v", err)
 	}
 }

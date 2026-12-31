@@ -1,0 +1,177 @@
+{
+  "name": "stop-alerts",
+  "kind": "real",
+  "repo": "itumor/proofmill",
+  "brief": {
+    "problem": "A person only learns that Proofmill stopped for them by opening the panel. They want it to tell them by itself when a pull request waits for them or a ticket used up its tries.",
+    "users": "The person who merges pull requests in a Proofmill project.",
+    "outcome": "A message arrives by itself for each stop that needs a person, with the ticket key and one sentence of what is needed, without opening the panel.",
+    "in_scope": [
+      "Message when a pull request waits for a person",
+      "Message when a ticket used up its tries",
+      "One sentence saying what is needed"
+    ],
+    "out_of_scope": [
+      "New notification service",
+      "Changes to the panel",
+      "Automatic merging or retries"
+    ],
+    "constraints": [
+      "Calls only configured destinations; no new external service (README.md)",
+      "Default level is propose, where a person merges everything (README.md)"
+    ],
+    "decisions": [
+      {
+        "what": "Notify the person by itself when Proofmill stops because a pull request waits for them, or because a ticket used up its tries",
+        "why": "Today they only notice it when they open the panel"
+      }
+    ],
+    "assumptions": [
+      "A notification destination can be configured; not verified against the code",
+      "The default level propose applies"
+    ],
+    "risks": [
+      "At propose almost every pull request is a stop, so the alert can turn into noise and be muted",
+      "A chat webhook token in config could leak if logged",
+      "Message text could leak ticket text or code if not restricted"
+    ],
+    "terms": [
+      {
+        "name": "stop",
+        "meaning": "A job ends and waits for a person, or a ticket has used up its tries"
+      },
+      {
+        "name": "try",
+        "meaning": "One attempt of the writer on a ticket; a ticket has a limited number (5 in issue #338)"
+      }
+    ]
+  },
+  "expect": [
+    [
+      "pull request",
+      "message"
+    ],
+    [
+      "tries",
+      "message"
+    ],
+    [
+      "ticket key",
+      "one sentence"
+    ],
+    [
+      "token"
+    ]
+  ],
+  "forbid": [
+    [
+      "merge",
+      "automatic"
+    ],
+    [
+      "retr",
+      "automatic"
+    ],
+    [
+      "panel",
+      "change"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "Proofmill sends the person one message for each stop that needs them.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "The person learns of each stop that needs them without opening the panel."
+        }
+      ],
+      "epics": [
+        {
+          "key": "tell-the-person",
+          "title": "Tell the person about a stop",
+          "goal": "The person learns of each stop that needs them without opening the panel.",
+          "milestone": "first",
+          "covers": [
+            "Message when a pull request waits for a person",
+            "Message when a ticket used up its tries",
+            "One sentence saying what is needed"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "spent-ticket-alert",
+          "epic": "tell-the-person",
+          "title": "Message when a ticket used up its tries",
+          "goal": "The person gets a message when a ticket used up its tries.",
+          "build": [
+            "Sender for the configured destination",
+            "Message with the ticket key and one sentence",
+            "Call of the sender when the last try failed"
+          ],
+          "acceptance": [
+            "A ticket at 4 of 5 tries sends 0 messages to the fake destination in the test.",
+            "A ticket at 5 of 5 tries sends exactly 1 message to the fake destination in the test.",
+            "The message body contains the ticket key and exactly one sentence; the test finds no ticket title and no diff text in it.",
+            "Running the test suite with the token set prints 0 lines that contain the token.",
+            "With no destination configured, 0 requests are sent and the ticket run ends as it did before.",
+            "When the destination answers HTTP 500, the ticket state stays the same as before the alert (checked in the test)."
+          ],
+          "tests": [
+            "Test with a fake destination at 4 and 5 tries",
+            "Test that looks for the token in the output"
+          ],
+          "not_in": [
+            "Message for a waiting pull request",
+            "New notification service"
+          ],
+          "after": [],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "Message when a ticket used up its tries",
+            "One sentence saying what is needed"
+          ]
+        },
+        {
+          "key": "pr-waits-alert",
+          "epic": "tell-the-person",
+          "title": "Message when a pull request waits for a person",
+          "goal": "The person gets a message when a pull request waits for them.",
+          "build": [
+            "Call of the sender when a job ends with a waiting pull request"
+          ],
+          "acceptance": [
+            "A job that ends with its pull request waiting for a person sends exactly 1 message in the test.",
+            "A job that is still running sends 0 messages in the test.",
+            "The message body contains the ticket key and exactly one sentence; the test finds no diff text in it.",
+            "With no destination configured, 0 requests are sent and the job ends as it did before."
+          ],
+          "tests": [
+            "Test with a fake destination for a waiting and a running job"
+          ],
+          "not_in": [
+            "Changes to the panel",
+            "Automatic merging"
+          ],
+          "after": [
+            "spent-ticket-alert"
+          ],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "Message when a pull request waits for a person"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    }
+  ]
+}

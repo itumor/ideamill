@@ -1,0 +1,216 @@
+{
+  "name": "open-ideas",
+  "kind": "real",
+  "repo": "itumor/ideamill",
+  "brief": {
+    "problem": "The person often stops in the middle of an idea and forgets it.",
+    "users": "The person who talks to Ideamill, alone.",
+    "outcome": "On opening Ideamill, the ideas that still have open questions are listed, oldest first, so the person can finish them. Closed ideas leave that list and stay archived.",
+    "in_scope": [
+      "List of ideas with open questions when Ideamill opens",
+      "Oldest first, by the idea's start date",
+      "Closing an idea without finishing it: it leaves the list and stays archived"
+    ],
+    "out_of_scope": [
+      "Deleting ideas (Ideamill archives, AGENTS.md)",
+      "Reminders or notifications",
+      "Ranking by importance"
+    ],
+    "constraints": [
+      "No new dependencies: Go standard library only, browser JavaScript without a build step (AGENTS.md)",
+      "Ideamill has no delete function (AGENTS.md)",
+      "Depends on a session list that foundation epic #1 has not built yet (README: planned, not built)",
+      "Labels that start a factory are a second, separate approval (AGENTS.md)"
+    ],
+    "decisions": [
+      {
+        "what": "On opening Ideamill, show the ideas that still have open questions, oldest first.",
+        "why": "The person often stops mid-idea and forgets it."
+      },
+      {
+        "what": "An idea is open when its last interview round left at least one question unanswered; it leaves the list once a brief is made.",
+        "why": "Accepted recommended answer."
+      },
+      {
+        "what": "Oldest means the idea's start date.",
+        "why": "Person confirmed the assumption."
+      },
+      {
+        "what": "Closing an idea without finishing it: it leaves the list and stays archived, not deleted.",
+        "why": "Person confirmed the assumption; closing is needed so abandoned ideas do not stay on the list forever."
+      }
+    ],
+    "assumptions": [],
+    "risks": [
+      "Ideas that are neither finished nor closed stay on the list.",
+      "Built on the session list of foundation epic #1, which is not built yet; a plain sorted list of all sessions may already solve the forgetting.",
+      "Tickets may reach the factory before a person checked them, if the test step is not defined."
+    ],
+    "terms": [
+      {
+        "name": "open question",
+        "meaning": "A question from the last interview round that the person has not answered yet."
+      },
+      {
+        "name": "archive",
+        "meaning": "Keep an idea out of the way without deleting it."
+      },
+      {
+        "name": "factory",
+        "meaning": "Proofmill, which builds the issues that carry the factory label."
+      }
+    ]
+  },
+  "expect": [
+    [
+      "open",
+      "question"
+    ],
+    [
+      "oldest",
+      "start date"
+    ],
+    [
+      "clos",
+      "list"
+    ],
+    [
+      "clos",
+      "archiv"
+    ]
+  ],
+  "forbid": [
+    [
+      "notification"
+    ],
+    [
+      "importance"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "Ideamill lists the ideas that still have open questions, oldest first, and lets the person close one without finishing it.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "The person sees the ideas that still have open questions and finishes or closes them."
+        }
+      ],
+      "epics": [
+        {
+          "key": "find-open-ideas",
+          "title": "Find open ideas again",
+          "goal": "The person sees the ideas that still have open questions and finishes or closes them.",
+          "milestone": "first",
+          "covers": [
+            "List of ideas with open questions when Ideamill opens",
+            "Oldest first, by the idea's start date",
+            "Closing an idea without finishing it: it leaves the list and stays archived"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "open-ideas-on-start",
+          "epic": "find-open-ideas",
+          "title": "Show open ideas when Ideamill opens",
+          "goal": "The person sees every idea with an open question when Ideamill opens.",
+          "build": [
+            "Rule that says whether an idea is open",
+            "List of the open ideas on the first page"
+          ],
+          "acceptance": [
+            "Opening Ideamill with one idea whose last round has 1 unanswered question shows that idea in the list: yes/no",
+            "Opening Ideamill with one idea whose last round has 0 unanswered questions shows no entry for it: yes/no",
+            "An idea with an unanswered question in an earlier round but none in its last round is not listed: yes/no",
+            "An idea for which a brief was made is not listed even if it has an unanswered question: yes/no",
+            "Opening Ideamill with 0 open ideas shows 0 entries in the list: yes/no"
+          ],
+          "tests": [
+            "Table test of the rule for open ideas",
+            "Page test with no, one and three open ideas"
+          ],
+          "not_in": [
+            "The order of the list",
+            "Closing an idea"
+          ],
+          "after": [],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "List of ideas with open questions when Ideamill opens"
+          ]
+        },
+        {
+          "key": "oldest-first-order",
+          "epic": "find-open-ideas",
+          "title": "Sort open ideas oldest first",
+          "goal": "The person finds the idea that waits longest at the top of the list.",
+          "build": [
+            "Sorting of the open ideas by start date",
+            "Start date in each entry"
+          ],
+          "acceptance": [
+            "Three open ideas with start dates 2026-03-02, 2026-01-15, 2026-02-10 appear top to bottom as 2026-01-15, 2026-02-10, 2026-03-02: yes/no",
+            "Reloading Ideamill shows the same order: yes/no",
+            "Each entry shows its start date: yes/no",
+            "Changing one idea's start date to 2026-01-01 moves it to the top of the list: yes/no"
+          ],
+          "tests": [
+            "Test with three ideas in mixed order"
+          ],
+          "not_in": [
+            "Ranking by importance"
+          ],
+          "after": [
+            "open-ideas-on-start"
+          ],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "Oldest first, by the idea's start date"
+          ]
+        },
+        {
+          "key": "close-idea-archive",
+          "epic": "find-open-ideas",
+          "title": "Close an unfinished idea into the archive",
+          "goal": "The person takes an unfinished idea off the list without losing it.",
+          "build": [
+            "Control that closes an idea",
+            "Archived marker in the stored idea"
+          ],
+          "acceptance": [
+            "Closing an idea with open questions removes it from the list at once: yes/no",
+            "After restarting Ideamill, the closed idea is still not in the list: yes/no",
+            "The stored record of the closed idea still exists with the archived marker: yes/no",
+            "Number of stored idea records is the same before and after closing one idea: yes/no",
+            "Closing one idea leaves the other open ideas and their order unchanged: yes/no",
+            "No delete control appears on any idea: yes/no"
+          ],
+          "tests": [
+            "Test that closes one of three ideas and reads the store again"
+          ],
+          "not_in": [
+            "Deleting ideas"
+          ],
+          "after": [
+            "open-ideas-on-start"
+          ],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "Closing an idea without finishing it: it leaves the list and stays archived"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    }
+  ]
+}

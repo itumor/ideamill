@@ -63,6 +63,11 @@ export const releaseTickets = (id, hash, repo, keys) => call("POST", `${path(id)
 // returns {progress}: the key of an epic or a ticket -> {state, cause, pull, reason, author, read}. It writes nothing to GitHub.
 export const lookAtProgress = (id) => call("POST", `${path(id)}/progress`, {});
 
+// sendFeedback runs one round about what a person says of the published result, which can take minutes, and returns the
+// session. what is {text, ticket}, with an empty ticket for the whole, or {text, answers} for the answer to the question of
+// the feedback with that number.
+export const sendFeedback = (id, what) => call("POST", `${path(id)}/feedback`, what);
+
 // bringSpecification puts the OpenSpec files of the published plan with that hash on a branch of the repo and
 // opens a pull request, or updates the open one. It returns {number, branch, commit, created, edited}.
 export const bringSpecification = (id, hash, repo) => call("POST", `${path(id)}/specification`, { plan_sha256: hash, repo });

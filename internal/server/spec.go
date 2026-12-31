@@ -72,19 +72,21 @@ func (s *Server) saveSpec(w http.ResponseWriter, r *http.Request) {
 		if specHash(v) != in.SpecHash {
 			return errSpecChanged
 		}
-		next, err := plan.ReplaceSpec(*v.Plan, v.Specs[in.Hash], *in.Spec)
+		next, err := plan.ReplaceSpec(*v.Plan, v.Specs[in.Hash], *in.Spec, v.LastScenarios)
 		if err != nil {
 			return err
 		}
 		if plan.HashSpec(next) == in.SpecHash {
 			return nil // keeps the approval
 		}
+		// The old one too: it has the numbers of the scenarios that go away now.
+		v.LastScenarios = plan.LastScenarios(plan.LastScenarios(v.LastScenarios, v.Specs[in.Hash]), next)
 		v.Specs[in.Hash] = next
 		v.Stage = session.StagePlanned // takes the approval back, as setPlan does
 		return nil
 	})
 	if errors.Is(err, plan.ErrSpecNumber) {
-		writeError(w, http.StatusBadRequest, "Use lower numbers for the requirements and for last.")
+		writeError(w, http.StatusBadRequest, "Use lower numbers for the requirements, the scenarios and last.")
 		return
 	}
 	if err != nil {

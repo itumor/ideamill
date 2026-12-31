@@ -1,6 +1,7 @@
 // Connects the page with the calls of sessions.mjs. The address names the open session,
 // so a reload and the back button need no other memory.
 import { startCode } from "./code.mjs";
+import { startFeedback } from "./feedback.mjs";
 import { startInterview } from "./interview.mjs";
 import { startNewRepo } from "./newrepo.mjs";
 import { startPlan } from "./plan.mjs";
@@ -28,6 +29,7 @@ const publish = startPublish(show);
 const newRepo = startNewRepo(show);
 const release = startRelease(show);
 const progress = startProgress();
+const feedback = startFeedback(show);
 const specification = startSpecification(show);
 
 // show puts a session into the main area, or the welcome text for null.
@@ -53,6 +55,7 @@ function show(session) {
   newRepo.show(session);
   release.show(session);
   progress.show(session);
+  feedback.show(session);
   specification.show(session);
   markCurrent();
 }

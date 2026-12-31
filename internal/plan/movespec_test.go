@@ -3,6 +3,7 @@ package plan
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -85,16 +86,70 @@ func TestMoveSpecDropsScenarioSourceOnly(t *testing.T) {
 func TestReplaceSpecNumbers(t *testing.T) {
 	p := specPlan("a", "b")
 	old := Spec{Last: 3, Requirements: []Requirement{carrying("R1", []string{"a"})}}
-	got, err := ReplaceSpec(p, old, Spec{Requirements: []Requirement{carrying("R1", []string{"a"}), carrying("R3", []string{"b"})}})
+	got, err := ReplaceSpec(p, old, Spec{Requirements: []Requirement{carrying("R1", []string{"a"}), carrying("R3", []string{"b"})}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r := got.Requirements[1]; r.ID != "R4" || r.Scenarios[0].ID != "R4.1" || got.Last != 4 {
 		t.Errorf("got %+v with last %d, want R4 with R4.1", r, got.Last)
 	}
-	for _, high := range []Spec{{Last: 1 << 62}, {Requirements: []Requirement{carrying("R999999999", []string{"a"})}}} {
-		if _, err := ReplaceSpec(p, old, high); !errors.Is(err, ErrSpecNumber) {
+	for _, high := range []Spec{{Last: 1 << 62}, {Requirements: []Requirement{carrying("R999999999", []string{"a"})}},
+		{Requirements: []Requirement{{ID: "R1", Scenarios: []Scenario{{ID: "R1.999999999"}}}}}} {
+		if _, err := ReplaceSpec(p, old, high, nil); !errors.Is(err, ErrSpecNumber) {
 			t.Errorf("got %v for %+v, want ErrSpecNumber", err, high)
+		}
+	}
+}
+
+func TestReplaceSpecScenarioNumbers(t *testing.T) {
+	p := specPlan("a")
+	old := Spec{Last: 2, Requirements: []Requirement{carrying("R1", []string{"a"}, []string{"a"})}}
+	for _, c := range []struct {
+		name  string
+		known map[string]int
+		ids   []string // of the scenarios of R1
+		want  []string
+	}{
+		{"what is there stays, in any order", nil, []string{"R1.2", "R1.1"}, []string{"R1.2", "R1.1"}},
+		{"one that is gone", map[string]int{"R1": 4}, []string{"R1.1", "R1.3"}, []string{"R1.1", "R1.5"}},
+		{"a new one", map[string]int{"R1": 4}, []string{"R1.1", "R1.6"}, []string{"R1.1", "R1.6"}},
+		{"a new one beside one that is gone", map[string]int{"R1": 4}, []string{"R1.3", "R1.5"}, []string{"R1.6", "R1.5"}},
+		{"doubled, missing, wrong", nil, []string{"R1.1", "R1.1", "", "x"}, []string{"R1.1", "R1.3", "R1.4", "R1.5"}},
+		{"of a requirement that is gone", nil, []string{"R1.1", "R2.1"}, []string{"R1.1", "R1.3"}},
+	} {
+		next := Spec{Requirements: []Requirement{{ID: "R1"}}}
+		for _, id := range c.ids {
+			next.Requirements[0].Scenarios = append(next.Requirements[0].Scenarios, Scenario{ID: id, Of: []Criterion{{"remind", "a"}}})
+		}
+		before := encoded(t, next)
+		got, err := ReplaceSpec(p, old, next, c.known)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		ids := []string{}
+		for _, s := range got.Requirements[0].Scenarios {
+			ids = append(ids, s.ID)
+		}
+		if !slices.Equal(ids, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, ids, c.want)
+		}
+		if encoded(t, next) != before {
+			t.Errorf("%s: the argument changed", c.name)
+		}
+	}
+}
+
+func TestReplaceSpecDoubledRequirement(t *testing.T) {
+	old := Spec{Last: 1, Requirements: []Requirement{carrying("R1", []string{"a"})}}
+	next := Spec{Requirements: []Requirement{carrying("R1", []string{"a"}), carrying("R1", []string{"a"}), carrying("", []string{"a"})}}
+	got, err := ReplaceSpec(specPlan("a"), old, next, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"R1", "R2", "R3"} {
+		if r := got.Requirements[i]; r.ID != id || r.Scenarios[0].ID != id+".1" {
+			t.Errorf("requirement %d is %s with %s, want %s", i, r.ID, r.Scenarios[0].ID, id)
 		}
 	}
 }
