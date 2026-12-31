@@ -562,18 +562,21 @@ fieldset label {
 }
 
 #publish,
-#release {
+#release,
+#specification {
   max-width: 50rem;
   margin-top: 1.5rem;
 }
 
 #publish p,
-#release p {
+#release p,
+#specification p {
   margin: 0.5rem 0;
 }
 
 #publish p:empty,
-#release p:empty {
+#release p:empty,
+#specification p:empty {
   margin: 0;
 }
 
@@ -595,11 +598,13 @@ fieldset label {
 }
 
 #publish-problem,
-#release-problem {
+#release-problem,
+#specification-problem {
   color: var(--problem);
 }
 
-#release-send {
+#release-send,
+#specification-send {
   margin-top: 1rem;
 }
 

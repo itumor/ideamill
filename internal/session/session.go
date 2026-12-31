@@ -50,6 +50,19 @@ type Session struct {
 	// Doubles has what a person chose for tickets that look like an old issue, by the key of the ticket.
 	// Only choices that still hold are written, see MarshalJSON.
 	Doubles map[string]Double `json:"doubles,omitempty"`
+
+	// Specifications has the pull request that brings the OpenSpec files into a repo, by owner/name.
+	// Like Quotes the map is never nil once a session was created, written or read.
+	Specifications map[string]Specification `json:"specifications"`
+}
+
+// Specification is the pull request with the OpenSpec files of a session, and what Ideamill wrote on its branch.
+type Specification struct {
+	Number int    `json:"number"` // of the pull request; 0 while nobody knows whether it was opened
+	Commit string `json:"commit"` // the last one that Ideamill surely put on the branch
+	// Sending is a commit that is being put on the branch. It is stored before the branch is written and
+	// becomes Commit when GitHub answers. If the answer is lost, the branch can be at either of the two.
+	Sending string `json:"sending_commit,omitempty"`
 }
 
 // What can be done with a ticket that looks like an old issue. Without a choice it is created.
@@ -80,8 +93,8 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 }
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
-// lapsed does not come back, and the page needs no rule of its own. It turns missing quotes into
-// an empty map, in the session too.
+// lapsed does not come back, and the page needs no rule of its own. It turns missing quotes and
+// specifications into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -95,11 +108,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Quotes == nil {
 		s.Quotes = map[string]Quote{}
 	}
+	if s.Specifications == nil {
+		s.Specifications = map[string]Specification{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices and quotes into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes and specifications into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -110,6 +126,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Quotes == nil {
 		s.Quotes = map[string]Quote{}
+	}
+	if s.Specifications == nil {
+		s.Specifications = map[string]Specification{}
 	}
 	return nil
 }
