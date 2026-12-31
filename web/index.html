@@ -41,6 +41,28 @@
         <button type="submit">Rename</button>
       </form>
       <button id="archive" type="button">Archive</button>
+      <div class="interview">
+        <section aria-labelledby="chat-title">
+          <h3 id="chat-title" tabindex="-1">Interview</h3>
+          <ol id="messages" aria-labelledby="chat-title"></ol>
+          <div id="questions"></div>
+          <button id="accept-all" type="button" hidden>Accept all recommendations</button>
+          <p id="news" class="spoken" role="status"></p>
+          <p id="working" role="status"></p>
+          <p id="failure" role="alert"></p>
+          <p id="unsent" class="said" hidden></p>
+          <button id="try-again" type="button" hidden>Try again</button>
+          <form id="message-form" aria-label="Message">
+            <label id="message-label" for="message">Your message</label>
+            <textarea id="message" rows="4" required></textarea>
+            <button type="submit">Send</button>
+          </form>
+        </section>
+        <section aria-labelledby="brief-title">
+          <h3 id="brief-title">Brief</h3>
+          <div id="brief"></div>
+        </section>
+      </div>
     </section>
     <p id="done" role="status"></p>
   </main>
