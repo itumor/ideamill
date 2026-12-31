@@ -6,7 +6,8 @@ One Go program with the web page inside. It runs on the machine of the person wh
 browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
                                  |-- interview  one round of questions        --> llm
-                                 |-- plan       brief -> epics and tickets     --> llm
+                                 |-- plan       types, check and order of a plan, no model
+                                 |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -15,6 +16,7 @@ browser (web/) --HTTP, JSON--> internal/server
 ```
 
 `internal/server` may import the other packages. The others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+`plan/make` also imports `readiness`, because it sends weak tickets back to the model.
 
 ## Stages of a session
 
@@ -111,6 +113,13 @@ type Ticket struct {
 ```
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`.
+
+`internal/plan/make` makes the plan: `Plan(ctx, provider, brief)` returns a `Result` with the plan, the `problems` that `plan.Check` still
+finds and the tickets that score below 85 (`low`). It asks the model once for milestones and epics, once for the tickets of each
+epic, and once for a look at the whole (`after`, doubles, gaps). Then `problems` and `low` go back to the model, two repairs at most.
+What is left after them is part of the result and no error. The look at the whole and the repairs return only changed tickets and
+the keys of removed ones. Milestones and epics are therefore checked before the first ticket is made: a milestone without an epic and
+more epics than items of the scope are refused. A small idea has one milestone, because every epic needs one.
 
 ## Models
 

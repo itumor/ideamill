@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["key", "epic", "title", "goal", "build", "acceptance", "tests", "not_in", "after", "risk", "open", "covers"],
+  "properties": {
+    "key": { "type": "string", "description": "Small letters, digits, hyphens; unique in the plan" },
+    "epic": { "type": "string", "description": "Key of the epic" },
+    "title": { "type": "string" },
+    "goal": { "type": "string", "description": "What works afterwards, seen by the user" },
+    "build": { "type": "array", "items": { "type": "string" }, "description": "1 to 7 items" },
+    "acceptance": { "type": "array", "items": { "type": "string" }, "description": "2 to 10 criteria, each checked with yes or no" },
+    "tests": { "type": "array", "items": { "type": "string" } },
+    "not_in": { "type": "array", "items": { "type": "string" } },
+    "after": { "type": "array", "items": { "type": "string" }, "description": "Keys of tickets that must be merged first" },
+    "risk": { "type": "string", "enum": ["low", "medium", "high"] },
+    "open": { "type": "array", "items": { "type": "string" }, "description": "Questions that nobody answered" },
+    "covers": { "type": "array", "items": { "type": "string" }, "description": "Items of brief.in_scope, word for word" }
+  }
+}
