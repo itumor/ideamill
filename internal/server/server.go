@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
 )
@@ -39,8 +40,8 @@ const (
 type Config struct {
 	Listen  string // host:port
 	Data    string // folder of the sessions
-	LLM     string // name of the model provider
-	Model   string
+	LLM     string // name of the model provider, empty for claude
+	Model   string // name of the model, or the file of answers for the provider fake
 	Whisper string // address of the whisper.cpp server, empty for no speech
 
 	WhisperRemote bool // allows a Whisper outside this machine
@@ -52,7 +53,14 @@ type Server struct {
 	mux  *http.ServeMux
 	self self
 
+	life context.Context // ends with the program
+
 	speech *speech.Client // nil without a whisper server
+
+	provider llm.Provider // nil without a usable model
+
+	roundsMu sync.Mutex      // guards rounds
+	rounds   map[string]bool // ids of the sessions in which a round runs
 
 	storeMu sync.Mutex     // guards store
 	store   *session.Store // use sessions() to get it
@@ -67,7 +75,10 @@ func register(part func(*Server)) {
 
 // newServer makes the server for a listener with the address addr.
 func newServer(cfg Config, addr *net.TCPAddr) *Server {
-	s := &Server{cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr)}
+	s := &Server{
+		cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr),
+		life: context.Background(), rounds: make(map[string]bool),
+	}
 	for _, part := range parts {
 		part(s)
 	}
@@ -95,6 +106,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	if _, err := newSpeech(cfg); err != nil {
 		return err
 	}
+	if _, err := newProvider(cfg); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)
 	}
@@ -108,8 +122,10 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 		return fmt.Errorf("open the address %q: not a TCP address", cfg.Listen)
 	}
 
+	s := newServer(cfg, addr)
+	s.life = ctx
 	srv := &http.Server{
-		Handler:           newServer(cfg, addr).handler(),
+		Handler:           s.handler(),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
