@@ -1,0 +1,299 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/itumor/ideamill/internal/plan"
+	makeplan "github.com/itumor/ideamill/internal/plan/make"
+	"github.com/itumor/ideamill/internal/readiness"
+	"github.com/itumor/ideamill/internal/session"
+)
+
+// planTimeout is for all questions of one plan together: the outline, the tickets of each
+// epic, the look at the whole and the repairs, each with one more try.
+const planTimeout = 30 * time.Minute
+
+var (
+	errNoPlan      = errors.New("the session has no plan")
+	errPlanChanged = errors.New("the plan changed meanwhile")
+	errPlanBroken  = errors.New("the plan has errors")
+)
+
+func init() {
+	register(func(s *Server) {
+		s.handle("POST /api/sessions/{id}/plan", s.makePlan)
+		s.handle("PUT /api/sessions/{id}/plan", s.savePlan)
+		s.handle("GET /api/sessions/{id}/readiness", s.getReadiness)
+		s.handle("POST /api/sessions/{id}/approve", s.approvePlan)
+	})
+}
+
+// planReport is everything that the page shows about a plan. It comes from one reading of
+// the session, so the hash, the scores and the waves belong to exactly this plan.
+type planReport struct {
+	Plan     plan.Plan      `json:"plan"`
+	Hash     string         `json:"plan_sha256"`
+	Approved bool           `json:"approved"`
+	Problems []plan.Problem `json:"problems"` // errors: with one of them the plan cannot be approved
+	Scores   []ticketScore  `json:"scores"`   // one for each ticket, in the order of the plan; only warnings
+	Waves    [][]string     `json:"waves"`    // keys of tickets; empty while the errors allow no order
+}
+
+type ticketScore struct {
+	Key string `json:"key"`
+	readiness.Result
+}
+
+// makePlan makes the plan from the brief. The model works outside of the lock of the
+// Store, so a plan that a person saved meanwhile wins.
+func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Instruction *string `json:"instruction"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Instruction != nil {
+		writeError(w, http.StatusBadRequest, "Leave out the instruction and edit the plan instead: Ideamill cannot change a plan by instruction yet.")
+		return
+	}
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	// A round changes the brief, so the two never run side by side.
+	if !s.startRound(id) {
+		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then make the plan.")
+		return
+	}
+	defer s.endRound(id)
+	sess, err := store.Get(id)
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	if len(scopeOf(sess)) == 0 {
+		writeError(w, http.StatusConflict, "Go on with the interview first: the brief has no scope yet.")
+		return
+	}
+	if s.provider == nil {
+		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
+		return
+	}
+
+	extendDeadlines(w, planTimeout+10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), planTimeout)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+	result, err := makeplan.Plan(ctx, s.provider, sess.Brief)
+	if err != nil {
+		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
+		if ctx.Err() == nil || late {
+			log.Printf("session %s: %v", id, err)
+		}
+		if late {
+			writeError(w, http.StatusGatewayTimeout, "Try again, or use a faster model: the plan took too long.")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable plan.")
+		return
+	}
+	before := planHash(sess)
+	sess, err = store.Update(id, func(v *session.Session) error {
+		if planHash(v) != before {
+			return errPlanChanged
+		}
+		setPlan(v, result.Plan)
+		return nil
+	})
+	if err != nil {
+		writePlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+// savePlan stores what the person edited, also with errors, so that no work gets lost. With
+// plan_sha256 in the address it replaces only that plan.
+func (s *Server) savePlan(w http.ResponseWriter, r *http.Request) {
+	var in *plan.Plan
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in == nil {
+		writeError(w, http.StatusBadRequest, "Send the whole plan.")
+		return
+	}
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	base := r.URL.Query().Get("plan_sha256")
+	sess, err := store.Update(r.PathValue("id"), func(v *session.Session) error {
+		if base != "" && planHash(v) != base {
+			return errPlanChanged
+		}
+		setPlan(v, *in)
+		return nil
+	})
+	if err != nil {
+		writePlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+func (s *Server) getReadiness(w http.ResponseWriter, r *http.Request) {
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	sess, err := store.Get(r.PathValue("id"))
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	if sess.Plan == nil {
+		writePlanError(w, errNoPlan)
+		return
+	}
+	writeJSON(w, http.StatusOK, reportOn(sess))
+}
+
+// approvePlan approves the plan with the hash that the page showed. Hash and errors are
+// checked under the lock of the session, so no change can slip in between.
+func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Hash string `json:"plan_sha256"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Hash == "" {
+		writeError(w, http.StatusBadRequest, "Send the plan_sha256 of the plan that you looked at.")
+		return
+	}
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	sess, err := store.Update(r.PathValue("id"), func(v *session.Session) error {
+		if v.Plan == nil {
+			return errNoPlan
+		}
+		if planHash(v) != in.Hash {
+			return errPlanChanged
+		}
+		if len(problemsOf(v)) > 0 {
+			return errPlanBroken
+		}
+		if approved(v) {
+			return nil // keeps the time, and the stage of a published plan
+		}
+		if v.Approvals == nil { // a file of an older version
+			v.Approvals = map[string]time.Time{}
+		}
+		v.Approvals[in.Hash] = time.Now().UTC().Round(0)
+		v.Stage = session.StageApproved
+		return nil
+	})
+	if err != nil {
+		writePlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
+}
+
+func writePlanError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errNoPlan):
+		writeError(w, http.StatusNotFound, "Make the plan first: this session has none.")
+	case errors.Is(err, errPlanChanged):
+		writeError(w, http.StatusConflict, "Look at the new plan first: the plan was changed meanwhile.")
+	case errors.Is(err, errPlanBroken):
+		writeError(w, http.StatusUnprocessableEntity, "Correct the errors of the plan first, then approve it.")
+	default:
+		writeSessionError(w, err)
+	}
+}
+
+// setPlan puts the plan into v. A plan with another hash takes the approval back, also after
+// the plan was published. The old entry in Approvals stays: it holds only together with the stage.
+func setPlan(v *session.Session, p plan.Plan) {
+	p = withLists(p)
+	if v.Plan == nil || plan.Hash(p) != planHash(v) || v.Stage == session.StageInterview {
+		v.Stage = session.StagePlanned
+	}
+	v.Plan = &p
+}
+
+// planHash returns "" for a session without a plan.
+func planHash(v *session.Session) string {
+	if v.Plan == nil {
+		return ""
+	}
+	return plan.Hash(*v.Plan)
+}
+
+// approved reports whether the present plan is approved, by the same rule as the tracker.
+func approved(v *session.Session) bool {
+	_, ok := v.Approvals[planHash(v)]
+	return ok && (v.Stage == session.StageApproved || v.Stage == session.StagePublished)
+}
+
+func reportOn(v *session.Session) planReport {
+	report := planReport{
+		Plan: *v.Plan, Hash: planHash(v), Approved: approved(v), Problems: problemsOf(v),
+		Scores: []ticketScore{}, Waves: [][]string{},
+	}
+	for _, t := range v.Plan.Tickets {
+		report.Scores = append(report.Scores, ticketScore{t.Key, readiness.Check(t, v.Plan.Tickets)})
+	}
+	// Whatever makes the order impossible is one of the problems already.
+	waves, _ := plan.Order(*v.Plan)
+	for _, wave := range waves {
+		var keys []string
+		for _, t := range wave {
+			keys = append(keys, t.Key)
+		}
+		report.Waves = append(report.Waves, keys)
+	}
+	return report
+}
+
+func problemsOf(v *session.Session) []plan.Problem {
+	return append([]plan.Problem{}, plan.Check(*v.Plan, plan.Input{InScope: scopeOf(v)})...)
+}
+
+// scopeOf returns the scope without blank items, as plan/make sees it: no ticket can cover those.
+func scopeOf(v *session.Session) []string {
+	return slices.DeleteFunc(slices.Clone(v.Brief.InScope), func(item string) bool { return strings.TrimSpace(item) == "" })
+}
+
+// withLists turns missing lists into empty ones, because the page expects lists. It also
+// gives plans that differ only in this the same hash.
+func withLists(p plan.Plan) plan.Plan {
+	p.Milestones = append([]plan.Milestone{}, p.Milestones...)
+	p.Epics = append([]plan.Epic{}, p.Epics...)
+	p.Tickets = append([]plan.Ticket{}, p.Tickets...)
+	for i := range p.Tickets {
+		t := &p.Tickets[i]
+		for _, list := range []*[]string{&t.Build, &t.Acceptance, &t.Tests, &t.NotIn, &t.After, &t.Open, &t.Covers} {
+			if *list == nil {
+				*list = []string{}
+			}
+		}
+	}
+	return p
+}

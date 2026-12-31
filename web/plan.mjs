@@ -1,0 +1,608 @@
+// The plan in the page: milestones, epics and tickets with their scores, the order of the
+// work, and the approval. The person edits a draft; only the saved plan can be approved.
+import { approvePlan, makePlan, readReadiness, readSession, savePlan } from "./sessions.mjs";
+
+// The changes of a plan. They work on the plan they get and need no page.
+
+// freeKey returns a key for a new ticket. used has the keys that must not come back.
+export function freeKey(plan, used = []) {
+  const taken = new Set([...keysOf(plan), ...used]);
+  let n = plan.tickets.length + 1;
+  while (taken.has(`ticket-${n}`)) n++;
+  return `ticket-${n}`;
+}
+
+const keysOf = (plan) => [...plan.milestones, ...plan.epics, ...plan.tickets].map(({ key }) => key);
+
+// addTicket puts an empty ticket at the end of the plan and returns it. The fields have the
+// order of the server, so that equal plans have equal texts.
+export function addTicket(plan, epic, used) {
+  const ticket = { key: freeKey(plan, used), epic, title: "New ticket", goal: "", build: [], acceptance: [], tests: [], not_in: [], after: [], risk: "", open: [], covers: [] };
+  plan.tickets.push(ticket);
+  return ticket;
+}
+
+const others = (plan, ticket) => plan.tickets.filter((other) => other !== ticket);
+
+// waitingFor returns the other tickets that wait for this one.
+export const waitingFor = (plan, ticket) => others(plan, ticket).filter(({ after }) => after.includes(ticket.key));
+
+// takeOut removes the ticket, also from `after` of the others.
+export function takeOut(plan, ticket) {
+  plan.tickets = others(plan, ticket);
+  if (plan.tickets.some(({ key }) => key === ticket.key)) return; // a double: the key still has a ticket
+  for (const other of plan.tickets) other.after = other.after.filter((key) => key !== ticket.key);
+}
+
+// keyProblem says why the ticket cannot have that key, or returns "".
+export function keyProblem(plan, ticket, key, used = []) {
+  if (!/^[a-z0-9-]+$/.test(key)) return "Use only small letters, digits and hyphens for the key.";
+  const taken = keysOf({ ...plan, tickets: others(plan, ticket) }).includes(key) || used.includes(key);
+  return taken ? `Use another key: ${key} is in use already.` : "";
+}
+
+// renameTicket changes the key, also in `after` of all tickets.
+export function renameTicket(plan, ticket, key) {
+  const old = ticket.key;
+  const double = others(plan, ticket).some((other) => other.key === old);
+  ticket.key = key;
+  if (double) return;
+  for (const one of plan.tickets) one.after = one.after.map((k) => (k === old ? key : k));
+}
+
+export function setWait(ticket, key, on) {
+  ticket.after = ticket.after.filter((k) => k !== key);
+  if (on) ticket.after.push(key);
+}
+
+// linesOf turns a text field into a list. The words stay as they are, blank lines go.
+export const linesOf = (text) => text.split("\n").filter((line) => line.trim() !== "");
+const textOf = (list) => list.map((item) => item.replace(/\s*\n\s*/g, " ")).join("\n");
+
+const count = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+const nameOf = ({ title, key }) => `${title.trim() || "Without a title"} (${key || "no key"})`;
+
+export function takeOutQuestion(plan, ticket, hasIssue) {
+  const waiting = waitingFor(plan, ticket);
+  const parts = [`Take the ticket ${nameOf(ticket)} out of the plan?`];
+  if (waiting.length) parts.push(`${count(waiting.length, "ticket waits", "tickets wait")} for it and will not wait any more: ${waiting.map(nameOf).join(", ")}.`);
+  if (hasIssue) parts.push("Its issue on GitHub stays.");
+  return parts.join("\n");
+}
+
+// waitsText says in words what a ticket waits for.
+export function waitsText(plan, ticket) {
+  if (!ticket.after.length) return "Waits for nothing.";
+  const names = ticket.after.map((key) => {
+    const other = plan.tickets.find((one) => one.key === key);
+    return other ? nameOf(other) : `${key || "an empty key"}, which is not in the plan`;
+  });
+  return `Waits for: ${names.join("; ")}.`;
+}
+
+// wavesOf returns the order of the work in words. waves are the keys that the server sent.
+export function wavesOf(plan, waves) {
+  return waves.map((keys, i) => ({
+    title: `Wave ${i + 1} of ${waves.length}: ${i === 0 ? "start with these" : `when wave ${i} is finished`}`,
+    items: keys.map((key) => plan.tickets.find((ticket) => ticket.key === key)).map((ticket) => `${nameOf(ticket)}. ${waitsText(plan, ticket)}`),
+  }));
+}
+
+const listFields = [["build", "What to build"], ["acceptance", "Acceptance criteria"], ["tests", "Tests"], ["not_in", "Not in this ticket"], ["open", "Open questions"]];
+
+const $ = (id) => document.getElementById(id);
+
+function make(tag, text = "", className = "") {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function makeList(tag, items) {
+  const list = make(tag);
+  list.append(...items.map((item) => make("li", item, "said")));
+  return list;
+}
+
+// startPlan connects the controls. changed gets each session that a call returns while that
+// session is open. The result's show draws a session, or puts it away for null.
+export function startPlan(changed) {
+  const states = new Map(); // id of a session -> what the page knows of its plan
+  let shown = null;
+  let drawnFor = null; // the state that stands in the page
+  let controls = new Map(); // name -> control, to find the focus again after drawing
+  let live = []; // functions that write texts again after a field changed
+  const numbers = new WeakMap(); // epic or ticket of a draft -> a number that no edit changes
+  let last = 0;
+
+  function numberOf(thing) {
+    if (!numbers.has(thing)) numbers.set(thing, ++last);
+    return numbers.get(thing);
+  }
+
+  function stateOf(id) {
+    if (!states.has(id)) {
+      states.set(id, {
+        report: null, // the newest answer about the plan: plan, plan_sha256, approved, problems, scores, waves
+        draft: null, // the plan in the page, with the edits
+        base: "", // text of the saved plan that the draft started from
+        seen: "", // what the session said when the report was asked for
+        turn: 0, // counts the questions, so that a slow old answer does not win
+        loading: null, // the promise of the question that runs
+        conflict: false, // the saved plan is another one than base
+        working: "", problem: "", done: "",
+        keyProblem: "", // why a typed key was not taken; saving does not hide it
+        open: new Set(), editing: new Set(), // epics and tickets of the draft
+      });
+    }
+    return states.get(id);
+  }
+
+  const isDirty = (state) => state.draft !== null && JSON.stringify(state.draft) !== state.base;
+  const isOpen = (id) => shown?.id === id;
+  const issueKeys = () => Object.keys(shown.issues ?? {});
+  const scope = () => (shown.brief?.in_scope ?? []).filter((item) => item.trim() !== "");
+  // Whatever changes the report. Without a change nothing is asked.
+  const signature = (session) => JSON.stringify([session.plan, session.stage, session.approvals, session.brief?.in_scope]);
+
+  function show(session) {
+    shown = session;
+    if (!session) return;
+    const state = stateOf(session.id);
+    if (session.plan && state.seen !== signature(session)) load(session);
+    if (drawnFor !== state) draw();
+    else drawState();
+  }
+
+  function load(session) {
+    const state = stateOf(session.id);
+    const turn = ++state.turn;
+    state.seen = signature(session);
+    state.loading = (async () => {
+      try {
+        const report = await readReadiness(session.id);
+        if (turn !== state.turn) return;
+        take(state, report);
+      } catch (error) {
+        if (turn !== state.turn) return;
+        state.seen = ""; // ask again at the next chance
+        state.problem = error.message;
+      }
+      state.loading = null;
+      if (isOpen(session.id)) draw();
+    })();
+    return state.loading;
+  }
+
+  // take puts a report into the state. Edits that nobody saved stay.
+  function take(state, report) {
+    const text = JSON.stringify(report.plan);
+    if (isDirty(state) && text !== state.base && text !== JSON.stringify(state.draft)) {
+      state.conflict = true;
+      return;
+    }
+    if (!isDirty(state) && text !== state.base) {
+      const { open, draft } = state;
+      state.draft = JSON.parse(text);
+      // What was unfolded stays so, as far as the keys are the same.
+      const keys = (things) => things.filter((thing) => open.has(thing)).map(({ key }) => key);
+      const epics = keys(draft?.epics ?? []);
+      const tickets = keys(draft?.tickets ?? []);
+      state.open = new Set([...state.draft.epics.filter(({ key }) => epics.includes(key)), ...state.draft.tickets.filter(({ key }) => tickets.includes(key))]);
+      state.editing = new Set();
+    }
+    const texts = report.plan.tickets.map((ticket) => JSON.stringify(ticket)); // to find the score of a ticket
+    Object.assign(state, { report: { ...report, texts }, base: text, conflict: false });
+  }
+
+  // work runs one call at a time. The person may open another session meanwhile.
+  async function work(words, done, call) {
+    const { id } = shown;
+    const state = stateOf(id);
+    if (state.working) return;
+    Object.assign(state, { working: words, problem: "", done: "" });
+    drawState();
+    try {
+      const session = await call(id, state);
+      if (session) {
+        state.done = done;
+        await arrived(id, session);
+      }
+    } catch (error) {
+      state.problem = error.message;
+      // Something changed meanwhile: get it, so that the person can look at it.
+      if (error.status === 409) await readSession(id).then((session) => arrived(id, session)).catch(() => { state.seen = ""; });
+    }
+    state.working = "";
+    if (isOpen(id)) drawState();
+  }
+
+  async function arrived(id, session) {
+    if (isOpen(id)) changed(session); // calls show, which loads what is new
+    await stateOf(id).loading;
+  }
+
+  function askForPlan() {
+    const state = stateOf(shown.id);
+    if (state.working) return;
+    const loss = isDirty(state) ? " and the changes that you did not save" : "";
+    if (shown.plan && !window.confirm(`Make a new plan from the brief? It replaces the present plan${loss}.`)) return;
+    const before = JSON.stringify(state.draft);
+    work("Ideamill is making the plan. This can take many minutes.", "The plan is made.", async (id) => {
+      const session = await makePlan(id);
+      if (JSON.stringify(state.draft) === before) state.base = before; // the person gave these edits up
+      return session;
+    });
+  }
+
+  function save() {
+    const current = stateOf(shown.id);
+    if (!current.report || current.working) return;
+    if (!isDirty(current)) {
+      Object.assign(current, { problem: "", done: "There is nothing to save." });
+      drawState();
+      return;
+    }
+    work("Ideamill is saving the plan.", "The plan is saved.", async (id, state) => {
+      await state.loading;
+      // After a failed question the hash can be an old one.
+      if (!state.seen && isOpen(id)) await load(shown);
+      if (!state.seen) throw new Error(state.problem);
+      if (state.conflict) return null; // the page says what to do
+      const sent = JSON.stringify(state.draft);
+      const session = await savePlan(id, state.draft, state.report.plan_sha256);
+      state.base = sent;
+      state.seen = "";
+      return session;
+    });
+  }
+
+  // approve sends the hash of the plan in the page, and only if it is the saved one.
+  function approve() {
+    const state = stateOf(shown.id);
+    if (!state.report || state.working) return;
+    const problem = isDirty(state) ? "Save your changes first, then approve the plan." : state.report.problems.length ? "Correct the errors of the plan first, then approve it." : "";
+    if (problem) {
+      Object.assign(state, { problem, done: "" });
+      drawState();
+      return;
+    }
+    work("Ideamill is storing the approval.", "", (id) => approvePlan(id, state.report.plan_sha256));
+  }
+
+  function drop() {
+    const state = stateOf(shown.id);
+    if (state.working || !window.confirm("Drop all changes that you did not save?")) return;
+    Object.assign(state, { report: null, draft: null, base: "", conflict: false, problem: "", keyProblem: "", done: "Your changes are dropped." });
+    $("plan-title").focus(); // the button goes away
+    load(shown);
+  }
+
+  // edited follows a change that keeps all controls in their places.
+  function edited() {
+    for (const write of live) write();
+    const state = stateOf(shown.id);
+    Object.assign(state, { problem: "", keyProblem: "", done: "" });
+    drawState();
+  }
+
+  // rebuilt follows a change that moves controls. focus names the one to go to.
+  function rebuilt(focus) {
+    Object.assign(stateOf(shown.id), { problem: "", keyProblem: "", done: "" });
+    draw(focus);
+  }
+
+  function write(id, text) {
+    if ($(id).textContent !== text) $(id).textContent = text; // or a screen reader says it again
+  }
+
+  function drawState() {
+    const state = stateOf(shown.id);
+    const { report, working, problem, keyProblem, done, conflict } = state;
+    const dirty = isDirty(state);
+    $("plan-none").hidden = Boolean(shown.plan);
+    $("plan-make").textContent = shown.plan ? "Make a new plan from the brief" : "Make the plan from the brief";
+    $("plan-view").hidden = $("plan-buttons").hidden = !report;
+    $("plan-drop").hidden = !dirty;
+    $("plan-drop").textContent = conflict ? "Drop my changes and show the new plan" : "Drop my changes";
+    $("plan-load").hidden = !shown.plan || Boolean(state.loading) || state.seen !== "" || working !== "";
+    write("plan-working", working || (state.loading && !report ? "Ideamill is reading the plan." : done));
+    write("plan-problem", [problem, keyProblem].filter(Boolean).join(" "));
+    write("plan-state", report ? stateText(state, dirty) : "");
+    for (const id of ["plan-make", "plan-save", "plan-approve", "plan-drop"]) {
+      if (working) $(id).setAttribute("aria-disabled", "true"); // stays enabled for the focus
+      else $(id).removeAttribute("aria-disabled");
+    }
+  }
+
+  function stateText({ report, conflict }, dirty) {
+    if (conflict) return "The plan was changed elsewhere, and your changes are not saved. Copy what you want to keep, then drop your changes to see the new plan.";
+    const back = Object.keys(shown.approvals ?? {}).length > 0;
+    if (dirty) return `Your changes are not saved. Save them first, then approve the plan.${report.approved ? " Saving a change takes the approval back." : ""}`;
+    if (report.approved) return shown.stage === "published" ? "This plan is approved and published." : "This plan is approved. A change takes the approval back.";
+    const n = report.problems.length;
+    const now = n ? `${count(n, "error has", "errors have")} to be corrected before you can approve it.` : "You can approve it.";
+    return back ? `The plan changed after the approval, so the approval is taken back. ${now}` : `This plan is not approved yet. ${now}`;
+  }
+
+  // draw builds the whole view again and brings the focus back.
+  function draw(focus) {
+    const state = stateOf(shown.id);
+    const inside = $("plan-view").contains(document.activeElement);
+    const old = inside ? document.activeElement : null;
+    const name = focus ?? [...controls].find(([, control]) => control === old)?.[0];
+    controls = new Map();
+    live = [];
+    drawnFor = state;
+    $("plan-view").replaceChildren(...(state.report ? drawPlan(state) : []));
+    drawState();
+    if (!focus && !inside) return;
+    const next = controls.get(name);
+    (next ?? $("plan-title")).focus({ preventScroll: next !== undefined && !focus });
+    if (next && old && !focus && typeof old.selectionStart === "number") next.setSelectionRange?.(old.selectionStart, old.selectionEnd);
+  }
+
+  function control(name, element) {
+    controls.set(name, element);
+    return element;
+  }
+
+  // following gives the element a text that is written again after each edit.
+  function following(element, text) {
+    const put = () => {
+      const now = text();
+      if (element.textContent !== now) element.textContent = now;
+    };
+    put();
+    live.push(put);
+    return element;
+  }
+
+  function button(name, text, label, action) {
+    const element = control(name, make("button", text));
+    element.setAttribute("type", "button");
+    const put = () => element.setAttribute("aria-label", `${text}: ${label()}`);
+    put();
+    live.push(put);
+    element.addEventListener("click", action);
+    return element;
+  }
+
+  function folding(state, thing, name, text) {
+    const details = make("details");
+    const summary = following(control(name, make("summary")), text);
+    // The space bar unfolds here; voice.mjs would start a recording with it.
+    summary.addEventListener("keydown", (event) => {
+      if (event.key === " ") event.stopPropagation();
+    });
+    details.open = state.open.has(thing);
+    details.addEventListener("toggle", () => {
+      if (details.open) state.open.add(thing);
+      else state.open.delete(thing);
+    });
+    details.append(summary);
+    return details;
+  }
+
+  function drawPlan(state) {
+    const { draft, report } = state;
+    const parts = [];
+    if (draft.summary) parts.push(make("p", draft.summary, "said"));
+    if (report.problems.length) {
+      parts.push(make("h4", "Errors to correct"), makeList("ul", report.problems.map(({ key, text }) => (key ? `${key}: ${text}` : text))));
+    }
+    parts.push(make("h4", "Steps"));
+    const steps = make("ol", "", "steps");
+    // A broken plan can use a key twice or name one that does not exist. Everything is shown once.
+    const rest = { epics: [...draft.epics], tickets: [...draft.tickets] };
+    const pick = (kind, fits) => {
+      const found = rest[kind].filter(fits);
+      rest[kind] = rest[kind].filter((one) => !fits(one));
+      return found;
+    };
+    const epicsOf = (fits) => pick("epics", fits).map((epic) => drawEpic(state, epic, pick("tickets", (t) => t.epic === epic.key)));
+    draft.milestones.forEach((milestone, i) => {
+      const step = make("li");
+      step.append(make("h5", `Step ${i + 1}: ${milestone.title || milestone.key}`), make("p", milestone.goal, "said"), ...epicsOf((e) => e.milestone === milestone.key));
+      steps.append(step);
+    });
+    parts.push(steps);
+    const lost = epicsOf(() => true);
+    if (lost.length) parts.push(make("h4", "Epics without a step"), ...lost);
+    if (rest.tickets.length) parts.push(make("h4", "Tickets without an epic"), drawTickets(state, rest.tickets));
+
+    parts.push(make("h4", "Order of the work"));
+    parts.push(following(make("p", "", "empty"), () => (isDirty(state) ? "This is the order of the saved plan. Save your changes to see the new one." : "")));
+    const waves = wavesOf(report.plan, report.waves);
+    if (!waves.length) parts.push(make("p", report.plan.tickets.length ? "There is no order yet: correct the errors first." : "There are no tickets yet.", "empty"));
+    for (const { title, items } of waves) parts.push(make("h5", title), makeList("ol", items));
+    return parts;
+  }
+
+  function drawEpic(state, epic, tickets) {
+    const n = numberOf(epic);
+    const details = folding(state, epic, `epic-${n}`, () => `Epic: ${epic.title || epic.key} – ${count(tickets.length, "ticket", "tickets")}`);
+    if (epic.goal) details.append(make("p", epic.goal, "said"));
+    details.append(drawTickets(state, tickets), button(`add-${n}`, "Add a ticket", () => epic.title || epic.key, () => {
+      const ticket = addTicket(state.draft, epic.key, issueKeys());
+      state.open.add(ticket);
+      state.editing.add(ticket);
+      rebuilt(`title-${numberOf(ticket)}`);
+    }));
+    return details;
+  }
+
+  function drawTickets(state, tickets) {
+    const list = make("ul", "", "tickets");
+    list.append(...tickets.map((ticket) => {
+      const item = make("li");
+      item.append(drawTicket(state, ticket));
+      return item;
+    }));
+    return list;
+  }
+
+  // scoreOf returns the score of exactly this text of the ticket, or nothing after an edit.
+  function scoreOf({ report }, ticket) {
+    return report.scores[report.texts.indexOf(JSON.stringify(ticket))];
+  }
+
+  function drawTicket(state, ticket) {
+    const n = numberOf(ticket);
+    const editing = state.editing.has(ticket);
+    const details = folding(state, ticket, `ticket-${n}`, () => {
+      const score = scoreOf(state, ticket);
+      return `${nameOf(ticket)} – ${score ? `score ${score.score} of 100, ${score.result}` : "changed, the score comes with saving"}`;
+    });
+    const score = scoreOf(state, ticket);
+    if (score?.problems.length) {
+      const missing = make("div");
+      missing.append(make("h6", "What is missing"), makeList("ul", score.problems.map(({ lost, text }) => `${text} (${count(lost, "point", "points")} lost)`)));
+      live.push(() => { missing.hidden = !scoreOf(state, ticket); });
+      details.append(missing);
+    }
+    details.append(editing ? drawFields(state, ticket, n) : drawText(state, ticket));
+    const buttons = make("div", "", "buttons");
+    buttons.append(
+      button(`edit-${n}`, editing ? "Finish editing" : "Edit", () => nameOf(ticket), () => {
+        if (editing) state.editing.delete(ticket);
+        else state.editing.add(ticket);
+        draw(editing ? `edit-${n}` : `title-${n}`);
+      }),
+      button(`out-${n}`, "Take out", () => nameOf(ticket), () => {
+        if (!window.confirm(takeOutQuestion(state.draft, ticket, issueKeys().includes(ticket.key)))) return;
+        takeOut(state.draft, ticket);
+        const epic = state.draft.epics.find(({ key }) => key === ticket.epic);
+        rebuilt(epic ? `epic-${numberOf(epic)}` : "");
+      }),
+    );
+    details.append(buttons);
+    return details;
+  }
+
+  function drawText(state, ticket) {
+    const box = make("div");
+    const part = (title, items) => {
+      if (items.length) box.append(make("h6", title), makeList("ul", items));
+    };
+    box.append(make("p", ticket.goal || "No goal yet.", ticket.goal ? "said" : "empty"));
+    for (const [field, title] of listFields) part(title, ticket[field]);
+    part("Covers of the scope", ticket.covers);
+    box.append(make("p", `Risk: ${ticket.risk || "not chosen"}`), following(make("p", "", "said"), () => waitsText(state.draft, ticket)));
+    return box;
+  }
+
+  function drawFields(state, ticket, n) {
+    const { draft } = state;
+    const box = make("div", "", "fields");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", `Fields of ${nameOf(ticket)}`);
+    const field = (name, title, element, value) => {
+      const label = make("label", title);
+      control(`${name}-${n}`, element);
+      label.append(element);
+      element.value = value;
+      box.append(label);
+      return element;
+    };
+    const typed = (name, title, tag, value, set) => {
+      const element = field(name, title, make(tag), value);
+      if (tag === "input") element.setAttribute("type", "text");
+      else element.setAttribute("rows", "3");
+      element.addEventListener("input", () => {
+        set(element.value);
+        edited();
+      });
+    };
+    const chosen = (name, title, options, value, set) => {
+      const element = make("select");
+      for (const [key, text] of options) {
+        const option = make("option", text);
+        option.value = key;
+        element.append(option);
+      }
+      field(name, title, element, value).addEventListener("change", () => set(element.value));
+    };
+
+    const fixed = issueKeys().includes(ticket.key);
+    const key = field("key", fixed ? "Key (fixed, because the ticket has an issue already)" : "Key", make("input"), ticket.key);
+    for (const [name, value] of [["type", "text"], ["autocomplete", "off"], ["autocapitalize", "none"], ["spellcheck", "false"]]) key.setAttribute(name, value);
+    if (fixed) key.setAttribute("readonly", "");
+    // Only a finished key counts, because it also changes the tickets that wait for this one.
+    else key.addEventListener("change", () => {
+      const next = key.value.trim();
+      const problem = next === ticket.key ? "" : keyProblem(draft, ticket, next, issueKeys());
+      if (!problem) renameTicket(draft, ticket, next);
+      key.value = ticket.key;
+      edited();
+      if (!problem) return;
+      state.keyProblem = `${problem} The ticket keeps the key ${ticket.key || "it had"}.`;
+      drawState();
+    });
+    typed("title", "Title", "input", ticket.title, (text) => { ticket.title = text; });
+    chosen("epic", "Epic", choices(draft.epics.map((e) => [e.key, e.title || e.key]), ticket.epic), ticket.epic, (epic) => {
+      ticket.epic = epic;
+      const target = draft.epics.find((e) => e.key === epic);
+      if (target) state.open.add(target); // or the ticket would be out of sight
+      rebuilt(`epic-${n}`);
+    });
+    typed("goal", "Goal: what works afterwards", "textarea", ticket.goal, (text) => { ticket.goal = text; });
+    for (const [name, title] of listFields) {
+      typed(name, `${title}, one on each line`, "textarea", textOf(ticket[name]), (text) => { ticket[name] = linesOf(text); });
+    }
+    chosen("risk", "Risk", choices([["low", "low"], ["medium", "medium"], ["high", "high"]], ticket.risk), ticket.risk, (risk) => {
+      ticket.risk = risk;
+      edited();
+    });
+
+    const waits = others(draft, ticket).map((other) => ({ key: () => other.key, text: () => nameOf(other) }));
+    const strange = ticket.after.filter((k) => !others(draft, ticket).some((other) => other.key === k));
+    waits.push(...[...new Set(strange)].map((k) => ({ key: () => k, text: () => (k === ticket.key ? "itself" : `${k || "an empty key"} (not in the plan)`) })));
+    box.append(drawChecks(`after-${n}`, "Waits for", waits, (k) => ticket.after.includes(k), (k, on) => setWait(ticket, k, on)));
+    const items = [...new Set([...scope(), ...ticket.covers])];
+    const covers = items.map((item) => ({ key: () => item, text: () => (scope().includes(item) ? item : `${item} (not in the scope)`) }));
+    box.append(drawChecks(`covers-${n}`, "Covers of the scope", covers, (item) => ticket.covers.includes(item), (item, on) => {
+      ticket.covers = ticket.covers.filter((one) => one !== item);
+      if (on) ticket.covers.push(item);
+    }));
+    return box;
+  }
+
+  // choices adds the present value to the options if it is none of them.
+  function choices(options, value) {
+    return options.some(([key]) => key === value) ? options : [[value, value ? `${value} (unknown)` : "not chosen"], ...options];
+  }
+
+  function drawChecks(name, title, options, isOn, set) {
+    const group = make("fieldset");
+    group.append(make("legend", title));
+    if (!options.length) group.append(make("p", "There is nothing to choose.", "empty"));
+    options.forEach(({ key, text }, i) => {
+      const label = make("label", "", "choice");
+      const box = control(`${name}-${i}`, make("input"));
+      box.setAttribute("type", "checkbox");
+      box.checked = isOn(key());
+      box.addEventListener("change", () => {
+        set(key(), box.checked);
+        edited();
+      });
+      label.append(box, following(make("span"), text));
+      group.append(label);
+    });
+    return group;
+  }
+
+  $("plan-make").addEventListener("click", askForPlan);
+  $("plan-save").addEventListener("click", save);
+  $("plan-approve").addEventListener("click", approve);
+  $("plan-drop").addEventListener("click", drop);
+  $("plan-load").addEventListener("click", () => {
+    $("plan-title").focus(); // the button goes away
+    stateOf(shown.id).problem = "";
+    load(shown);
+    drawState();
+  });
+
+  return { show };
+}

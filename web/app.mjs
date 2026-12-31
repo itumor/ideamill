@@ -1,6 +1,7 @@
 // Connects the page with the calls of sessions.mjs. The address names the open session,
 // so a reload and the back button need no other memory.
 import { startInterview } from "./interview.mjs";
+import { startPlan } from "./plan.mjs";
 import { startRepo } from "./repo.mjs";
 import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
@@ -15,6 +16,7 @@ const modes = new Map(); // id of a session -> the mode that is on its way to th
 // The interview has its own waiting, because the model needs minutes and a rename does not.
 const interview = startInterview(show);
 const repo = startRepo(show);
+const plan = startPlan(show);
 
 // show puts a session into the main area, or the welcome text for null.
 function show(session) {
@@ -33,6 +35,7 @@ function show(session) {
   }
   repo.show(session);
   interview.show(session);
+  plan.show(session);
   markCurrent();
 }
 

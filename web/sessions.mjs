@@ -25,6 +25,14 @@ export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { 
 export const sendNotes = (id, name, content) =>
   request("POST", `${path(id)}/notes${name ? `?${new URLSearchParams({ name })}` : ""}`, { headers: { "Content-Type": "text/plain" }, body: content });
 
+// makePlan makes the plan from the brief, which can take many minutes, and returns the session.
+export const makePlan = (id) => call("POST", `${path(id)}/plan`, {});
+// savePlan stores the edited plan if the saved one still has the given hash.
+export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new URLSearchParams({ plan_sha256: hash })}`, plan);
+// readReadiness returns the saved plan with its hash, errors, scores and waves.
+export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
+export const approvePlan = (id, hash) => call("POST", `${path(id)}/approve`, { plan_sha256: hash });
+
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {
   const form = new FormData();
@@ -50,7 +58,8 @@ function call(method, url, body, signal) {
   return request(method, url, more);
 }
 
-// request returns the answer. The message of its error is a sentence for the person.
+// request returns the answer. The message of its error is a sentence for the person, and
+// its status is the one of the answer.
 async function request(method, url, more = {}) {
   if (isBareFile()) throw new Error("Start Ideamill and open the address that it prints: this page is only a file.");
   let response;
@@ -65,6 +74,9 @@ async function request(method, url, more = {}) {
   } catch (cause) {
     throw new Error("Load the page again: the answer of Ideamill cannot be read.", { cause });
   }
-  if (!response.ok) throw new Error(answer?.error ?? `Try again: Ideamill answered with status ${response.status}.`);
+  if (!response.ok) {
+    const error = new Error(answer?.error ?? `Try again: Ideamill answered with status ${response.status}.`);
+    throw Object.assign(error, { status: response.status });
+  }
   return answer;
 }

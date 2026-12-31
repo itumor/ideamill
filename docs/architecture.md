@@ -23,7 +23,9 @@ browser (web/) --HTTP, JSON--> internal/server
 
 ## Stages of a session
 
-`interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` goes back to `planned`.
+`interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` or `published` goes back to `planned`: what
+counts is the hash, so saving an equal plan keeps the approval. The old entry in `approvals` stays, but it holds only together with the
+stage; a plan that is changed back needs a new approval.
 `archived` is a flag beside the stage. Nothing is deleted.
 
 ## Data
@@ -264,15 +266,20 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
-| `POST /api/sessions/{id}/plan` | make the plan from the brief, or change it with `{instruction}` |
-| `PUT /api/sessions/{id}/plan` | save what the person edited |
-| `GET /api/sessions/{id}/readiness` | score and problems for each ticket |
-| `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan |
+| `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. Changing the plan with `{instruction}` comes later (#29) and gets 400 until then |
+| `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
+| `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
+| `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256}`; needs an approval of the same hash |
 | `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
+
+In the answer of `readiness`, `problems` is what `plan.Check` finds: `{key, text}`. Each of them is an error that blocks the approval, but
+not saving. `scores` has `{key, score, result, problems}` of `readiness.Check` for each ticket, in the order of the plan; these problems
+are only warnings. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
+draws and approves the plan of this answer. `approve` checks hash and errors again under the lock of the session.
 
 Notes may be UTF-8, UTF-16 with a byte order mark, or Windows-1252. Of `name` only the ending counts. The file is never written to the
 disk; the session keeps its text as a message of the person.
