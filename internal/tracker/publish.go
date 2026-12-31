@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
@@ -53,7 +52,7 @@ type Item struct {
 // Link is a link between two issues, by their keys.
 type Link struct {
 	From   string `json:"from"`             // the epic, or the ticket that waits
-	To     string `json:"to"`               // its ticket, or the ticket that must be done first; "#12" is an old issue in place of one that was left out
+	To     string `json:"to"`               // its ticket, or the ticket that must be done first; "#12", or "SHOP-12" in Jira, is an old issue in place of one that was left out
 	Reason string `json:"reason,omitempty"` // why it was not added
 }
 
@@ -215,7 +214,7 @@ func (p *publisher) check() error {
 			return fmt.Errorf("the key %q is used twice", key)
 		case p.kind.title(text) == "":
 			return fmt.Errorf("the %s %s has no title", what, key)
-		case utf8.RuneCountInString(body) > p.kind.maxBody:
+		case p.kind.length(body) > p.kind.maxBody:
 			return fmt.Errorf("the text of the %s %s is longer than %s allows", what, key, p.kind.name)
 		}
 		used[key] = true
@@ -258,7 +257,7 @@ func (p *publisher) find(ctx context.Context) error {
 		if issue.User.ID != viewer.ID {
 			continue // everybody can write the hidden line
 		}
-		key := markedKey(p.session.ID, issue.Body)
+		key := keyOf(p.session.ID, issue)
 		own[issue.Number] = key != ""
 		if first, ok := byKey[key]; key != "" && (!ok || issue.Number < first.Number) {
 			byKey[key] = issue
@@ -297,7 +296,7 @@ func (p *publisher) find(ctx context.Context) error {
 			before := p.stored[key]
 			s := before
 			s.Repo, s.Number, s.ID = p.session.Repo, f.Number, int64(f.ID)
-			if s.Sending != "" && s.Sending == textHash(f.Title, f.Body) {
+			if s.Sending != "" && s.Sending == hashOf(f.Issue) {
 				s.Hash, s.Sending = s.Sending, ""
 			}
 			if s != before {
@@ -341,7 +340,7 @@ func (p *publisher) labels(ctx context.Context) error {
 func (p *publisher) issue(ctx context.Context, key, title, body, label string) error {
 	f, hash := p.found[key], textHash(title, body)
 	if f == nil {
-		return p.create(ctx, key, issue.New{Title: title, Body: body, Labels: []string{label}}, hash)
+		return p.create(ctx, key, issue.New{Title: title, Body: body, Labels: []string{label}, Epic: label == p.kind.labelEpic}, hash)
 	}
 	if f.missing {
 		p.result.Missing = append(p.result.Missing, item(key, title, f.Issue))
@@ -361,7 +360,7 @@ func (p *publisher) issue(ctx context.Context, key, title, body, label string) e
 			return nil
 		}
 		s := p.stored[key]
-		s.Hash, s.Sending = textHash(f.Title, f.Body), hash
+		s.Hash, s.Sending = hashOf(f.Issue), hash
 		if err := p.store(key, s); err != nil {
 			return err
 		}
@@ -379,7 +378,7 @@ func (p *publisher) issue(ctx context.Context, key, title, body, label string) e
 
 // leave reports whether an issue keeps its text, and names it if there is a reason that a person should know.
 func (p *publisher) leave(key string, f *found, hash string) bool {
-	s, present := p.stored[key], textHash(f.Title, f.Body)
+	s, present := p.stored[key], hashOf(f.Issue)
 	switch {
 	case f.State == "closed":
 		p.result.Closed = append(p.result.Closed, item(key, f.Title, f.Issue))
@@ -425,7 +424,7 @@ func (p *publisher) waits(t plan.Ticket) []string {
 	var refs []string
 	for _, key := range unique(t.After) {
 		if f := p.blocker(key); f != nil && f.Number != 0 {
-			refs = append(refs, fmt.Sprintf("#%d", f.Number))
+			refs = append(refs, p.kind.ref(p.session.Repo, f.Number))
 		} else {
 			refs = append(refs, p.kind.markdown(key)) // only before the first call and in a dry run
 		}
@@ -468,7 +467,7 @@ func (p *publisher) subIssues(ctx context.Context) error {
 		if has := parents[child.ID]; child.ID != 0 && slices.Contains(has, t.Epic) {
 			continue
 		} else if child.ID != 0 && len(has) > 0 && p.kind.oneParent {
-			link.Reason = "it is a sub-issue of the epic " + has[len(has)-1] + ": move it on GitHub"
+			link.Reason = "it is a sub-issue of the epic " + has[len(has)-1] + ": move it on " + p.kind.name
 			p.result.NotLinked = append(p.result.NotLinked, link)
 			continue
 		}
@@ -502,7 +501,7 @@ func (p *publisher) blockedBy(ctx context.Context) error {
 				continue
 			}
 			if p.leftOut[key] != nil {
-				link.To = fmt.Sprintf("#%d", blocker.Number)
+				link.To = p.kind.ref(p.session.Repo, blocker.Number)
 				present = append(present, blocker.Issue) // another ticket can be left out for the same issue
 			}
 			err := p.link(&p.result.BlockedBy, link, func() error {

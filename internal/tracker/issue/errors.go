@@ -16,9 +16,19 @@ var (
 	ErrOutcomeUnknown = errors.New("it is not known whether the tracker carried this out")
 )
 
+// FieldsError names what a project wants of a new issue and Ideamill cannot give. Nothing was written.
+type FieldsError struct {
+	Repo   string
+	Fields []string // each with its reason, in the words of the project
+}
+
+func (e *FieldsError) Error() string {
+	return "Ideamill cannot create issues in " + e.Repo + ": " + strings.Join(e.Fields, "; ")
+}
+
 // Error is a call that failed. Use errors.Is with the errors above and with those of package context.
 type Error struct {
-	Tracker string // GitHub or GitLab
+	Tracker string // GitHub, GitLab or Jira
 	Call    string // what was tried
 	Status  int    // HTTP status, 0 without an answer
 	Message string // why it failed

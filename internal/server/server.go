@@ -26,6 +26,7 @@ import (
 	"github.com/itumor/ideamill/internal/speech"
 	"github.com/itumor/ideamill/internal/tracker/github"
 	"github.com/itumor/ideamill/internal/tracker/gitlab"
+	"github.com/itumor/ideamill/internal/tracker/jira"
 )
 
 const (
@@ -51,6 +52,9 @@ type Config struct {
 
 	GitLabURL string // address of the GitLab server, empty for GitLab.com
 	GitLabCA  string // PEM file with a private certificate of that server, empty for none
+
+	JiraURL string // address of the Jira server, empty for none
+	JiraCA  string // PEM file with a private certificate of that server, empty for none
 }
 
 // Server holds what the routes share.
@@ -69,6 +73,7 @@ type Server struct {
 
 	openPublisher func() (*github.Client, error) // the same for the client that writes
 	openGitLab    func() (*gitlab.Client, error)
+	openJira      func() (*jira.Client, error)
 	publishing    sync.Map // ids of the sessions that are being published
 
 	roundsMu sync.Mutex      // guards rounds
@@ -123,6 +128,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	if err := gitlab.Check(cfg.GitLabURL, cfg.GitLabCA); err != nil {
 		return fmt.Errorf("check --gitlab-url and --gitlab-ca: %w", err)
+	}
+	if err := jira.Check(cfg.JiraURL, cfg.JiraCA); err != nil {
+		return fmt.Errorf("check --jira-url and --jira-ca: %w", err)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)

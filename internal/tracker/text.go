@@ -1,14 +1,13 @@
 package tracker
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const (
@@ -37,11 +36,24 @@ func markedKey(sessionID, body string) string {
 	return key
 }
 
-// textHash identifies a title with its body. GitHub's page changes the line endings of a text that a person saves.
-func textHash(title, body string) string {
-	body = strings.ReplaceAll(body, "\r\n", "\n")
-	sum := sha256.Sum256([]byte(title + "\x00" + body))
-	return hex.EncodeToString(sum[:])
+// textHash identifies a title with its body.
+func textHash(title, body string) string { return issue.TextHash(title, body) }
+
+// hashOf is the textHash of an issue. Jira returns another text than the one that was sent, so its client
+// recognises it and says so.
+func hashOf(i issue.Issue) string {
+	if i.Hash != "" {
+		return i.Hash
+	}
+	return textHash(i.Title, i.Body)
+}
+
+// keyOf returns the key in the hidden line of an issue, or "".
+func keyOf(sessionID string, i issue.Issue) string {
+	if i.Hash != "" { // the line is beside the text, and one in the text is not hidden
+		return markedKey(sessionID, i.Mark)
+	}
+	return markedKey(sessionID, i.Body)
 }
 
 // epicBody is the text of an epic.
@@ -120,9 +132,23 @@ var (
 	}
 )
 
+// codeSpan finds `code` in the text of a model.
+var codeSpan = regexp.MustCompile("`[^`]+`")
+
 // markdown makes one line that shows the text of a model as it is, wherever it stands in a body.
 func (k *kind) markdown(s string) string {
-	s = k.escapes.Replace(k.defuse(oneLine(s)))
+	s = k.defuse(oneLine(s))
+	if k.code {
+		var b strings.Builder
+		at := 0
+		for _, span := range codeSpan.FindAllStringIndex(s, -1) {
+			b.WriteString(k.escapes.Replace(s[at:span[0]]) + s[span[0]:span[1]])
+			at = span[1]
+		}
+		s = b.String() + k.escapes.Replace(s[at:])
+	} else {
+		s = k.escapes.Replace(s)
+	}
 	return startsBlock.ReplaceAllString(s, `$1\$2`)
 }
 

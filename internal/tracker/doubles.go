@@ -1,7 +1,6 @@
 package tracker
 
 import (
-	"fmt"
 	"html"
 	"math"
 	"regexp"
@@ -91,7 +90,7 @@ func (p *publisher) choice(t plan.Ticket) (string, *issue.Issue) {
 func (p *publisher) body(t plan.Ticket) string {
 	var like []string
 	if choice, old := p.choice(t); choice == session.ChoiceLink {
-		like = append(like, fmt.Sprintf("#%d", old.Number))
+		like = append(like, p.kind.ref(p.session.Repo, old.Number))
 	}
 	return p.kind.ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions, like...)
 }
