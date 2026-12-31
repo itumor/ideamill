@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/itumor/ideamill/internal/improve"
+	"github.com/itumor/ideamill/internal/lessons"
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
@@ -85,6 +86,9 @@ type Server struct {
 
 	proposalsMu sync.Mutex       // guards proposals
 	proposals   *improve.Backlog // use backlog() to get it
+
+	lessonsMu sync.Mutex    // guards lessons
+	lessons   *lessons.Book // use lessonBook() to get it
 }
 
 var parts []func(*Server)
