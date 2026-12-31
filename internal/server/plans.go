@@ -94,7 +94,7 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), planTimeout)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
-	result, err := makeplan.Plan(ctx, s.provider, sess.Brief)
+	result, err := makeplan.PlanFor(ctx, s.provider, sess)
 	if err != nil {
 		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
 		if ctx.Err() == nil || late {
