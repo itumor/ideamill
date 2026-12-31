@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/session"
@@ -34,6 +36,12 @@ const (
 	// keeps no verdicts, so this is also how a later round knows of the drop.
 	// prompt.md names it too.
 	advisedAgainst = "Advised against: "
+
+	// saidBy starts the reason of a decision when the notes tell who said it. The
+	// session has no field for the name, so a later round reads it from here.
+	saidBy = "Said by "
+
+	maxName = 100 // bytes
 )
 
 // The method of the prompt is that of third_party/mattpocock-skills/grilling.md.
@@ -61,12 +69,21 @@ type answer struct {
 	Exists    string     `json:"exists"`
 	Questions []question `json:"questions"`
 	Brief     brief      `json:"brief"`
+
+	Contradictions []contradiction `json:"contradictions"`
 }
 
 type question struct {
 	Title       string `json:"title"`
 	Text        string `json:"text"`
 	Recommended string `json:"recommended"`
+}
+
+// contradiction is two statements of which only one can be true.
+type contradiction struct {
+	First    string `json:"first"`    // quote of the person
+	Second   string `json:"second"`   // quote of the person
+	Question string `json:"question"` // title of the question that settles it
 }
 
 // brief is a session.Brief whose decisions carry a proof.
@@ -78,6 +95,7 @@ type brief struct {
 type decision struct {
 	session.Decision
 	Said string `json:"said"` // quote of the person
+	Who  string `json:"who"`  // who said it, if the words of the person name somebody
 }
 
 // Round answers text, which the person just said, and returns what is new. It neither
@@ -221,6 +239,15 @@ func check(sess *session.Session, text string, a answer) error {
 		}
 	}
 
+	for i, c := range a.Contradictions {
+		if !personSaid(sess, text, c.First) || !personSaid(sess, text, c.Second) || bare(c.First) == bare(c.Second) {
+			refuse("contradiction %d needs two different word-for-word quotes of the person in first and second", i+1)
+		}
+		if !slices.ContainsFunc(a.Questions, func(q question) bool { return !blank(q.Title) && plain(q.Title) == plain(c.Question) }) {
+			refuse("contradiction %d has no question with the title %q: ask the person which statement counts", i+1, c.Question)
+		}
+	}
+
 	for i, d := range a.Brief.Decisions {
 		if blank(d.What) {
 			refuse("decision %d is empty", i+1)
@@ -230,6 +257,12 @@ func check(sess *session.Session, text string, a answer) error {
 		if !known && !personSaid(sess, text, d.Said) {
 			refuse("decision %d (%q) has no word-for-word quote of the person in said: quote the person, or move it to assumptions", i+1, d.What)
 		}
+		if !known && slices.ContainsFunc(a.Contradictions, func(c contradiction) bool { return overlap(d.Said, c.First) || overlap(d.Said, c.Second) }) {
+			refuse("decision %d (%q) rests on a statement that another one contradicts: leave it out until the person has answered the question", i+1, d.What)
+		}
+		if who := cleanName(d.Who); who != "" && (len(who) > maxName || strings.Contains(who, ":") || !personNamed(sess, text, who)) {
+			refuse("decision %d (%q) has a who that the person did not name: take the name from the notes, or leave who empty", i+1, d.What)
+		}
 	}
 	return errors.Join(broken...)
 }
@@ -237,17 +270,52 @@ func check(sess *session.Session, text string, a answer) error {
 // personSaid reports whether quote stands in something that the person said. Case,
 // spaces and the style of quotation marks do not count.
 func personSaid(sess *session.Session, text, quote string) bool {
-	quote = strings.Trim(plain(quote), `"'.… `)
-	if quote == "" {
-		return false
-	}
-	if strings.Contains(plain(text), quote) {
-		return true
-	}
-	return slices.ContainsFunc(sess.Messages, func(m session.Message) bool {
-		return m.Role == rolePerson && strings.Contains(plain(m.Text), quote)
+	quote = bare(quote)
+	return quote != "" && inWords(sess, text, func(words string) bool { return strings.Contains(words, quote) })
+}
+
+// personNamed is personSaid for a name, which must not be a part of another word.
+func personNamed(sess *session.Session, text, name string) bool {
+	return inWords(sess, text, func(words string) bool { return containsWords(words, bare(name)) })
+}
+
+// inWords reports whether found is true for a message of the person, in plain form.
+func inWords(sess *session.Session, text string, found func(words string) bool) bool {
+	return found(plain(text)) || slices.ContainsFunc(sess.Messages, func(m session.Message) bool {
+		return m.Role == rolePerson && found(plain(m.Text))
 	})
 }
+
+// overlap reports whether one quote is a part of the other.
+func overlap(a, b string) bool {
+	a, b = bare(a), bare(b)
+	return containsWords(a, b) || containsWords(b, a)
+}
+
+// containsWords reports whether part stands in text and begins and ends with a word.
+func containsWords(text, part string) bool {
+	if part == "" {
+		return false
+	}
+	inWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for from := 0; ; {
+		at := strings.Index(text[from:], part)
+		if at < 0 {
+			return false
+		}
+		start := from + at
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[start+len(part):])
+		if !inWord(before) && !inWord(after) {
+			return true
+		}
+		_, size := utf8.DecodeRuneInString(part)
+		from = start + size
+	}
+}
+
+// bare is plain without the marks around a quote.
+func bare(quote string) string { return strings.Trim(plain(quote), `"'.… `) }
 
 var plainQuotes = strings.NewReplacer("’", "'", "‘", "'", "“", `"`, "”", `"`, "„", `"`)
 
@@ -270,7 +338,7 @@ func newBrief(sess *session.Session, a answer) session.Brief {
 	b.Terms = append([]session.Term{}, b.Terms...)
 	b.Decisions = make([]session.Decision, 0, len(a.Brief.Decisions))
 	for _, d := range a.Brief.Decisions {
-		b.Decisions = append(b.Decisions, d.Decision)
+		b.Decisions = append(b.Decisions, session.Decision{What: d.What, Why: reasonOf(sess, d)})
 	}
 
 	// Only this function writes the marker, so what the model says cannot forge a drop.
@@ -292,6 +360,40 @@ func newBrief(sess *session.Session, a answer) session.Brief {
 		}
 	}
 	return b
+}
+
+// reasonOf puts who said it before the reason. Only the checked name of this round or the
+// stored one of an earlier round counts, not a name that the model writes into the reason.
+func reasonOf(sess *session.Session, d decision) string {
+	_, why := cutName(d.Why)
+	who := cleanName(d.Who)
+	for _, old := range sess.Brief.Decisions {
+		if who == "" && old.What == d.What {
+			who, _ = cutName(old.Why)
+		}
+	}
+	switch {
+	case who == "":
+		return why
+	case blank(why):
+		return saidBy + who
+	}
+	return saidBy + who + ": " + why
+}
+
+// cutName splits what reasonOf has joined.
+func cutName(why string) (who, rest string) {
+	named, ok := strings.CutPrefix(strings.TrimSpace(why), saidBy)
+	if !ok {
+		return "", why
+	}
+	who, rest, _ = strings.Cut(named, ": ")
+	return who, rest
+}
+
+// cleanName accepts "Anna:" as it stands in a transcript.
+func cleanName(who string) string {
+	return strings.TrimSpace(strings.TrimSuffix(strings.Join(strings.Fields(who), " "), ":"))
 }
 
 func isAdvice(risk string) bool { return strings.HasPrefix(risk, advisedAgainst) }

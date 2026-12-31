@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["say", "against", "verdict", "reason", "exists", "questions", "brief"],
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "brief"],
   "properties": {
     "say": { "type": "string", "description": "The answer to the person, without the questions" },
     "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
@@ -22,6 +22,20 @@
         }
       }
     },
+    "contradictions": {
+      "type": "array",
+      "description": "Statements of the person that contradict each other and are still open; mostly empty",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["first", "second", "question"],
+        "properties": {
+          "first": { "type": "string", "description": "Word-for-word quote of one statement" },
+          "second": { "type": "string", "description": "Word-for-word quote of the other statement" },
+          "question": { "type": "string", "description": "The title of the question in questions that settles it" }
+        }
+      }
+    },
     "brief": {
       "type": "object",
       "additionalProperties": false,
@@ -38,11 +52,12 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["what", "why", "said"],
+            "required": ["what", "why", "said", "who"],
             "properties": {
               "what": { "type": "string" },
               "why": { "type": "string" },
-              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the decision" }
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the decision" },
+              "who": { "type": "string", "description": "Name of who said it, as the notes write it; empty if they do not tell" }
             }
           }
         },

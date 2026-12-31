@@ -74,6 +74,18 @@
             <textarea id="message" rows="4" required></textarea>
             <button id="send" type="submit">Send</button>
           </form>
+          <form id="notes-form" aria-labelledby="notes-title">
+            <h4 id="notes-title">Or start from notes or the transcript of a meeting</h4>
+            <p id="notes-help" class="empty">Drop a .txt, .md, .vtt or .srt file of up to 1 MB here, choose it, or paste the text.</p>
+            <label for="notes-file">File with notes</label>
+            <input id="notes-file" type="file" accept=".txt,.md,.vtt,.srt" aria-describedby="notes-help">
+            <p id="notes-chosen" class="said" role="status"></p>
+            <button id="notes-remove" type="button" hidden>Remove the file</button>
+            <label for="notes-text">Or paste the text</label>
+            <textarea id="notes-text" rows="4"></textarea>
+            <p id="notes-problem" role="alert"></p>
+            <button type="submit">Start from the notes</button>
+          </form>
         </section>
         <section aria-labelledby="brief-title">
           <h3 id="brief-title">Brief</h3>

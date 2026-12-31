@@ -18,6 +18,10 @@ export const readHealth = () => call("GET", "api/health");
 export const changeSession = (id, change) => call("PATCH", path(id), change);
 // sendMessage runs one round of the interview, which can take minutes, and returns the session.
 export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
+// sendNotes does the same with a File, or with pasted text and no name. The server reads the
+// bytes as they are, because only it knows how to decode them.
+export const sendNotes = (id, name, content) =>
+  request("POST", `${path(id)}/notes${name ? `?${new URLSearchParams({ name })}` : ""}`, { headers: { "Content-Type": "text/plain" }, body: content });
 
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {
@@ -32,20 +36,24 @@ const path = (id) => `api/sessions/${encodeURIComponent(id)}`;
 // comes from another file server, or from the disk, and has no calls behind it.
 const isBareFile = () => location.pathname.endsWith("/index.html");
 
-// call returns the answer. The message of its error is a sentence for the person.
-async function call(method, url, body, signal) {
-  if (isBareFile()) throw new Error("Start Ideamill and open the address that it prints: this page is only a file.");
-  const options = { method };
-  if (signal) options.signal = signal;
+// call sends body as JSON, or as it is when it is a form. signal gives up.
+function call(method, url, body, signal) {
+  const more = signal ? { signal } : {};
   if (body instanceof FormData) {
-    options.body = body; // the browser writes the header, which names the border of the parts
+    more.body = body; // the browser writes the header, which names the border of the parts
   } else if (body !== undefined) {
-    options.headers = { "Content-Type": "application/json" };
-    options.body = JSON.stringify(body);
+    more.headers = { "Content-Type": "application/json" };
+    more.body = JSON.stringify(body);
   }
+  return request(method, url, more);
+}
+
+// request returns the answer. The message of its error is a sentence for the person.
+async function request(method, url, more = {}) {
+  if (isBareFile()) throw new Error("Start Ideamill and open the address that it prints: this page is only a file.");
   let response;
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, { method, ...more });
   } catch (cause) {
     throw new Error("Check that Ideamill is running: it does not answer.", { cause });
   }
