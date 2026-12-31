@@ -1,0 +1,18 @@
+{
+  "score": 10,
+  "keys": [],
+  "ticket": {
+    "key": "app",
+    "epic": "app",
+    "title": "Make the app better",
+    "goal": "Better app",
+    "build": [],
+    "acceptance": ["Everything is user-friendly."],
+    "tests": [],
+    "not_in": [],
+    "after": [],
+    "risk": "unclear",
+    "open": ["What is wrong with the app?"],
+    "covers": []
+  }
+}

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/server"
 )
 
@@ -45,7 +46,8 @@ func run(args []string) int {
 }
 
 // serveConfig reads the flags of serve. A flag wins over its environment
-// variable, and an empty variable counts as not set.
+// variable, and an empty variable counts as not set. The provider anthropic
+// needs a key and a model.
 func serveConfig(args []string, getenv func(string) string, out io.Writer) (server.Config, error) {
 	var cfg server.Config
 	fs := flag.NewFlagSet("ideamill serve", flag.ContinueOnError)
@@ -58,9 +60,9 @@ func serveConfig(args []string, getenv func(string) string, out io.Writer) (serv
 	}
 	setting(&cfg.Listen, "listen", "IDEAMILL_LISTEN", "127.0.0.1:8480", "`address` on which the page is served")
 	setting(&cfg.Data, "data", "IDEAMILL_DATA", "./data", "`folder` of the sessions")
-	setting(&cfg.LLM, "llm", "IDEAMILL_LLM", "claude", "`name` of the model provider")
+	setting(&cfg.LLM, "llm", "IDEAMILL_LLM", "claude", "`name` of the model provider: claude or fake")
 	setting(&cfg.LLMURL, "llm-url", "IDEAMILL_LLM_URL", "", "`address` of the server for --llm openai, such as http://localhost:11434/v1; empty means https://api.openai.com/v1")
-	setting(&cfg.Model, "model", "IDEAMILL_MODEL", "", "`name` of the model")
+	setting(&cfg.Model, "model", "IDEAMILL_MODEL", "", "`name` of the model; with --llm fake the path of the file with the answers")
 	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
 	const remoteEnv = "IDEAMILL_WHISPER_REMOTE"
 	remote := false
@@ -81,6 +83,13 @@ func serveConfig(args []string, getenv func(string) string, out io.Writer) (serv
 		fmt.Fprintln(out, err)
 		fs.Usage()
 		return server.Config{}, err
+	}
+	if cfg.LLM == "anthropic" {
+		// Say now what is missing, not at the first question to the model.
+		if _, err := llm.NewAnthropic(getenv(llm.AnthropicKeyVariable), cfg.Model); err != nil {
+			fmt.Fprintln(out, "ideamill:", err)
+			return server.Config{}, err
+		}
 	}
 	return cfg, nil
 }

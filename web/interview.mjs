@@ -1,0 +1,253 @@
+// The interview in the page: the chat, a card for each open question, and the brief.
+// Every button writes a normal message. It repeats the text that it accepts, because a
+// decision needs a word-for-word quote of the person.
+import { sendMessage } from "./sessions.mjs";
+
+export const answerTo = (question, text) => `${question.title}: ${text}`;
+export const acceptAll = (questions) => ["Yes to all:", ...questions.map((q) => `- ${answerTo(q, q.recommended)}`)].join("\n");
+export const confirmed = (assumption) => `Yes, this assumption is right: ${assumption}`;
+export const corrected = (assumption) => `This assumption is not right: ${assumption}\nInstead: `;
+
+const $ = (id) => document.getElementById(id);
+
+function make(tag, text = "", className = "") {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function makeButton(text, type, action) {
+  const button = make("button", text);
+  button.setAttribute("type", type);
+  if (action) button.addEventListener("click", action);
+  return button;
+}
+
+// startInterview connects the controls. changed gets each session that a round returns
+// while that session is open. The result's show draws a session, or puts it away for null.
+export function startInterview(changed) {
+  const talks = new Map(); // id -> what the page knows of a session beyond the server
+  let shown = null;
+  let cards = []; // {question, input} of each card in the page
+  const drawn = {}; // what each area shows, to leave it alone while nothing changes
+
+  function talkOf(id) {
+    // message is the one on its way or failed: {text, composed, question, own}
+    if (!talks.has(id)) talks.set(id, { draft: "", message: null, working: false, problem: "" });
+    return talks.get(id);
+  }
+
+  // send runs one round. The person may open another session meanwhile.
+  async function send(message) {
+    const { id } = shown;
+    const talk = talkOf(id);
+    if (talk.working) return;
+    Object.assign(talk, { message, working: true, problem: "" });
+    $("news").textContent = "";
+    drawState();
+    let session;
+    try {
+      session = await sendMessage(id, message.text);
+    } catch (error) {
+      Object.assign(talk, { working: false, problem: error.message });
+      if (shown?.id === id) drawState();
+      return;
+    }
+    talk.working = false;
+    const open = shown?.id === id;
+    if (message.composed) {
+      const rest = withoutSent(open ? $("message").value : talk.draft, message.text);
+      if (open) $("message").value = rest;
+      else talk.draft = rest;
+    }
+    if (open) {
+      const inside = inCards(document.activeElement);
+      changed(session);
+      announce(session);
+      // The control that was used may be gone, and the focus with it.
+      if (inside && !inCards(document.activeElement)) $("chat-title").focus({ preventScroll: true });
+    }
+    talk.message = null;
+    if (shown?.id === id) drawState();
+  }
+
+  const inCards = (element) => ["questions", "brief", "accept-all"].some((area) => !$(area).hidden && $(area).contains(element));
+
+  function announce(session) {
+    const answer = session.messages.at(-1);
+    const count = session.questions.length;
+    const open = count === 0 ? "" : count === 1 ? "\n1 question is open." : `\n${count} questions are open.`;
+    $("news").textContent = `Ideamill: ${answer.text}${open}`;
+    $("messages").lastElementChild?.scrollIntoView({ block: "start" });
+  }
+
+  // unsent returns the answers typed into cards that nobody sent.
+  function unsent(message) {
+    return cards
+      .filter(({ question, input }) => input.value.trim() !== "" && !(message?.question === question.id && message.own === input.value.trim()))
+      .map(({ question, input }) => answerTo(question, input.value.trim()));
+  }
+
+  const joined = (draft, more) => [draft, ...more].filter((text) => text.trim() !== "").join("\n");
+
+  function show(session) {
+    if (session?.id !== shown?.id) {
+      if (shown) {
+        const talk = talkOf(shown.id);
+        talk.draft = joined($("message").value, unsent(talk.message));
+      }
+      cards = [];
+      delete drawn.questions;
+      $("message").value = session ? talkOf(session.id).draft : "";
+      $("news").textContent = "";
+    }
+    shown = session;
+    if (!session) return;
+    const { messages = [], questions = [], brief = {} } = session;
+    $("message-label").textContent = messages.length ? "Your message" : "What do you want to build?";
+    draw("messages", messages, drawMessage);
+    if (JSON.stringify(questions) !== drawn.questions) {
+      // Cards that go away hand over what was typed into them.
+      $("message").value = joined($("message").value, unsent(talkOf(session.id).message));
+      cards = [];
+    }
+    draw("questions", questions, drawCard);
+    $("accept-all").hidden = questions.length === 0;
+    draw("brief", briefParts(brief), drawPart);
+    drawState();
+  }
+
+  function draw(area, list, drawOne) {
+    const key = JSON.stringify(list);
+    if (drawn[area] === key) return;
+    drawn[area] = key;
+    $(area).replaceChildren(...list.map(drawOne));
+  }
+
+  // drawState shows whether the model works, and what failed. The controls stay enabled
+  // for the focus; send does nothing while a round runs.
+  function drawState() {
+    const { message, working, problem } = talkOf(shown.id);
+    $("working").textContent = working ? "Ideamill is working on an answer. This can take a few minutes." : "";
+    $("failure").textContent = problem;
+    // A composed message still stands in its field.
+    $("unsent").textContent = message && !message.composed ? `Your message: ${message.text}` : "";
+    $("unsent").hidden = !message || message.composed;
+    $("try-again").hidden = problem === "";
+    const senders = [$("accept-all"), ...[$("message-form"), $("questions"), $("brief")].flatMap(sendButtons)];
+    for (const button of senders) {
+      if (working) button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
+    }
+  }
+
+  function drawMessage({ role, text }) {
+    const item = make("li", "", role === "person" ? "person" : "ideamill");
+    item.append(make("p", role === "person" ? "You" : "Ideamill", "who"), make("p", text, "said"));
+    return item;
+  }
+
+  function drawCard(question) {
+    const form = make("form");
+    const card = make("fieldset");
+    const label = make("label", "Your own answer");
+    const input = make("input");
+    for (const [name, value] of [["type", "text"], ["required", ""], ["autocomplete", "off"]]) input.setAttribute(name, value);
+    label.append(input);
+    const buttons = make("div", "", "buttons");
+    buttons.append(
+      makeButton("Take the recommendation", "button", () => send({ text: answerTo(question, question.recommended) })),
+      makeButton("Send my answer", "submit"),
+    );
+    card.append(make("legend", question.title), make("p", question.text, "said"), make("p", `Recommended: ${question.recommended}`, "said"), label, buttons);
+    form.append(card);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const own = input.value.trim();
+      if (own === "") input.focus();
+      else send({ text: answerTo(question, own), question: question.id, own });
+    });
+    cards.push({ question, input });
+    return form;
+  }
+
+  function drawPart({ title, text, items, assumptions }) {
+    const part = make("section");
+    part.append(make("h4", title));
+    if (items?.length) {
+      const list = make("ul");
+      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : make("li", item, "said"))));
+      part.append(list);
+    } else {
+      part.append(make("p", text || "Nothing yet.", text ? "said" : "empty"));
+    }
+    return part;
+  }
+
+  function drawAssumption(assumption) {
+    const item = make("li");
+    const buttons = make("div", "", "buttons");
+    const confirm = makeButton("Confirm", "button", () => send({ text: confirmed(assumption) }));
+    const correct = makeButton("Correct", "button", () => {
+      // The person ends the message, so it goes into the field and not to the server.
+      const start = corrected(assumption);
+      const field = $("message");
+      if (!field.value.includes(start)) field.value = joined(field.value, [start]);
+      field.focus();
+    });
+    confirm.setAttribute("aria-label", `Confirm: ${assumption}`);
+    correct.setAttribute("aria-label", `Correct: ${assumption}`);
+    correct.dataset.local = "yes"; // works during a round too
+    buttons.append(confirm, correct);
+    item.append(make("p", assumption, "said"), buttons);
+    return item;
+  }
+
+  $("message-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const text = $("message").value.trim();
+    if (text === "") $("message").focus();
+    else send({ text, composed: true });
+  });
+  $("accept-all").addEventListener("click", () => send({ text: acceptAll(shown.questions) }));
+  $("try-again").addEventListener("click", () => {
+    const { message } = talkOf(shown.id);
+    // This button goes away now, so the focus moves on.
+    $(message.composed ? "message" : "chat-title").focus();
+    // The person may have changed the text in the field after the failure.
+    send(message.composed ? { ...message, text: $("message").value.trim() || message.text } : message);
+  });
+
+  return { show };
+}
+
+// withoutSent takes the sent text out of a draft and keeps what was typed below it.
+// A draft that was changed otherwise stays as it is.
+function withoutSent(draft, sent) {
+  const text = draft.trim();
+  if (text === sent) return "";
+  return text.startsWith(`${sent}\n`) ? text.slice(sent.length).trim() : draft;
+}
+
+// sendButtons returns the buttons below element that write to the server.
+function sendButtons(element) {
+  return [...element.children].flatMap((child) => {
+    if (child.tagName?.toLowerCase() !== "button") return sendButtons(child);
+    return child.dataset.local ? [] : [child];
+  });
+}
+
+// briefParts lists what the brief shows, in order. A part has a text or items.
+export function briefParts(brief) {
+  return [
+    { title: "Problem", text: brief.problem },
+    { title: "Users", text: brief.users },
+    { title: "Outcome", text: brief.outcome },
+    { title: "Scope", items: brief.in_scope },
+    { title: "Not in scope", items: brief.out_of_scope },
+    { title: "Decisions", items: brief.decisions?.map(({ what, why }) => (why ? `${what}\nWhy: ${why}` : what)) },
+    { title: "Assumptions", items: brief.assumptions, assumptions: true },
+    { title: "Risks", items: brief.risks },
+  ];
+}

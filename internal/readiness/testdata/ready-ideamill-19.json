@@ -1,0 +1,26 @@
+{
+  "score": 100,
+  "keys": ["itumor-ideamill-15"],
+  "ticket": {
+    "key": "itumor-ideamill-19",
+    "epic": "plan",
+    "title": "Say whether a ticket is ready to be built",
+    "goal": "Each ticket gets a score from 0 to 100 and a list of what is missing, always the same for the same text.",
+    "build": [
+      "`internal/readiness` with a weight for each part of a ticket",
+      "Rules that count words and shapes, not a model",
+      "The result `ready`, `review`, `refine`, `discover` or `back`"
+    ],
+    "acceptance": [
+      "Examples for each result are in `testdata/`, among them one good ticket of this repo.",
+      "Every lost point has a reason that says what to write.",
+      "The package does not import `llm`."
+    ],
+    "tests": ["A table test reads every example in `testdata/` and compares score and result."],
+    "not_in": ["The page."],
+    "after": ["itumor-ideamill-15"],
+    "risk": "low",
+    "open": [],
+    "covers": ["A score for each ticket that no model can talk up"]
+  }
+}
