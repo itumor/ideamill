@@ -1,0 +1,158 @@
+// Connects the page with the calls of sessions.mjs. The address names the open session,
+// so a reload and the back button need no other memory.
+import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
+
+const $ = (id) => document.getElementById(id);
+
+let current = null; // the session that the page shows
+let opening = 0; // counts openings, so that a slow old answer does not win
+let listing = 0; // the same for the list
+let busy = false; // a change is on its way
+
+// show puts a session into the main area, or the welcome text for null.
+function show(session) {
+  // Keep a name that the person is typing, unless another session opens.
+  const typing = session?.id === current?.id && $("rename-name").value !== current?.title;
+  current = session;
+  $("welcome").hidden = session !== null;
+  $("session").hidden = session === null;
+  document.title = session ? `${session.title} - Ideamill` : "Ideamill";
+  if (session) {
+    $("session-title").textContent = session.title;
+    $("session-archived").hidden = !session.archived;
+    $("archive").textContent = session.archived ? "Bring back" : "Archive";
+    if (!typing) $("rename-name").value = session.title;
+  }
+  markCurrent();
+}
+
+function markCurrent() {
+  for (const item of $("sessions").children) {
+    const link = item.children[0];
+    if (link.dataset.id === current?.id) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function drawList(sessions) {
+  const list = $("sessions");
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  const shown = active(sessions);
+  const links = shown.map((session) => {
+    const link = document.createElement("a");
+    link.href = sessionHash(session.id);
+    link.dataset.id = session.id;
+    const title = document.createElement("span");
+    title.textContent = session.title;
+    const date = document.createElement("time");
+    date.dateTime = session.created;
+    date.textContent = new Date(session.created).toLocaleDateString();
+    link.append(title, " ", date);
+    return link;
+  });
+  list.replaceChildren(...links.map((link) => {
+    const item = document.createElement("li");
+    item.append(link);
+    return item;
+  }));
+  $("empty").textContent = sessions.length ? "All sessions are archived." : "No sessions yet.";
+  $("empty").hidden = shown.length > 0;
+  markCurrent();
+  // The old link is gone, and the focus with it.
+  if (focused) (links.find((link) => link.dataset.id === focused) ?? $("new-idea")).focus({ preventScroll: true });
+}
+
+async function refreshList() {
+  const turn = ++listing;
+  const sessions = await listSessions();
+  if (turn === listing) drawList(sessions);
+}
+
+// openAddress shows the session that the address names.
+async function openAddress() {
+  const turn = ++opening;
+  const id = sessionID(location.hash);
+  let session = null;
+  let problem = "";
+  if (id !== null) {
+    try {
+      session = await readSession(id);
+    } catch (error) {
+      problem = error.message;
+    }
+  }
+  if (turn !== opening) return;
+  say(problem);
+  show(session);
+}
+
+function say(problem, done = "") {
+  $("problem").textContent = problem;
+  $("done").textContent = done;
+}
+
+// attempt runs one change at a time, draws the list again and shows what went wrong.
+// The controls stay enabled meanwhile, because a disabled control loses the focus.
+async function attempt(change) {
+  if (busy) return;
+  busy = true;
+  say("");
+  try {
+    await change().finally(() => { busy = false; });
+    await refreshList();
+  } catch (error) {
+    say(error.message);
+  }
+}
+
+function showNewForm(open) {
+  $("new-form").hidden = !open;
+  $("new-idea").setAttribute("aria-expanded", String(open));
+  if (open) $("new-name").focus();
+  else {
+    $("new-name").value = "";
+    $("new-idea").focus();
+  }
+}
+
+// changeCurrent changes the open session. The person may open another one meanwhile.
+async function changeCurrent(change, done) {
+  const { id } = current;
+  const session = await changeSession(id, change);
+  if (current?.id === id) {
+    if ("title" in change) $("rename-name").value = current.title; // the typed name is saved
+    show(session);
+    say("", done);
+  }
+}
+
+$("new-idea").addEventListener("click", () => showNewForm($("new-form").hidden));
+$("new-cancel").addEventListener("click", () => showNewForm(false));
+$("new-form").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") showNewForm(false);
+});
+$("new-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  attempt(async () => {
+    const session = await createSession($("new-name").value);
+    showNewForm(false);
+    location.hash = sessionHash(session.id); // opens it
+  });
+});
+$("rename-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  attempt(() => changeCurrent({ title: $("rename-name").value }, "The new name is saved."));
+});
+$("archive").addEventListener("click", () => {
+  const archived = !current.archived;
+  attempt(() => changeCurrent({ archived }, archived ? "The session is archived." : "The session is back in the list."));
+});
+
+window.addEventListener("hashchange", async () => {
+  await openAddress();
+  // The way on starts at what has just opened, also for a screen reader.
+  $(current ? "session-title" : "welcome-title").focus();
+});
+
+// One after the other, so that opening does not wipe out an error of the list.
+openAddress().then(refreshList).catch((error) => say(error.message));
