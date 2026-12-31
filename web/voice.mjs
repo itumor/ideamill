@@ -1,5 +1,8 @@
 // Speaking instead of typing: the microphone button and the space bar. The words go into the
-// message field, and from there the same way as typed ones.
+// message field, and from there the same way as typed ones. In a conversation Ideamill also
+// reads its answers aloud and opens the microphone by itself.
+import { inPieces, meaningOf, startConversation, textToRead, watchSilence } from "./conversation.mjs";
+import { onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
 import { sessionID, transcribe } from "./sessions.mjs";
 import { toWav } from "./wav.mjs";
@@ -7,6 +10,7 @@ import { toWav } from "./wav.mjs";
 const holdTime = 500; // ms; a shorter press is a tap, and the next tap stops
 const sendDelay = 2000; // ms
 const setting = "ideamill.voice.send"; // "off" in the storage of the browser turns the sending off
+const conversationSetting = "ideamill.voice.conversation"; // "on" there turns the conversation on
 
 const words = {
   ready: "Tap or hold to speak",
@@ -20,19 +24,29 @@ const news = {
   listening: `Speak now, for ${maxMinutes} minutes at most. Escape cancels the recording.`,
   writing: "Your words are being written down. Escape stops it.",
 };
+const nothing = "Nothing was heard. Try again closer to the microphone.";
 
 const $ = (id) => document.getElementById(id);
 const button = $("speak");
 const field = $("message");
 
 let state = "ready";
-let run = null; // the recording and its way to text: {recording, giveUp, id, edited}
+let run = null; // the recording and its way to text: {recording, giveUp, id, edited, questions, byHand, heard}
 let heldSince = null; // when the press began that started the recording
 let spaceDown = false; // the space bar is ours until it comes up
 let waiting = null; // the sending that waits: {timer, id, text}
 let opening = false; // the address names a session that the page does not show yet
+let latest = null; // the newest answer of the open session, from interview.mjs
+let reading = null; // the utterances of the voice; some browsers forget those that nobody holds
 
 const openID = () => sessionID(location.hash);
+const synth = window.speechSynthesis; // missing in some browsers, and the conversation with it
+const conversation = startConversation({
+  read,
+  hush,
+  open: () => { if (!run) speak(); },
+  close: cancel,
+});
 
 function setState(next) {
   state = next;
@@ -51,9 +65,17 @@ function say(text, problem = "") {
 }
 
 function press() {
-  if (state === "listening") run.recording.stop();
+  if (state === "listening") stopByHand();
   else if (state === "starting") cancel();
-  else if (state === "ready" && !opening && !$("session").hidden) speak();
+  else if (state === "ready" && !opening && !$("session").hidden) {
+    if (conversation.state() === "off") speak();
+    else conversation.tell("talk");
+  }
+}
+
+function stopByHand() {
+  run.byHand = true;
+  run.recording.stop();
 }
 
 function hold() {
@@ -65,7 +87,7 @@ function hold() {
 // letGo ends a hold. Whoever lets go before the sound arrives, perhaps to allow the
 // microphone, goes on as after a tap.
 function letGo() {
-  if (heldSince !== null && state === "listening" && Date.now() - heldSince >= holdTime) run.recording.stop();
+  if (heldSince !== null && state === "listening" && Date.now() - heldSince >= holdTime) stopByHand();
   heldSince = null;
 }
 
@@ -77,23 +99,73 @@ function cancel() {
   old?.recording.cancel();
   old?.giveUp.abort();
   setState("ready");
+  conversation.tell("leave");
+}
+
+// read says an answer and its questions. The microphone opens after the last piece.
+function read(answer) {
+  const { text, lang } = textToRead(answer);
+  // A voice on this machine is better: the others send the text to their maker.
+  const voice = synth.getVoices().find((v) => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
+  const mine = inPieces(text).map((piece) => {
+    const utterance = new SpeechSynthesisUtterance(piece);
+    utterance.lang = voice?.lang ?? lang;
+    if (voice) utterance.voice = voice;
+    return utterance;
+  });
+  if (mine.length === 0) {
+    conversation.tell("spoken");
+    return;
+  }
+  reading = mine;
+  say("Ideamill reads aloud. A key stops it. Tap the microphone or press the space bar to answer at once.");
+  for (const utterance of mine) {
+    utterance.onerror = () => {
+      if (reading !== mine) return; // stopped on purpose
+      conversation.tell("leave");
+      say("", "Press a button of the page once and try again: the browser did not read aloud. The answer is in the page.");
+    };
+  }
+  mine.at(-1).onend = () => {
+    if (reading === mine) conversation.tell("spoken");
+  };
+  for (const utterance of mine) synth.speak(utterance);
+}
+
+function hush() {
+  reading = null;
+  synth.cancel();
+  say("");
 }
 
 async function speak() {
   keep();
-  const mine = { giveUp: new AbortController(), id: openID(), edited: false };
+  const mine = { giveUp: new AbortController(), id: openID(), edited: false, questions: latest?.questions ?? [], byHand: false };
+  const silence = watchSilence();
+  mine.heard = silence.heard;
   run = mine;
   setState("starting");
   mine.recording = record({
     started: () => setState("listening"),
-    level: (value) => { $("speak-level").value = value; },
+    level: (value) => {
+      $("speak-level").value = value;
+      // Whoever holds the button ends the recording by letting go.
+      if (silence.ended(value, Date.now()) && conversation.state() === "listening" && heldSince === null) mine.recording.stop();
+    },
   });
   let text;
   let problem = "";
   try {
     const sound = await mine.recording.done;
     if (run !== mine) return;
+    if (conversation.state() === "listening" && !silence.heard() && !mine.byHand) {
+      // Nobody spoke until the time limit. A model may find words even in silence.
+      cancel();
+      say(nothing);
+      return;
+    }
     setState("writing");
+    conversation.tell("heard");
     text = await writeDown(sound, mine.giveUp.signal);
   } catch (error) {
     problem = error.message;
@@ -102,8 +174,12 @@ async function speak() {
   if (run !== mine) return; // cancelled, or another session is open
   run = null;
   setState("ready");
-  if (problem) say("", problem);
-  else if (mine.id === openID()) insert(text, mine.edited);
+  if (problem) {
+    conversation.tell("leave");
+    say("", problem);
+  } else if (mine.id !== openID()) conversation.tell("leave");
+  else if (conversation.state() === "writing") reply(text, mine);
+  else insert(text, mine.edited);
 }
 
 async function writeDown({ samples, sampleRate }, signal) {
@@ -131,10 +207,28 @@ function microphoneProblem({ name }) {
   return "Load the page again and try once more: the recording failed. You can still type.";
 }
 
+// reply sends what was said in a conversation at once: the silence was the waiting.
+function reply(text, { questions, edited, byHand }) {
+  if (text === "") {
+    say(nothing);
+    conversation.tell(byHand ? "leave" : "nothing"); // a noise does not end the conversation
+    return;
+  }
+  conversation.tell("done");
+  const draft = field.value.trimEnd();
+  field.value = (draft === "" ? "" : draft + "\n") + meaningOf(text, questions);
+  if (edited) {
+    say("Your words are in the field. Press Send when they are right.");
+    return;
+  }
+  waiting = { timer: null, id: openID(), text: field.value };
+  send();
+}
+
 // insert puts the words behind what the field holds already.
 function insert(text, edited) {
   if (text === "") {
-    say("Nothing was heard. Try again closer to the microphone.");
+    say(nothing);
     return;
   }
   const draft = field.value;
@@ -192,6 +286,7 @@ button.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
+  if (!event.repeat) conversation.tell("key");
   if (event.key === "Escape") {
     if (run) cancel();
     else keepAndSay();
@@ -238,6 +333,59 @@ $("speak-send").addEventListener("change", () => {
   } catch {
     // As above.
   }
+});
+
+// setConversation follows the switch.
+function setConversation(on) {
+  $("conversation-on").checked = on;
+  $("conversation-stop").hidden = !on;
+  if (!on) {
+    conversation.tell("off");
+    return;
+  }
+  conversation.tell("on");
+  // A recording that runs already belongs to the conversation now.
+  if (run) conversation.tell("talk");
+  if (state === "writing") conversation.tell("heard");
+}
+
+function chooseConversation(on) {
+  setConversation(on);
+  try {
+    localStorage.setItem(conversationSetting, on ? "on" : "off");
+  } catch {
+    // As above.
+  }
+}
+
+if (synth) {
+  $("conversation").hidden = false;
+  synth.getVoices(); // some browsers load the list only after the first question
+  let on = false;
+  try {
+    on = localStorage.getItem(conversationSetting) === "on";
+  } catch {
+    // As above.
+  }
+  setConversation(on);
+  $("conversation-on").addEventListener("change", () => {
+    const { checked } = $("conversation-on");
+    chooseConversation(checked);
+    // Start with what the person is asked now. Without an answer they begin.
+    if (checked && !opening && latest?.id === openID() && latest.text) conversation.tell("answer", latest);
+  });
+  $("conversation-stop").addEventListener("click", () => {
+    $("conversation-on").focus(); // the button goes away
+    chooseConversation(false);
+  });
+  window.addEventListener("pagehide", () => synth.cancel()); // some browsers read on
+}
+onAnswer((answer) => {
+  latest = answer;
+  if (!answer?.fresh || answer.id !== openID()) return;
+  // Who used a button instead of speaking hears the answer too, with the microphone closed.
+  if (conversation.state() === "listening" && !run?.heard()) cancel();
+  conversation.tell("answer", answer);
 });
 
 // What was said belongs to the session in which it was said. The old session stays in the page
