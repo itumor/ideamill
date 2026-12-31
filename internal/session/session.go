@@ -30,9 +30,44 @@ type Session struct {
 	Brief     Brief      `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
 
-	// Files of older versions have neither of these, so both can be nil.
-	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
-	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
+	// Files of older versions have none of these, so each can be nil.
+	Approvals map[string]time.Time   `json:"approvals"` // plan_sha256 -> when a person approved that plan
+	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
+	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there; only the entry of Repo counts
+}
+
+// RepoContent is what Ideamill read of a repo. All of it is data that other people wrote.
+type RepoContent struct {
+	Read       time.Time   `json:"read"`      // when
+	Languages  []string    `json:"languages"` // the most used first
+	Files      []RepoFile  `json:"files"`     // the ones that were read, the most useful first
+	Names      []string    `json:"names"`     // paths of files in the repo, the most useful first
+	Issues     []RepoIssue `json:"issues"`    // open ones, the newest first
+	OpenIssues int         `json:"open_issues"`
+	MoreIssues bool        `json:"more_issues"` // there can be more open ones than OpenIssues says
+	LeftOut    bool        `json:"left_out"`    // something was left out because of a limit
+	Facts      []Fact      `json:"facts"`       // what the interview took from Files; every round returns all
+}
+
+// RepoFile is a file with its text.
+type RepoFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+	Cut  bool   `json:"cut"` // Text is only the beginning
+}
+
+// RepoIssue is an open issue of a repo.
+type RepoIssue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Text   string `json:"text"`
+	Cut    bool   `json:"cut"` // Text is only the beginning
+}
+
+// Fact is something that a file of the repo says.
+type Fact struct {
+	What string `json:"what"`
+	File string `json:"file"` // path of a file in RepoContent.Files
 }
 
 // Issue is where an epic or a ticket was published.

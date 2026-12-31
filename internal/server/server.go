@@ -24,6 +24,7 @@ import (
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
+	"github.com/itumor/ideamill/internal/tracker/github"
 )
 
 const (
@@ -59,6 +60,8 @@ type Server struct {
 	speech *speech.Client // nil without a whisper server
 
 	provider llm.Provider // nil without a usable model
+
+	openGitHub func() (*github.Reader, error) // reads the token at each use, so that no field holds it
 
 	roundsMu sync.Mutex      // guards rounds
 	rounds   map[string]bool // ids of the sessions in which a round runs

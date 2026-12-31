@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "brief"],
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "brief"],
   "properties": {
     "say": { "type": "string", "description": "The answer to the person, without the questions" },
     "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
@@ -33,6 +33,19 @@
           "first": { "type": "string", "description": "Word-for-word quote of one statement" },
           "second": { "type": "string", "description": "Word-for-word quote of the other statement" },
           "question": { "type": "string", "description": "The title of the question in questions that settles it" }
+        }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "description": "What the files in repo.files say and this interview uses, all of it each time; empty without repo",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["what", "file"],
+        "properties": {
+          "what": { "type": "string", "description": "The fact in one sentence" },
+          "file": { "type": "string", "description": "The path in repo.files of the file that says it" }
         }
       }
     },

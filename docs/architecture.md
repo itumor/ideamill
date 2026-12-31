@@ -12,7 +12,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
-                                 |-- tracker    publish, read back             --> GitHub
+                                 |-- tracker    read a repo, publish, read back --> GitHub
                                  `-- improve    results -> proposals           --> llm
 ```
 
@@ -48,7 +48,25 @@ type Session struct {
 	Plan      *plan.Plan `json:"plan,omitempty"`
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
+	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
 }
+
+type RepoContent struct {
+	Read       time.Time   `json:"read"`
+	Languages  []string    `json:"languages"` // the most used first
+	Files      []RepoFile  `json:"files"`     // the ones that were read, with their text
+	Names      []string    `json:"names"`     // paths of files, the most useful first
+	Issues     []RepoIssue `json:"issues"`    // open ones, the newest first
+	OpenIssues int         `json:"open_issues"`
+	MoreIssues bool        `json:"more_issues"` // there can be more open ones than OpenIssues says
+	LeftOut    bool        `json:"left_out"`    // something was left out because of a limit
+	Facts      []Fact      `json:"facts"`
+}
+
+// cut: the text is only the beginning
+type RepoFile struct{ Path, Text string; Cut bool }                 // JSON: path, text, cut
+type RepoIssue struct{ Number int; Title, Text string; Cut bool }   // JSON: number, title, text, cut
+type Fact struct{ What, File string }                               // JSON: what, file; file is the path of one of Files
 
 type Issue struct {
 	Repo    string `json:"repo"`
@@ -163,6 +181,19 @@ names in `who` who said it; the name must occur in the words of the person, and 
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 
+## Reading a repo
+
+`github.NewReaderFromEnv` returns a `Reader`, which cannot write and works without a token for public repos. `Read(ctx, repo)` returns a
+`session.RepoContent`: the languages, README, `AGENTS.md` or else `CLAUDE.md`, the names of files and the open issues.
+
+- **At most 200,000 bytes** together, counted as JSON. Each part has a share, so that a long README leaves room for the rest. Names of
+  files that describe the repo and files near the top come first, those of other people, such as `vendor`, last.
+- **No secrets.** Files that can hold some, such as `.env` and keys, are neither requested nor named. Symlinks are not followed.
+- The code itself is not read or searched.
+- The interview gets the content of the present repo as data in `repo` of the prompt, never in the rules. It returns `facts`, each with
+  the file that says it; a fact whose file was not read breaks a rule. Facts are stored only if the session still has the same repo and
+  the file still has the text that the model saw.
+
 ## Publishing
 
 ```go
@@ -208,6 +239,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
+| `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | make the plan from the brief, or change it with `{instruction}` |
 | `PUT /api/sessions/{id}/plan` | save what the person edited |

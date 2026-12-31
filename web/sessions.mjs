@@ -16,6 +16,8 @@ export const createSession = (title) => call("POST", "api/sessions", { title });
 export const readSession = (id) => call("GET", path(id));
 export const readHealth = () => call("GET", "api/health");
 export const changeSession = (id, change) => call("PATCH", path(id), change);
+// readRepo lets the server read a repo, written owner/name, and returns the session with what was read.
+export const readRepo = (id, repo) => call("POST", `${path(id)}/repo`, { repo });
 // sendMessage runs one round of the interview, which can take minutes, and returns the session.
 export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
 // sendNotes does the same with a File, or with pasted text and no name. The server reads the
