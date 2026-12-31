@@ -27,6 +27,11 @@ export const sendNotes = (id, name, content) =>
 
 // makePlan makes the plan from the brief, which can take many minutes, and returns the session.
 export const makePlan = (id) => call("POST", `${path(id)}/plan`, {});
+// instructPlan asks the model what an instruction changes, which can take minutes. It returns
+// {plan_sha256, changes} and stores nothing.
+export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
+// takeOver applies the changes to the plan with that hash and returns the session.
+export const takeOver = (id, hash, changes) => call("POST", `${path(id)}/plan/changes`, { plan_sha256: hash, changes });
 // savePlan stores the edited plan if the saved one still has the given hash.
 export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new URLSearchParams({ plan_sha256: hash })}`, plan);
 // readReadiness returns the saved plan with its hash, errors, scores and waves.

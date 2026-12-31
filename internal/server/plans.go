@@ -50,8 +50,9 @@ type ticketScore struct {
 	readiness.Result
 }
 
-// makePlan makes the plan from the brief. The model works outside of the lock of the
-// Store, so a plan that a person saved meanwhile wins.
+// makePlan makes the plan from the brief, or proposes changes of it if there is an
+// instruction. The model works outside of the lock of the Store, so a plan that a person
+// saved meanwhile wins.
 func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Instruction *string `json:"instruction"`
@@ -60,7 +61,7 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Instruction != nil {
-		writeError(w, http.StatusBadRequest, "Leave out the instruction and edit the plan instead: Ideamill cannot change a plan by instruction yet.")
+		s.proposeChanges(w, r, *in.Instruction)
 		return
 	}
 	store, err := s.sessions()
@@ -112,6 +113,7 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 			return errPlanChanged
 		}
 		setPlan(v, result.Plan)
+		v.HandEdited = session.KeySet{}
 		return nil
 	})
 	if err != nil {
@@ -142,6 +144,7 @@ func (s *Server) savePlan(w http.ResponseWriter, r *http.Request) {
 		if base != "" && planHash(v) != base {
 			return errPlanChanged
 		}
+		v.HandEdited = handEdited(v, *in)
 		setPlan(v, *in)
 		return nil
 	})

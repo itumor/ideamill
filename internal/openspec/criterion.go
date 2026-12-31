@@ -18,12 +18,38 @@ var (
 	leading = regexp.MustCompile(`(?i)^(?:when|whenever|if|as soon as|after)\s+`)
 	inside  = regexp.MustCompile(`(?i),?\s+(?:when|whenever|if|as soon as)\s+`)
 
-	// notCondition finds a result after which "when" or "if" starts no condition, as in "the
-	// list shows when a plant got water", or not only a condition, as in "only if".
-	notCondition = regexp.MustCompile(`(?i)\b(?:only|even|except|as|just|and|or|but|not|is|are|of|about|on|from|to|by|until|since|` +
-		`says?|shows?|sees?|checks?|states?|displays?|records?|stores?|lists?|notes?|reports?|determines?|chooses?|` +
-		`date|time|day|hour|moment)$|\b(?:tells?|asks?|knows?|decides?|whether|unless)\b|` +
-		`\b(?:says?|shows?|lists?|displays?|states?)\s+(?:for|to|in|on|at)\b`)
+	// A "when" or "if" in the middle starts a condition only if the words before it are complete
+	// without it. In "a person can set when the mail is sent" it starts the object of the verb.
+	// Any verb can do that, so these rules know what is complete, not what is incomplete.
+
+	// happens is a short subject with a verb that takes no object, as in "no job starts".
+	happens = regexp.MustCompile(`(?i)^(?:(?:an?|the|no|every|each)\s+(?:[\w-]+\s+)?)?[\w-]+\s+(?:` +
+		`(?:(?:must|shall|will|does|do|can)\s+(?:not\s+)?)?(?:starts?|stops?|ends?|opens?|closes?|appears?|disappears?|grows?|shrinks?|fails?|(?:go|goes)\s+out)|` +
+		`(?:is|are|(?:must|shall|will)\s+(?:not\s+)?be)\s+(?:not\s+)?(?:empty|visible|hidden|enabled|disabled|refused|rejected|sent|created|added|removed|deleted|closed))$`)
+
+	// object is a sentence that ends with a verb and its whole object, as in "the page shows an
+	// error": the word before the article, the article and the noun.
+	object = regexp.MustCompile(`(?i)(?:^|\s)([\w-]+)\s+(an?|the|no)\s+(?:(?:empty|new|short|clear|second)\s+)?([\w-]+)$`)
+
+	// noVerb are words before an article that are no verb with an object: the object of an
+	// earlier verb can still be missing, as in "a person can set in the app when it starts".
+	noVerb = regexp.MustCompile(`(?i)^(?:about|above|across|after|against|along|among|around|as|at|before|behind|below|beside|besides|between|beyond|by|despite|` +
+		`during|except|for|from|in|inside|into|like|near|of|off|on|onto|out|outside|over|per|since|through|throughout|to|toward|towards|under|until|up|` +
+		`upon|via|with|within|without|and|or|but|nor|than|then|not|also|even|just|only|so|is|are|was|were|be|been|being|\w+ing)$`)
+
+	// timeNoun are nouns that "when" or "if" can describe, as in "the date when it was made".
+	timeNoun = regexp.MustCompile(`(?i)^(?:dates?|times?|days?|hours?|minutes?|seconds?|weeks?|weekends?|months?|years?|moments?|slots?|periods?|phases?|` +
+		`seasons?|mornings?|afternoons?|evenings?|nights?|occasions?|cases?|situations?|points?|stages?|states?|intervals?|deadlines?|schedules?|questions?)$`)
+
+	// toSomebody are verbs with two objects, as in "the page shows the person when it starts".
+	toSomebody = regexp.MustCompile(`(?i)^(?:show|teach|tell|ask|inform|notify|remind|advise|warn|email|mail|text|message|give|send)(?:s|es)?$`)
+	somebody   = regexp.MustCompile(`(?i)^(?:person|people|users?|readers?|visitors?|admins?|administrators?|members?|owners?|customers?|clients?|teams?|groups?|\w+(?:er|or|ee|ist)s?)$`)
+	// thing are nouns that only end like one of somebody.
+	thing = regexp.MustCompile(`(?i)^(?:errors?|lists?|numbers?|banners?|headers?|footers?|spinners?|placeholders?|folders?|reminders?)$`)
+
+	// unclear are words that begin a part of their own or change what the condition means, as in
+	// "only if". Verbs of asking and telling often come with an indirect question.
+	unclear = regexp.MustCompile(`(?i)\b(?:only|even|except|whether|unless|that|which|who|whose|what|how|why|where|tells?|asks?|knows?|decides?|determines?|chooses?)\b`)
 )
 
 // split takes a criterion, in one line, apart into its condition and its result. The words stay
@@ -61,10 +87,33 @@ func split(s string) (when, result string, ok bool) {
 		return "", "", false
 	}
 	before, after := m[:places[0][0]], m[places[0][1]:]
-	if comma.MatchString(before) || comma.MatchString(after) || notCondition.MatchString(before) {
+	if comma.MatchString(before) || comma.MatchString(after) || !complete(before) {
 		return "", "", false
 	}
 	return checked(s[places[0][1]:], s[:places[0][0]])
+}
+
+// complete reports whether s surely is a whole result, so that a "when" after it can only start
+// a condition.
+func complete(s string) bool {
+	if unclear.MatchString(s) {
+		return false
+	}
+	if happens.MatchString(s) {
+		return true
+	}
+	at := object.FindStringSubmatch(s)
+	if at == nil {
+		return false
+	}
+	verb, article, noun := at[1], at[2], at[3]
+	if noVerb.MatchString(verb) || timeNoun.MatchString(noun) {
+		return false
+	}
+	if toSomebody.MatchString(verb) {
+		return !strings.EqualFold(article, "the") && (thing.MatchString(noun) || !somebody.MatchString(noun))
+	}
+	return true
 }
 
 // checked refuses parts of one word, such as "if possible", and "if and only if".

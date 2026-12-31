@@ -33,7 +33,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
 // open shows a session with the plan. answer is what the server says to the download.
 async function open(t, answer) {
   const page = { asked: [], saved: [], blobs: new Map(), ids: new Map(), timers: [] };
-  for (const [, tag, name] of html.matchAll(/<([a-z0-9]+) id="(plan-[a-z]+)"/g)) page.ids.set(name, new Element(tag, page));
+  for (const [, tag, name] of html.matchAll(/<([a-z0-9]+) id="([a-z-]+)"/g)) page.ids.set(name, new Element(tag, page));
   page.text = (name) => page.ids.get(name).textContent;
   const old = { document: globalThis.document, location: globalThis.location, fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, create: URL.createObjectURL, revoke: URL.revokeObjectURL };
   t.after(() => {

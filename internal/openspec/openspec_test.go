@@ -302,7 +302,7 @@ func TestNamesStayInFolder(t *testing.T) {
 
 func TestOtherCriteriaAreNamed(t *testing.T) {
 	long := "When a person writes " + strings.Repeat("very ", 100) + "much, the page shows all of it"
-	others := []string{"The mail is friendly", "The list shows when a plant got water", "Sort by `name`, then by date", long}
+	others := []string{"The mail is friendly", "The list shows when a plant got water", "A person can set when the reminder is sent", "Sort by `name`, then by date", long}
 	p := small(append([]string{"When a person adds a plant, the list shows it", " "}, others...)...)
 	p.Epics = append(p.Epics, plan.Epic{Key: "docs", Title: "Help"})
 	p.Tickets = append(p.Tickets, plan.Ticket{Key: "page", Epic: "docs", Title: "Page", Acceptance: []string{"It is short"}})
@@ -345,6 +345,27 @@ func TestSplit(t *testing.T) {
 		{"The list shows for each plant when it got water", "", ""},
 		{"The page asks the person if it may go on", "", ""},
 		{"The page has the date when it was made", "", ""},
+		// "when" and "if" can start the object of any verb.
+		{"A person can set when the reminder is sent", "", ""},
+		{"A person can change when the reminder is sent", "", ""},
+		{"A person can pick when the reminder is sent", "", ""},
+		{"The app remembers when the reminder was sent", "", ""},
+		{"A person can configure if the reminder is sent", "", ""},
+		{"A person can set in the settings when the reminder is sent", "", ""},
+		{"A person can set with a button when the reminder is sent", "", ""},
+		{"The app remembers for the plant when it got water", "", ""},
+		{"A person can pick the evening when the reminder is sent", "", ""},
+		{"The page shows the person when the reminder is sent", "", ""},
+		{"The page shows a gardener when the reminder is sent", "", ""},
+		{"It is configurable when the reminder is sent", "", ""},
+		{"It is shown when the plant got water", "", ""},
+		{"The page explains how a job starts when the limit is reached", "", ""},
+		{"Mails only go out when a person agreed", "", ""},
+		// Here the words before it are complete.
+		{"No second mail goes out if the job runs again", "the job runs again", "No second mail goes out"},
+		{"The button is disabled when the list is empty", "the list is empty", "The button is disabled"},
+		{"The app deletes the file when a person agrees", "a person agrees", "The app deletes the file"},
+		{"The page shows an empty list when no plant exists", "no plant exists", "The page shows an empty list"},
 		{"Mails go out only if a person agreed", "", ""},
 		{"The page looks as if nothing happened", "", ""},
 		{"When letters, digits or hyphens are used, the name is good", "", ""},
