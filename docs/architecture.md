@@ -152,7 +152,7 @@ Providers: `claude` (the program Claude Code on this machine, see [reference](re
 `openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
 `anthropic` calls the Messages API with one forced tool whose `input_schema` is the schema. At status 429 and 529 it waits, at most
 one minute each time, and sends the request again at most three times. One question with all its tries has a limit of 5 minutes.
-`--llm` accepts `claude` and `fake` so far and refuses every other name at the start. With `fake`, `--model` is the path of the file:
+`--llm` accepts `claude`, `anthropic`, `openai` and `fake` and refuses every other name at the start. With `fake`, `--model` is the path of the file:
 a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
@@ -219,7 +219,8 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
-`--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`; without them `serve` does not start and names what is missing.
+`--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
+what is missing.
 
 `--llm-url` is the address of the server for `--llm openai`, such as `http://localhost:11434/v1` for Ollama. Empty means
 `https://api.openai.com/v1`. `OPENAI_API_KEY` belongs to the scheme, host and port of this address and goes nowhere else: redirects are
