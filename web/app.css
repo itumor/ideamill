@@ -396,6 +396,15 @@ fieldset label {
   width: auto;
 }
 
+#conversation {
+  flex-wrap: wrap;
+  min-height: 2.5rem; /* the page does not jump when Stop appears */
+}
+
+#conversation-help {
+  flex-basis: 100%;
+}
+
 #brief ul,
 #repo-read ul {
   margin: 0;

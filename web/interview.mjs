@@ -9,6 +9,22 @@ export const acceptAll = (questions) => ["Yes to all:", ...questions.map((q) => 
 export const confirmed = (assumption) => `Yes, this assumption is right: ${assumption}`;
 export const corrected = (assumption) => `This assumption is not right: ${assumption}\nInstead: `;
 
+let latest = null; // what the open session said last
+let listener = () => {};
+
+// onAnswer hands the open session to voice.mjs: {id, text, questions, fresh} with the newest
+// answer, or null without a session. fresh is true once for each answer, when it arrives.
+export function onAnswer(listen) {
+  listener = listen;
+  listen(latest);
+}
+
+function handOver(session, fresh) {
+  const text = session?.messages?.findLast(({ role }) => role === "ideamill")?.text ?? "";
+  latest = session && { id: session.id, text, questions: session.questions ?? [], fresh: false };
+  listener(latest && { ...latest, fresh });
+}
+
 const $ = (id) => document.getElementById(id);
 
 function make(tag, text = "", className = "") {
@@ -83,6 +99,7 @@ export function startInterview(changed) {
     const open = count === 0 ? "" : count === 1 ? "\n1 question is open." : `\n${count} questions are open.`;
     $("news").textContent = `Ideamill: ${answer.text}${open}`;
     $("messages").lastElementChild?.scrollIntoView({ block: "start" });
+    handOver(session, true);
   }
 
   // unsent returns the answers typed into cards that nobody sent.
@@ -107,6 +124,7 @@ export function startInterview(changed) {
     }
     shown = session;
     notes.show(session?.id ?? null);
+    handOver(session, false);
     if (!session) return;
     const { messages = [], questions = [], brief = {} } = session;
     $("message-label").textContent = messages.length ? "Your message" : "What do you want to build?";

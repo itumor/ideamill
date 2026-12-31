@@ -80,6 +80,12 @@
               <input id="speak-send" type="checkbox" checked>
               <label for="speak-send">Send what I said after 2 seconds</label>
             </div>
+            <div id="conversation" class="choice" hidden>
+              <input id="conversation-on" type="checkbox" role="switch" aria-describedby="conversation-help">
+              <label for="conversation-on">Conversation</label>
+              <button id="conversation-stop" type="button" aria-label="Stop the conversation" hidden>Stop</button>
+              <p id="conversation-help" class="empty">Reads each answer and its questions aloud, then listens and sends your words after 1.5 seconds of silence. A key stops the voice.</p>
+            </div>
           </div>
           <form id="message-form" aria-label="Message">
             <label id="message-label" for="message">Your message</label>
