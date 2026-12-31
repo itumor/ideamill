@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -39,7 +41,11 @@ type CodeRead struct {
 	Private bool
 	Files   []session.RepoFile // whole, in the order in which they were asked for
 	LeftOut []session.CodeFile // each with the reason
+	Specs   []session.RepoFile // every openspec/specs/<capability>/spec.md that fits, by name; nobody asks for them
 }
+
+// specFile is the specification of a capability. The group is a folder name that OpenSpec allows.
+var specFile = regexp.MustCompile(`^openspec/specs/([a-z0-9-]+)/spec\.md$`)
 
 // IsPublic reports whether everybody can read the repo. An answer that does not say so is an error.
 func (r *Reader) IsPublic(ctx context.Context, repo string) (bool, error) {
@@ -48,6 +54,8 @@ func (r *Reader) IsPublic(ctx context.Context, repo string) (bool, error) {
 
 // ReadCode reads files of the newest commit of the default branch, at most 12 of them and 120,000 bytes. The first
 // ones in paths win. Files that can hold secrets, symlinks, binary files and files above 40,000 bytes are left out.
+// The specifications of OpenSpec are read from the same commit. They have the same limits, but of their own, so that
+// they take no room from the code.
 // The code of a private repo is ErrPrivateCode unless private is true; then no file was requested.
 func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, private bool) (CodeRead, error) {
 	c := r.client
@@ -74,7 +82,7 @@ func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, priv
 	if err != nil {
 		return CodeRead{}, err
 	}
-	files, _, err := c.files(ctx, repo, commit.Tree.SHA)
+	files, complete, err := c.files(ctx, repo, commit.Tree.SHA)
 	if err != nil {
 		return CodeRead{}, err
 	}
@@ -129,7 +137,59 @@ func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, priv
 		}
 		read.Files = append(read.Files, session.RepoFile{Path: name, Text: cleanText(string(data))})
 	}
+	if err := c.readSpecs(ctx, repo, files, &read); err != nil {
+		return CodeRead{}, err
+	}
+	if !complete {
+		read.LeftOut = append(read.LeftOut, session.CodeFile{Path: "openspec/specs/", Reason: "The repo has so many files that GitHub does not list all, so a specification can be missing."})
+	}
 	return read, nil
+}
+
+// readSpecs adds the specifications among files to what was read.
+func (c *Client) readSpecs(ctx context.Context, repo string, files []file, read *CodeRead) error {
+	specs := []file{}
+	for _, f := range files {
+		if strings.HasPrefix(f.Path, "openspec/specs/") && strings.Count(f.Path, "/") == 3 && path.Base(f.Path) == "spec.md" {
+			specs = append(specs, f)
+		}
+	}
+	slices.SortFunc(specs, func(a, b file) int { return strings.Compare(a.Path, b.Path) })
+	requested, left := 0, int64(maxCode)
+	for _, f := range specs {
+		leaveOut := func(reason string) {
+			read.LeftOut = append(read.LeftOut, session.CodeFile{Path: f.Path, Reason: reason})
+		}
+		switch {
+		case !specFile.MatchString(f.Path):
+			leaveOut("The folder of a specification has only small letters, digits and hyphens in its name.")
+			continue
+		case f.Size > maxCodeFile:
+			leaveOut("It is larger than 40,000 bytes.")
+			continue
+		case requested == MaxCodeFiles:
+			leaveOut("At most 12 specifications are read.")
+			continue
+		case f.Size > left:
+			leaveOut("At most 120,000 bytes of specifications are read.")
+			continue
+		}
+		requested++
+		data, err := c.readFileAt(ctx, repo, f.Path, read.Commit)
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > min(maxCodeFile, left) {
+			return c.fail(fmt.Sprintf("read the file %q of %s", f.Path, repo), 0, "the file is larger than GitHub said")
+		}
+		left -= int64(len(data))
+		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			leaveOut("It is not a text in UTF-8.")
+			continue
+		}
+		read.Specs = append(read.Specs, session.RepoFile{Path: f.Path, Text: cleanText(string(data))})
+	}
+	return nil
 }
 
 // readFileAt returns a file as it is in a commit. ReadFile does this for the default branch.

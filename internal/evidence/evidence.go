@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/itumor/ideamill/internal/llm"
+	"github.com/itumor/ideamill/internal/openspec"
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
@@ -113,6 +115,9 @@ func Collect(ctx context.Context, provider llm.Provider, reader Reader, sess *se
 	code := session.Code{
 		Commit: read.Commit, Private: read.Private, Allowed: allowed,
 		Files: []session.CodeFile{}, LeftOut: append(unlisted, read.LeftOut...), Evidence: []session.Evidence{},
+	}
+	for _, f := range read.Specs {
+		code.Specs = append(code.Specs, openspec.Parse(path.Base(path.Dir(f.Path)), f.Text))
 	}
 	if len(read.Files) == 0 {
 		return code, nil // there is nothing to quote

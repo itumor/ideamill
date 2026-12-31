@@ -26,9 +26,12 @@ const (
 // File is one file of the change. Name is its path with slashes, from the root of a repo.
 type File struct{ Name, Text string }
 
-// capability is what one epic says in the specification.
+// capability is what a change says about one folder of openspec/specs. Each epic has the one with its key.
 type capability struct {
-	epic         plan.Epic
+	epic         plan.Epic // without a key if the requirements only change what the repo has
+	folder       string
+	exists       bool // the repo has this capability already
+	elsewhere    bool // requirements of the epic stand in other capabilities
 	requirements []requirement
 }
 
@@ -36,6 +39,17 @@ type capability struct {
 type requirement struct {
 	id, name, text string
 	scenarios      []scenario
+
+	change            string // as in plan.Requirement, empty if it is added
+	was               string // the old name of a renamed one
+	alsoChanges       bool   // it is renamed and has another text or other scenarios too
+	reason, migration string
+	lost              []string // names of the scenarios that go away
+}
+
+// isWhole reports whether the requirement stands in the file with its text and all its scenarios.
+func (r requirement) isWhole() bool {
+	return r.change == "" || r.change == plan.Modified || r.change == plan.Renamed && r.alsoChanges
 }
 
 type scenario struct {
@@ -49,11 +63,18 @@ type leftOut struct{ ticket, text string }
 // Files returns the files of the change ideamill-<sessionID>: proposal.md, design.md, tasks.md
 // and a spec.md for each epic that has a requirement. The result has passed Check.
 func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
+	return FilesWithExisting(sessionID, brief, p, nil)
+}
+
+// FilesWithExisting is Files for a repo that has these specifications: a capability that exists gets no second purpose,
+// and no requirement gets the name of one that exists. Without a specification of the plan nothing says what changes.
+func FilesWithExisting(sessionID string, brief session.Brief, p plan.Plan, existing []session.Capability) ([]File, error) {
+	known := byName(existing)
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
 	}
-	capabilities, others, err := sortCriteria(p)
+	capabilities, others, err := sortCriteria(p, known)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
 	}
@@ -68,13 +89,13 @@ func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
 	for _, c := range capabilities {
 		if len(c.requirements) > 0 {
 			found = true
-			files = append(files, File{folder + "specs/" + c.epic.Key + "/spec.md", specOf(c)})
+			files = append(files, File{folder + "specs/" + c.folder + "/spec.md", specOf(c)})
 		}
 	}
 	if !found {
 		return nil, ErrNoRequirement
 	}
-	if err := Check(files); err != nil {
+	if err := checkFiles(files, known); err != nil {
 		return nil, fmt.Errorf("check the OpenSpec files: %w", err)
 	}
 	return files, nil
@@ -102,11 +123,12 @@ func Zip(w io.Writer, files []File) error {
 }
 
 // sortCriteria returns a capability for each epic, and the criteria that are no requirement.
-func sortCriteria(p plan.Plan) ([]capability, []leftOut, error) {
+func sortCriteria(p plan.Plan, known existingSpecs) ([]capability, []leftOut, error) {
 	capabilities := make([]capability, len(p.Epics))
 	byKey := map[string]*capability{}
 	for i, e := range p.Epics {
-		capabilities[i].epic = e
+		_, exists := known[e.Key]
+		capabilities[i] = capability{epic: e, folder: e.Key, exists: exists}
 		byKey[e.Key] = &capabilities[i]
 	}
 	names := map[string]bool{} // epic and name of a requirement, in small letters
@@ -129,7 +151,7 @@ func sortCriteria(p plan.Plan) ([]capability, []leftOut, error) {
 				continue
 			}
 			name := title
-			for n := 2; names[nameKey(t.Epic, name)]; n++ {
+			for n := 2; names[nameKey(t.Epic, name)] || known.has(t.Epic, name); n++ {
 				name = fmt.Sprintf("%s (%d)", title, n)
 			}
 			names[nameKey(t.Epic, name)] = true
@@ -154,19 +176,37 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability, more 
 
 	d.line("## What Changes")
 	d.line(block(p.Summary))
-	var changes, news []string
+	var changes, news, modified, lost []string
 	for _, c := range capabilities {
 		text := first(joined(c.epic.Title, c.epic.Goal), c.epic.Key)
-		changes = append(changes, block(text))
-		if len(c.requirements) > 0 {
-			news = append(news, "`"+c.epic.Key+"`: "+inline(text))
+		if c.epic.Key != "" {
+			changes = append(changes, block(text))
+		}
+		switch {
+		case len(c.requirements) == 0:
+		case c.exists:
+			modified = append(modified, "`"+c.folder+"`: "+changesOf(c))
+			for _, r := range c.requirements {
+				for _, name := range r.lost {
+					lost = append(lost, goesAway(c.folder, r.name, name)+r.reason)
+				}
+			}
+		default:
+			news = append(news, "`"+c.folder+"`: "+inline(text))
 		}
 	}
-	d.list(changes)
+	d.list(append(changes, lost...))
 
 	d.line("## Capabilities")
 	d.line("### New Capabilities")
+	if len(news) == 0 && len(modified) > 0 {
+		d.line(noCapability)
+	}
 	d.list(news)
+	if len(modified) > 0 {
+		d.line(modifiedHeading)
+		d.list(modified)
+	}
 
 	d.line("## Impact")
 	d.labelled("Users", brief.Users)
@@ -181,6 +221,36 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability, more 
 	}
 	d.list(impact)
 	return d.String()
+}
+
+const (
+	modifiedHeading = "### Modified Capabilities"
+	noCapability    = "None."
+)
+
+// changesOf says in one line which requirements of an existing capability are touched.
+func changesOf(c capability) string {
+	var out []string
+	for _, r := range c.requirements {
+		switch {
+		case r.change == plan.Renamed && r.alsoChanges:
+			out = append(out, fmt.Sprintf("renames and changes \"%s\" to \"%s\"", inline(r.was), inline(r.name)))
+		case r.change == plan.Renamed:
+			out = append(out, fmt.Sprintf("renames \"%s\" to \"%s\"", inline(r.was), inline(r.name)))
+		case r.change == plan.Modified:
+			out = append(out, fmt.Sprintf("changes \"%s\"", inline(r.name)))
+		case r.change == plan.Removed:
+			out = append(out, fmt.Sprintf("removes \"%s\"", inline(r.name)))
+		default:
+			out = append(out, fmt.Sprintf("adds \"%s\"", inline(r.name)))
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// goesAway starts the item of proposal.md about a scenario that a requirement loses. The reason stands behind it.
+func goesAway(folder, requirement, scenario string) string {
+	return fmt.Sprintf("`%s`: the requirement \"%s\" loses the scenario \"%s\". Reason: ", folder, inline(requirement), inline(scenario))
 }
 
 // design returns what both kinds of a plan say. Its last part is Risks / Trade-offs.
@@ -251,7 +321,7 @@ func designWithout(brief session.Brief, p plan.Plan, capabilities []capability, 
 func withoutSpec(capabilities []capability) []string {
 	var without []string
 	for _, c := range capabilities {
-		if len(c.requirements) == 0 {
+		if len(c.requirements) == 0 && !c.elsewhere {
 			without = append(without, "`"+c.epic.Key+"`: "+inline(first(oneLine(c.epic.Title), c.epic.Key)))
 		}
 	}
@@ -284,10 +354,50 @@ func tasks(waves [][]plan.Ticket, notes map[string]string) string {
 func specOf(c capability) string {
 	d := document{}
 	d.line("# Spec Delta")
-	d.line("## Purpose")
-	d.line(purpose(c.epic))
-	d.line("## ADDED Requirements")
+	if !c.exists {
+		d.line("## Purpose")
+		d.line(purpose(c.epic))
+	}
+	var added, modified, removed, renamed []requirement
 	for _, r := range c.requirements {
+		switch {
+		case r.change == plan.Removed:
+			removed = append(removed, r)
+		case r.change == "":
+			added = append(added, r)
+		case r.isWhole():
+			modified = append(modified, r)
+		}
+		if r.change == plan.Renamed {
+			renamed = append(renamed, r)
+		}
+	}
+	d.requirements(addedPart, added)
+	d.requirements(modifiedPart, modified)
+	if len(removed) > 0 {
+		d.line("## " + removedPart)
+	}
+	for _, r := range removed {
+		d.line("### Requirement: " + r.name)
+		d.line("**Reason**: " + r.reason)
+		d.line("**Migration**: " + r.migration)
+	}
+	if len(renamed) > 0 {
+		d.line("## " + renamedPart)
+	}
+	for _, r := range renamed {
+		d.list([]string{"FROM: `### Requirement: " + r.was + "`", "TO: `### Requirement: " + r.name + "`"})
+	}
+	return d.String()
+}
+
+// requirements writes a part with whole requirements, unless it is empty.
+func (d *document) requirements(part string, list []requirement) {
+	if len(list) == 0 {
+		return
+	}
+	d.line("## " + part)
+	for _, r := range list {
 		d.line("### Requirement: " + r.name)
 		d.line(r.text)
 		if r.id != "" {
@@ -298,7 +408,6 @@ func specOf(c capability) string {
 			d.list(slices.Concat(steps("GIVEN", s.given), steps("WHEN", s.when), steps("THEN", s.then)))
 		}
 	}
-	return d.String()
 }
 
 // steps marks the first text with its kind and each further one with AND.

@@ -55,6 +55,14 @@ func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spe
 
 // SpecFilesWithProposalAndChecks is SpecFiles with what both SpecFilesWithProposal and SpecFilesWithChecks add.
 func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check) ([]File, error) {
+	return SpecFilesWithExisting(sessionID, brief, p, spec, statements, more, checks, nil)
+}
+
+// SpecFilesWithExisting is SpecFilesWithProposalAndChecks for a repo that has these specifications. A requirement with a
+// change of them stands in the spec.md of the capability that it changes. Everything that OpenSpec would refuse or lose
+// because of them is a *SpecError. Without existing the files are those of SpecFilesWithProposalAndChecks.
+func SpecFilesWithExisting(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check, existing []session.Capability) ([]File, error) {
+	known := byName(existing)
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
@@ -62,19 +70,11 @@ func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p pla
 	if len(spec.Requirements) == 0 {
 		return nil, ErrNoRequirement
 	}
-	requirements, err := readSpec(p, spec)
+	requirements, err := readSpec(p, spec, known)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
 	}
-	capabilities := make([]capability, len(p.Epics))
-	for i, e := range p.Epics {
-		capabilities[i].epic = e
-		for j, r := range spec.Requirements {
-			if r.Epic == e.Key {
-				capabilities[i].requirements = append(capabilities[i].requirements, requirements[j])
-			}
-		}
-	}
+	capabilities := sortRequirements(p, spec, requirements, known)
 
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
@@ -85,17 +85,46 @@ func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p pla
 	}
 	for _, c := range capabilities {
 		if len(c.requirements) > 0 {
-			files = append(files, File{folder + "specs/" + c.epic.Key + "/spec.md", specOf(c)})
+			files = append(files, File{folder + "specs/" + c.folder + "/spec.md", specOf(c)})
 		}
 	}
-	if err := CheckSpecFiles(files); err != nil {
+	if err := CheckSpecFilesWithExisting(files, existing); err != nil {
 		return nil, fmt.Errorf("check the OpenSpec files: %w", err)
 	}
 	return files, nil
 }
 
+// sortRequirements returns a capability for each epic, and then one for each other capability of the repo that a
+// requirement names. requirements are those of spec, in the same order.
+func sortRequirements(p plan.Plan, spec plan.Spec, requirements []requirement, known existingSpecs) []capability {
+	var capabilities []capability
+	index := map[string]int{}
+	add := func(e plan.Epic, folder string) {
+		if _, ok := index[folder]; !ok {
+			index[folder] = len(capabilities)
+		}
+		_, exists := known[folder]
+		capabilities = append(capabilities, capability{epic: e, folder: folder, exists: exists})
+	}
+	for _, e := range p.Epics {
+		add(e, e.Key)
+	}
+	for i, r := range spec.Requirements {
+		folder := r.Folder()
+		if _, ok := index[folder]; !ok {
+			add(plan.Epic{}, folder)
+		}
+		c := &capabilities[index[folder]]
+		c.requirements = append(c.requirements, requirements[i])
+		if folder != r.Epic {
+			capabilities[index[r.Epic]].elsewhere = true
+		}
+	}
+	return capabilities
+}
+
 // readSpec returns the requirements of spec, in the same order, with harmless texts.
-func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
+func readSpec(p plan.Plan, spec plan.Spec, known existingSpecs) ([]requirement, error) {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
@@ -105,12 +134,21 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 	}
 	// The names that somebody chose come first, so that only a plain requirement gets another one.
 	names := map[string]bool{}
+	take := func(r plan.Requirement, name string) {
+		key := nameKey(r.Folder(), name)
+		if names[key] && r.Spec == "" {
+			add("two requirements of the epic %q have the name %q", r.Epic, name)
+		} else if names[key] {
+			add("two requirements of the capability %q have the name %q", r.Spec, name)
+		}
+		names[key] = true
+	}
 	for _, r := range spec.Requirements {
 		if name := inline(r.Name); !isPlain(r) && name != "" {
-			if names[nameKey(r.Epic, name)] {
-				add("two requirements of the epic %q have the name %q", r.Epic, name)
-			}
-			names[nameKey(r.Epic, name)] = true
+			take(r, name)
+		}
+		if was := inline(r.Was); r.Change == plan.Renamed && was != "" && !sameName(was, r.Name) {
+			take(r, was)
 		}
 	}
 
@@ -133,10 +171,10 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 				title = inline(r.Scenarios[0].Of[0].Ticket)
 			}
 			one.name = title
-			for n := 2; title != "" && names[nameKey(r.Epic, one.name)]; n++ {
+			for n := 2; title != "" && (names[nameKey(r.Folder(), one.name)] || known.has(r.Folder(), one.name)); n++ {
 				one.name = fmt.Sprintf("%s (%d)", title, n)
 			}
-			names[nameKey(r.Epic, one.name)] = true
+			names[nameKey(r.Folder(), one.name)] = true
 			// Go wrote this text, and it was short enough before it became harmless.
 			if strings.HasPrefix(r.Text, statement) && length(r.Text) <= maxRequirement && length(one.text) > maxRequirement {
 				one.text = below
@@ -145,10 +183,13 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 		if one.name == "" {
 			add("%s has no name", r.ID)
 		}
-		if n := length(one.text); n > maxRequirement {
+		for _, text := range one.readChange(r, known) {
+			add("%s: %s", r.ID, text)
+		}
+		if n := length(one.text); n > maxRequirement && one.isWhole() {
 			add("the text of %s has %d characters in the file, at most %d are allowed", r.ID, n, maxRequirement)
 		}
-		if !duty.MatchString(one.text) {
+		if !duty.MatchString(one.text) && one.isWhole() {
 			add("the text of %s has neither SHALL nor MUST", r.ID)
 		}
 		if len(r.Scenarios) == 0 {
@@ -179,8 +220,51 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 	return out, nil
 }
 
+// readChange fills what a changed requirement has beside the others, and returns what makes the change impossible.
+func (one *requirement) readChange(r plan.Requirement, known existingSpecs) []string {
+	var problems []string
+	switch r.Change {
+	case "", plan.Added:
+		if one.name == "" {
+			return nil
+		}
+		r.Name = one.name // a plain one can have got another
+		return known.problems(r)
+	case plan.Modified, plan.Removed, plan.Renamed:
+	default:
+		return []string{fmt.Sprintf("the change %q does not exist", r.Change)}
+	}
+	one.change, one.reason, one.migration = r.Change, inline(r.Reason), inline(r.Migration)
+	if r.Change != plan.Renamed && oneLine(r.Was) != "" {
+		problems = append(problems, fmt.Sprintf("the requirement %q has the old name %q, but is not renamed", r.Name, r.Was))
+	}
+	if r.Change == plan.Removed && (one.reason == "" || one.migration == "") {
+		problems = append(problems, fmt.Sprintf("the requirement %q is removed without a reason or without a migration", r.Name))
+	}
+	if r.Change == plan.Renamed && strings.TrimSpace(r.Was) == strings.TrimSpace(r.Name) {
+		problems = append(problems, fmt.Sprintf("the requirement %q is renamed, but the new name is the old one", r.Name))
+	}
+	problems = append(problems, known.problems(r)...)
+	old, ok := known.find(r.Folder(), strings.TrimSpace(r.Target()))
+	if !ok {
+		return problems
+	}
+	// OpenSpec looks for exactly the name that stands in the repo, so that one is not made harmless.
+	if r.Change == plan.Renamed {
+		one.was, one.alsoChanges = old.Name, alsoChanges(old, r)
+	} else {
+		one.name = old.Name
+	}
+	if r.Change != plan.Removed {
+		one.lost = lostScenarios(old, scenarioNames(r))
+	}
+	return problems
+}
+
 // isPlain reports whether plan.Complete made the requirement from one criterion.
-func isPlain(r plan.Requirement) bool { return len(r.Scenarios) == 1 && r.Scenarios[0].Plain }
+func isPlain(r plan.Requirement) bool {
+	return r.IsNew() && len(r.Scenarios) == 1 && r.Scenarios[0].Plain
+}
 
 // withStates returns the brief with the state and the places of the code behind each assumption that has a check.
 func withStates(brief session.Brief, statements map[string]session.Statement, checks map[string]session.Check) session.Brief {

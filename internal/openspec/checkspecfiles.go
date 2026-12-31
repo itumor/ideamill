@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/itumor/ideamill/internal/session"
 )
 
 var (
@@ -17,8 +19,15 @@ var (
 
 // CheckSpecFiles checks the files of a plan with a specification. It has the limits of Check, and
 // also wants a number below the text of each requirement, all steps in order and traceability.md.
-func CheckSpecFiles(files []File) error {
+func CheckSpecFiles(files []File) error { return CheckSpecFilesWithExisting(files, nil) }
+
+// CheckSpecFilesWithExisting is CheckSpecFiles for a repo that has these specifications. A change of one of them can add,
+// modify, remove and rename requirements. Refused are a name in two of these parts, a target that does not exist, an
+// added name that exists, and a scenario that gets lost while proposal.md does not say why.
+func CheckSpecFilesWithExisting(files []File, existing []session.Capability) error {
+	known := byName(existing)
 	numbers := map[string]bool{}
+	var silent []string // requirements without a number in a spec.md
 	rules := specRules{
 		text: func(f File, name, text string, add report) string {
 			var rest []string
@@ -42,8 +51,15 @@ func CheckSpecFiles(files []File) error {
 		},
 		steps: checkSteps,
 	}
-	return checkChange(files, specFileName, func(f File, add report) int { return checkSpec(f, rules, add) },
-		func(add report) { checkTraceability(files, numbers, add) })
+	spec := func(f File, folder string, add report) int {
+		if _, exists := known[folder]; !exists {
+			return checkSpec(f, folder, rules, add)
+		}
+		count, names := checkDelta(f, folder, known, proposalOf(files), rules, add)
+		silent = append(silent, names...)
+		return count
+	}
+	return checkChange(files, specFileName, known, spec, func(add report) { checkTraceability(files, numbers, silent, add) })
 }
 
 // checkSteps wants GIVEN, WHEN and THEN in this order, each once. Only GIVEN can be missing.
@@ -71,8 +87,9 @@ func checkSteps(f File, name, body string, add report) {
 	}
 }
 
-// checkTraceability wants a table with five cells in each row that names exactly these requirements.
-func checkTraceability(files []File, numbers map[string]bool, add report) {
+// checkTraceability wants a table with five cells in each row that names exactly these requirements: those with a number
+// by it, and the silent ones, which have none in a spec.md, by their name.
+func checkTraceability(files []File, numbers map[string]bool, silent []string, add report) {
 	i := slices.IndexFunc(files, func(f File) bool { return strings.HasSuffix(f.Name, "/traceability.md") })
 	if i < 0 {
 		add("traceability.md", "the file is missing")
@@ -98,6 +115,13 @@ func checkTraceability(files []File, numbers map[string]bool, add report) {
 			continue
 		}
 		parts := inCell.FindStringSubmatch(cells[1])
+		if parts != nil && !numbers[parts[1]] {
+			_, name, _ := strings.Cut(cells[1], " ")
+			if slices.ContainsFunc(silent, func(s string) bool { return cell(s) == name }) {
+				named[name] = true
+				continue
+			}
+		}
 		if parts == nil || !numbers[parts[1]] {
 			add(f.Name, "the row %q names no requirement of a spec.md", line)
 			continue
@@ -107,6 +131,11 @@ func checkTraceability(files []File, numbers map[string]bool, add report) {
 	for number := range numbers {
 		if !named[number] {
 			add(f.Name, "the requirement %s is missing", number)
+		}
+	}
+	for _, name := range silent {
+		if !named[cell(name)] {
+			add(f.Name, "the requirement %q is missing", name)
 		}
 	}
 }
