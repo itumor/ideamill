@@ -54,6 +54,15 @@ type Session struct {
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
+	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
+}
+
+// Double is the choice for a ticket that looks like an old issue.
+type Double struct {
+	Repo   string `json:"repo"`
+	Number int    `json:"number"`        // of the old issue
+	Ticket string `json:"ticket_sha256"` // of the title and the goal that the person saw
+	Choice string `json:"choice"`        // create, leave, link
 }
 
 type RepoContent struct {
@@ -271,6 +280,14 @@ type Session struct {
 - **Nothing is taken away.** Closed issues get no new text and no links. Issues that left the plan are named. An issue that is gone from
   the repo is named and not created again. Links are added and never removed. A link that GitHub refuses with 422, or a ticket that is
   below another epic of the plan, is named as not linked.
+- **Doubles.** Tickets without an issue are compared with the open issues of the repo by the words of title and goal. Rare words count
+  more, and no model is asked. Of an issue without a goal the beginning is taken. `doubles` in the result names the likest issue of each
+  ticket if it is like enough; the examples in `internal/tracker/testdata/doubles` fix the limit. Epics are not compared, and issues of
+  this session, known by number or hidden line, are no doubles.
+- **What to do with a double** only a person decides. `create`, also without a choice, creates the ticket. `leave` creates no issue:
+  tickets that wait for it name the old issue under "Waits for" and get the link to it, unless it is closed. `link` creates the ticket
+  with the old issue under "Looks like". The choice is stored in `doubles` of the session. It lapses for good when the title or the goal
+  of the ticket or the repo changes, and it is ignored when the old issue is no longer in the repo.
 - **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval.
 - **Dry run.** It reads from GitHub, returns the same lists and writes neither to GitHub nor to the session. New issues have the
   number 0, and what GitHub would refuse is not known yet.
@@ -298,6 +315,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
+| `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
@@ -315,7 +333,8 @@ proposals that belong to another plan than the saved one.
 `publish` reads the repo anew each time: `public` is true if GitHub says `private: false`, and an answer without that field is an error. The time
 limit grows with the plan: 5 minutes, and 3 seconds for each label, issue and link. The call ends when the browser goes away. The page shows the
 dry run first, says who can read the text, and creates nothing before it has shown both for the present plan and repo. While it works it reads
-the session every 2 seconds; an issue with a number is done. If some issues exist and the stage is not `published`, it offers "Go on", which sends
+the session every 2 seconds; an issue with a number is done, and a ticket that was left out is not counted. For each double the dry run shows
+"looks like #12" with three buttons; after a click the page stores the choice and runs the dry run again. If some issues exist and the stage is not `published`, it offers "Go on", which sends
 the same call again.
 
 Notes may be UTF-8, UTF-16 with a byte order mark, or Windows-1252. Of `name` only the ending counts. The file is never written to the

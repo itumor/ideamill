@@ -42,6 +42,10 @@ export const approvePlan = (id, hash) => call("POST", `${path(id)}/approve`, { p
 // or only says what it would create. It returns the lists, the repo and whether it is public.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
 
+// chooseDouble stores what to do with a ticket that looks like an old issue, {plan_sha256, repo, key,
+// number, choice}, and returns the session. It writes nothing to GitHub.
+export const chooseDouble = (id, choice) => call("PUT", `${path(id)}/doubles`, choice);
+
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {
   const form = new FormData();

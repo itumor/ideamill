@@ -1,0 +1,34 @@
+{
+  "want": 12,
+  "ticket": {
+    "title": "Mail a reminder for plants that need water",
+    "goal": "The team gets a mail in the morning with every plant that is due."
+  },
+  "issues": [
+    {
+      "number": 3,
+      "title": "Show the list of plants on the start page",
+      "body": "The team sees all plants with their place when it opens the page."
+    },
+    {
+      "number": 5,
+      "title": "The page is slow with many plants",
+      "body": "With more than 500 plants the list needs ten seconds. The team waits."
+    },
+    {
+      "number": 7,
+      "title": "Let the team add a photo to a plant",
+      "body": "## Goal\n\nThe team can add a photo to each plant and sees it in the list.\n\n## Done when\n\n- [ ] A photo over 5 MB is refused\n"
+    },
+    {
+      "number": 9,
+      "title": "Dark colours",
+      "body": "The page is too bright at night."
+    },
+    {
+      "number": 12,
+      "title": "Reminder by mail when plants need water",
+      "body": "We forget to water them. A mail in the morning with the plants that are due would help."
+    }
+  ]
+}

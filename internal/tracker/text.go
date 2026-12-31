@@ -58,8 +58,9 @@ func epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string
 	return b.String()
 }
 
-// ticketBody is the text of a ticket. waits are the references to the tickets that must be done first, written by us.
-func ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string) string {
+// ticketBody is the text of a ticket. waits are the references to the tickets that must be done first, and like
+// those to old issues that a person linked it to. Both are written by us.
+func ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string, like ...string) string {
 	var b strings.Builder
 	paragraph(&b, "Goal", t.Goal)
 	list(&b, "What to build", "- ", clean(t.Build))
@@ -67,6 +68,7 @@ func ticketBody(sessionID string, t plan.Ticket, waits, assumptions []string) st
 	list(&b, "Tests", "- ", clean(t.Tests))
 	list(&b, "Not in this ticket", "- ", clean(t.NotIn))
 	list(&b, "Waits for", "- ", waits)
+	list(&b, "Looks like", "- ", like)
 	list(&b, "Assumptions", "- ", clean(assumptions))
 	b.WriteString(marker(sessionID, t.Key))
 	return b.String()
