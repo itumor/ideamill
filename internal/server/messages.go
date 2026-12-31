@@ -44,6 +44,12 @@ func CheckProvider(cfg Config, getenv func(string) string) error {
 	return err
 }
 
+// ProviderFor returns the model that cfg names, as Run would use it, for a command that asks a
+// model without a server. The key of anthropic is read with getenv.
+func ProviderFor(cfg Config, getenv func(string) string) (llm.Provider, error) {
+	return providerFrom(cfg, getenv)
+}
+
 // providerFrom is the only place that decides whether a choice is usable.
 func providerFrom(cfg Config, getenv func(string) string) (llm.Provider, error) {
 	switch cfg.LLM {

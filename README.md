@@ -27,6 +27,7 @@ see [Start with Docker Compose](docs/container.md). `ideamill doctor` says what 
 - [Roadmap](docs/roadmap.md): epics, milestones and what is left out
 - [Architecture](docs/architecture.md): packages, data and the API
 - [Container](docs/container.md): start with one command, your data, what was not tried
+- [Benchmark](docs/benchmark.md): measure whether the specifications got better or worse
 - [Decisions](docs/decisions.md): what was chosen, and what was not
 - [AGENTS.md](AGENTS.md): rules for everybody who changes this repo
 

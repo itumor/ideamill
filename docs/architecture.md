@@ -20,7 +20,11 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
 
-`internal/server` may import the other packages. The others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+`internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make` and
+`openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from `server.ProviderFor` and
+passes it on.
+
+`internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `plan/make` also imports `readiness`, because it sends weak tickets back to the model.
 
 ## Stages of a session
@@ -727,6 +731,9 @@ address or a file that it cannot use. `--jira-url` and `--jira-ca` are the same 
 one needs something. It does not check GitLab and Jira. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
+
+`ideamill bench` takes only `--llm`, `--llm-url` and `--model` of these, and `--out`, `--case` and `--compare`. With `--llm fake` it uses the
+recorded answers of its cases and not `--model`.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.
