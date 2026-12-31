@@ -44,6 +44,18 @@
         <button type="submit">Rename</button>
       </form>
       <button id="archive" type="button">Archive</button>
+      <section id="repo" aria-labelledby="repo-title">
+        <h3 id="repo-title">Repo</h3>
+        <form id="repo-form" aria-labelledby="repo-title">
+          <label for="repo-name">Repo on GitHub that the idea is about, as owner/name</label>
+          <input id="repo-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="repo-help">
+          <p id="repo-help" class="empty">Leave it empty if there is none. Ideamill reads README, AGENTS.md or CLAUDE.md, the names of files, the languages and the open issues, and gives them to the model.</p>
+          <button id="repo-send" type="submit">Read the repo</button>
+        </form>
+        <p id="repo-working" role="status"></p>
+        <p id="repo-problem" role="alert"></p>
+        <div id="repo-read"></div>
+      </section>
       <div class="interview">
         <section aria-labelledby="chat-title">
           <h3 id="chat-title" tabindex="-1">Interview</h3>

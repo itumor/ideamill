@@ -80,21 +80,45 @@ func New(token string, options ...Option) (*Client, error) {
 	if token == "" {
 		return nil, fmt.Errorf("github: no token: set %s", TokenVariable)
 	}
+	return newClient(token, options)
+}
+
+// Reader reads what a repo says about itself. It has no call that writes, so it may work without a token.
+type Reader struct {
+	client *Client
+}
+
+// NewReaderFromEnv returns a Reader with the token from IDEAMILL_GITHUB_TOKEN. Without one it reads public repos only.
+func NewReaderFromEnv(options ...Option) (*Reader, error) {
+	c, err := newClient(strings.TrimSpace(os.Getenv(TokenVariable)), options)
+	if err != nil {
+		return nil, err
+	}
+	return &Reader{client: c}, nil
+}
+
+// newClient accepts an empty token. Then the calls carry none.
+func newClient(token string, options []Option) (*Client, error) {
 	if strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return nil, fmt.Errorf("github: the token in %s has characters that no token has", TokenVariable)
 	}
-	hide := strings.NewReplacer(
-		token, "[token]",
-		url.QueryEscape(token), "[token]",
-		url.PathEscape(token), "[token]",
-	)
+	authorize := func(*http.Request) {}
+	redact := func(s string) string { return s }
+	if token != "" {
+		authorize = func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }
+		redact = strings.NewReplacer(
+			token, "[token]",
+			url.QueryEscape(token), "[token]",
+			url.PathEscape(token), "[token]",
+		).Replace
+	}
 	c := &Client{
 		base:       defaultBase,
 		timeout:    defaultTimeout,
 		writePause: defaultWritePause,
 		http:       &http.Client{CheckRedirect: checkRedirect},
-		authorize:  func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) },
-		redact:     hide.Replace,
+		authorize:  authorize,
+		redact:     redact,
 		writing:    make(chan struct{}, 1),
 		now:        time.Now,
 		sleep:      sleep,

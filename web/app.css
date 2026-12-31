@@ -191,8 +191,25 @@ h4 {
   font-size: 1rem;
 }
 
-#rename-form {
+#rename-form,
+#repo {
   max-width: 50rem;
+}
+
+#repo {
+  margin-top: 1.5rem;
+}
+
+#repo-form {
+  margin: 0.5rem 0;
+}
+
+#repo p {
+  margin: 0;
+}
+
+#repo-problem {
+  color: var(--problem);
 }
 
 textarea {
@@ -379,12 +396,14 @@ fieldset label {
   width: auto;
 }
 
-#brief ul {
+#brief ul,
+#repo-read ul {
   margin: 0;
   padding-left: 1.25rem;
 }
 
-#brief li {
+#brief li,
+#repo-read li {
   margin: 0.25rem 0;
 }
 

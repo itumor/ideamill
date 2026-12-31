@@ -58,6 +58,7 @@ type Result struct {
 	Questions []session.Question // replace the open questions of the session
 	Brief     session.Brief      // replaces the brief of the session
 	Verdict   string
+	Facts     []session.Fact // replace the facts of the repo of the session
 }
 
 // answer is what the model returns.
@@ -71,6 +72,7 @@ type answer struct {
 	Brief     brief      `json:"brief"`
 
 	Contradictions []contradiction `json:"contradictions"`
+	Facts          []session.Fact  `json:"facts"`
 }
 
 type question struct {
@@ -143,10 +145,27 @@ func Round(ctx context.Context, provider llm.Provider, sess *session.Session, te
 		Questions: questions,
 		Brief:     newBrief(sess, a),
 		Verdict:   a.Verdict,
+		Facts:     newFacts(a.Facts),
 	}, nil
 }
 
-// buildPrompt puts everything that people and models said into one JSON object. JSON
+// repoData is the repo as the model gets it.
+type repoData struct {
+	Name string `json:"name"`
+	session.RepoContent
+}
+
+// repoOf returns what was read of the present repo of the session, or nil. What was
+// read of another repo is never used.
+func repoOf(sess *session.Session) *repoData {
+	content, ok := sess.Repos[sess.Repo]
+	if sess.Repo == "" || !ok {
+		return nil
+	}
+	return &repoData{sess.Repo, content}
+}
+
+// buildPrompt puts everything that people, models and a repo said into one JSON object. JSON
 // quotes it, so no text can pretend to stand outside of the data.
 func buildPrompt(sess *session.Session, text string) (string, error) {
 	type message struct {
@@ -158,12 +177,14 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Messages      []message          `json:"messages"`
 		OpenQuestions []session.Question `json:"open_questions"`
 		Brief         session.Brief      `json:"brief"`
+		Repo          *repoData          `json:"repo,omitempty"`
 		NewMessage    string             `json:"new_message"`
 	}{
 		Title:         sess.Title,
 		Messages:      []message{},
 		OpenQuestions: sess.Questions,
 		Brief:         sess.Brief,
+		Repo:          repoOf(sess),
 		NewMessage:    text,
 	}
 	for _, m := range sess.Messages {
@@ -248,6 +269,16 @@ func check(sess *session.Session, text string, a answer) error {
 		}
 	}
 
+	repo := repoOf(sess)
+	for i, f := range a.Facts {
+		if blank(f.What) {
+			refuse("fact %d is empty", i+1)
+		}
+		if repo == nil || !slices.ContainsFunc(repo.Files, func(file session.RepoFile) bool { return file.Path == f.File }) {
+			refuse("fact %d names the file %q, which was not read: take the path from repo.files, or leave the fact out", i+1, f.File)
+		}
+	}
+
 	for i, d := range a.Brief.Decisions {
 		if blank(d.What) {
 			refuse("decision %d is empty", i+1)
@@ -326,6 +357,15 @@ func plain(s string) string {
 // message is what the person reads.
 func (a answer) message() string {
 	return strings.Join(filled([]string{a.Say, a.Against, a.Reason, a.Exists}), "\n\n")
+}
+
+// newFacts never returns nil, because the page expects a list.
+func newFacts(facts []session.Fact) []session.Fact {
+	out := make([]session.Fact, 0, len(facts))
+	for _, f := range facts {
+		out = append(out, session.Fact{What: strings.TrimSpace(f.What), File: f.File})
+	}
+	return out
 }
 
 // newBrief takes the brief of the answer and looks after the risk that a drop leaves.
