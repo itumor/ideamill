@@ -12,6 +12,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
+                                 |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
                                  |-- tracker    read a repo, publish, read back --> GitHub, GitLab, Jira
                                  `-- improve    results -> proposals           --> llm
@@ -62,6 +63,18 @@ type Session struct {
 	NewRepos  map[string]NewRepo   `json:"new_repos"` // owner/name -> a new repo that is not finished, one at most; never nil
 	Progress  map[string]Progress  `json:"progress"` // key of an epic or a ticket -> what became of its issue; never nil
 	Code      map[string]Code      `json:"code"`     // owner/name -> what the code says about the plan; only the entry of Repo counts; never nil
+	Feedback  map[string]Feedback  `json:"feedback"` // F1, F2 and so on -> what a person said about the published result; never nil
+}
+
+// Feedback is what a person said about the result, beside what the model made of it.
+type Feedback struct {
+	Ticket     string     `json:"ticket"`     // key of a ticket, empty for the whole
+	Said       string     `json:"said"`       // word for word
+	At         time.Time  `json:"at"`         // when it was said
+	Understood string     `json:"understood"` // what the model made of it, and of the answer if there is one
+	Question   string     `json:"question,omitempty"` // what the model asked back
+	Answer     string     `json:"answer,omitempty"`   // word for word; empty while the question is open
+	Answered   *time.Time `json:"answered,omitempty"` // when the answer was said
 }
 
 // Code is what was read of the code of a repo, all of it at one commit. The texts of the files are not stored.
@@ -577,6 +590,23 @@ A project on GitLab or in Jira has no progress: `Look` returns `ErrNotOnGitHub` 
 - **Epics** have an entry by the same rules, but no factory builds them. The page therefore counts the merged tickets of each epic and
   milestone, and says of the epic itself only that its issue is gone. A ticket that was left out for an old issue does not count.
 
+## Feedback
+
+```go
+package feedback
+
+func Round(ctx context.Context, provider llm.Provider, sess *session.Session, f session.Feedback) (session.Feedback, error)
+```
+
+In a published session the page asks "How is it?". The person speaks or types, about the whole or one ticket. No tickets are made from it yet.
+
+- **One round.** The model gets the brief, the plan, the ticket and the words as data. It says in `understood` what is meant, and asks one
+  question if the words are unclear. After the answer it may not ask again: such an answer of the model breaks a rule and goes back once.
+- **Word for word.** `said` and `answer` are stored exactly as they were sent. The model fills only `understood` and `question`.
+- **An open question stays open** until it is answered. The person can say something else instead.
+- **An error stores nothing**, and the page keeps the words in the field. The same happens if the plan is no longer published, or has lost
+  the ticket, when the model is done. What is stored stays visible when the plan goes back to `planned`; new words need a published one.
+
 ## OpenSpec files
 
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
@@ -643,6 +673,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
+| `POST /api/sessions/{id}/feedback` | `{text, ticket}`, with an empty `ticket` for the whole, or `{text, answers}` with the number of the feedback whose question the text answers; runs one round, stores the words with what the model made of them and returns the session. 400 without text or with both `ticket` and `answers`; 404 if the plan has no such ticket or the session no such feedback; 409 before the session is published, if that feedback has no open question, or while the model works for this session; 502 if the model fails. An error changes nothing. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 

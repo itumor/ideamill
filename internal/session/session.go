@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +72,39 @@ type Session struct {
 	// Code has what was found in the code of a repo for the plan, by owner/name; only the entry of Repo
 	// counts. Like Quotes the map is never nil once a session was created, written or read.
 	Code map[string]Code `json:"code"`
+
+	// Feedback has what a person said about the published result, by its number: F1, F2 and so on. Like
+	// Quotes the map is never nil once a session was created, written or read.
+	Feedback map[string]Feedback `json:"feedback"`
+}
+
+// Feedback is what a person said about the result, beside what the model made of it. The model never changes their words.
+type Feedback struct {
+	Ticket     string    `json:"ticket"`     // key of the ticket that it is about, empty for the whole
+	Said       string    `json:"said"`       // word for word
+	At         time.Time `json:"at"`         // when it was said
+	Understood string    `json:"understood"` // what the model made of it, and of the answer if there is one
+
+	// Question is what the model asked back because the words were unclear. It asks once at most.
+	Question string     `json:"question,omitempty"`
+	Answer   string     `json:"answer,omitempty"`   // word for word; empty while the question is open
+	Answered *time.Time `json:"answered,omitempty"` // when the answer was said
+}
+
+// AddFeedback stores f under the next number and returns that number.
+func (s *Session) AddFeedback(f Feedback) string {
+	highest := 0
+	for id := range s.Feedback {
+		if n, err := strconv.Atoi(strings.TrimPrefix(id, "F")); err == nil {
+			highest = max(highest, n)
+		}
+	}
+	if s.Feedback == nil {
+		s.Feedback = map[string]Feedback{}
+	}
+	id := "F" + strconv.Itoa(highest+1)
+	s.Feedback[id] = f
+	return id
 }
 
 // Code is what Ideamill read of the code of a repo, all of it at one commit. The texts of the files are not stored.
@@ -185,7 +219,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress and code into empty maps, in the session too.
+// specifications, new repos, progress, code and feedback into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -211,11 +245,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Code == nil {
 		s.Code = map[string]Code{}
 	}
+	if s.Feedback == nil {
+		s.Feedback = map[string]Feedback{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress and code into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code and feedback into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -238,6 +275,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Code == nil {
 		s.Code = map[string]Code{}
+	}
+	if s.Feedback == nil {
+		s.Feedback = map[string]Feedback{}
 	}
 	return nil
 }

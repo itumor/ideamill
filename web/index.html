@@ -240,6 +240,35 @@
         <p id="progress-problem" role="status"></p>
         <div id="progress-view"></div>
       </section>
+      <section id="feedback" aria-labelledby="feedback-title" hidden>
+        <h3 id="feedback-title">How is it?</h3>
+        <form id="feedback-form" aria-labelledby="feedback-title">
+          <p id="feedback-help" class="empty">Try what was built and say what you think. Your words are kept as they are, beside what Ideamill understood.</p>
+          <div id="feedback-about">
+            <label for="feedback-ticket">What it is about</label>
+            <select id="feedback-ticket"></select>
+          </div>
+          <p id="feedback-question" class="said" role="status"></p>
+          <div class="voice" role="group" aria-label="Speak about the result">
+            <button id="feedback-speak" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM6 11v1a6 6 0 0 0 12 0v-1M12 18v3M8 21h8"></path></svg>
+              <span id="feedback-speak-words">Tap or hold to speak</span>
+            </button>
+            <meter id="feedback-speak-level" aria-label="Level of the sound" min="0" max="1" value="0" hidden></meter>
+            <p id="feedback-speak-news" role="status"></p>
+            <p id="feedback-speak-problem" role="alert"></p>
+          </div>
+          <label id="feedback-label" for="feedback-text">What you think</label>
+          <textarea id="feedback-text" rows="3" required aria-describedby="feedback-help feedback-question"></textarea>
+          <div class="buttons">
+            <button id="feedback-send" type="submit">Send what I think</button>
+            <button id="feedback-skip" type="button" hidden>Say something else instead</button>
+          </div>
+        </form>
+        <p id="feedback-working" role="status"></p>
+        <p id="feedback-problem" role="alert"></p>
+        <ol id="feedback-list" aria-label="What was said"></ol>
+      </section>
       <section id="specification" aria-labelledby="specification-title" hidden>
         <h3 id="specification-title">Specification</h3>
         <p id="specification-help">Ideamill opens a pull request with the OpenSpec files, or updates the open one. The files hold the brief and the plan, and everybody who can read the repo can read them. Nothing is merged: a person does that on GitHub.</p>
