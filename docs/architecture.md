@@ -288,11 +288,35 @@ type Session struct {
   tickets that wait for it name the old issue under "Waits for" and get the link to it, unless it is closed. `link` creates the ticket
   with the old issue under "Looks like". The choice is stored in `doubles` of the session. It lapses for good when the title or the goal
   of the ticket or the repo changes, and it is ignored when the old issue is no longer in the repo.
-- **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval.
+- **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval, see below.
 - **Dry run.** It reads from GitHub, returns the same lists and writes neither to GitHub nor to the session. New issues have the
   number 0, and what GitHub would refuse is not known yet.
 - **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
   references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
+
+## Release to Proofmill
+
+```go
+package tracker
+
+func Release(ctx context.Context, client ReleaseClient, s Session, r ReleaseRequest) (ReleaseResult, error)
+func Key(repo string, number int) string // KEY of an issue, see reference/proofmill.md
+```
+
+The release is the second approval: without it no ticket gets a label that starts a factory. `ReleaseRequest` has the hash of the plan,
+the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`. Epics are never released.
+
+- **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
+  repo is the one shown, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
+- **`factory` is the last write for each ticket**, in a call of its own. Before it the labels are created in the repo and `after:KEY` is
+  added for every key in `after`. The tickets go in the waves of `plan.Order`. A break before `factory` starts nothing.
+- **Released** is what has the label `factory`, `proofmill-review` or `proofmill-done`, or is closed. This is read from GitHub each time
+  and not stored in the session. Such a ticket is named in `already` and never gets `factory` again, so the call can be repeated after a break.
+- **A ticket waits with its blockers.** If a ticket in its `after` is not released, it gets no label at all and is named in `not_released`
+  with these keys in `blockers`. The same goes for everything that waits for it.
+- **Labels that are too long.** GitHub allows 50 characters, and `after:KEY` can have more in a repo with a long name and large numbers.
+  KEY is never shortened: the ticket gets no label, and `reason` says why. A ticket whose issue is gone also has a `reason`.
+- Proofmill obeys `after:KEY` only with `features.after_labels`. The page says so; Ideamill cannot check it.
 
 ## OpenSpec files
 
@@ -332,8 +356,8 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
-| `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
