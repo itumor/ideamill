@@ -48,7 +48,7 @@ func (s *Server) lookAtProgress(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, progressReport{sess.Progress})
 		return
 	}
-	if issue.IsGitLab(sess.Repo) { // no token for GitHub is needed to say so
+	if issue.IsGitLab(sess.Repo) || issue.IsJira(sess.Repo) { // no token for GitHub is needed to say so
 		writeProgressError(w, r, sess.Repo, tracker.ErrNotOnGitHub)
 		return
 	}
@@ -77,7 +77,7 @@ func writeProgressError(w http.ResponseWriter, r *http.Request, repo string, err
 	var failed *github.Error
 	switch {
 	case errors.Is(err, tracker.ErrNotOnGitHub):
-		writeError(w, http.StatusConflict, "Look at the issues on GitLab: Ideamill shows the progress only for a repo on GitHub.")
+		writeError(w, http.StatusConflict, "Look at the issues on "+placeOf(repo).name+": Ideamill shows the progress only for a repo on GitHub.")
 	case errors.Is(err, tracker.ErrOtherRepo):
 		writeError(w, http.StatusConflict, "Pick the repo again that this session was published to: its issues are in another one.")
 	case errors.Is(err, tracker.ErrMoved):

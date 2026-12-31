@@ -4,7 +4,12 @@
 // The names of the fields in JSON are those of GitHub. The package of another tracker translates.
 package issue
 
-import "time"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"time"
+)
 
 // ID is what links between issues need. It need not be the number that people see: on GitHub it is
 // the field "id", on GitLab it is the number again.
@@ -31,6 +36,18 @@ type Issue struct {
 	Updated     time.Time    `json:"updated_at"`
 	Closed      *time.Time   `json:"closed_at"`
 	PullRequest *PullRequest `json:"pull_request"`
+
+	// Only a tracker that keeps them beside the text fills these two. Elsewhere they are empty, and Body has it all.
+	Mark string `json:"-"` // the hidden line that ends the text of an issue of Ideamill
+	Hash string `json:"-"` // TextHash of what Ideamill wrote, or another value if a person changed that
+}
+
+// TextHash identifies a title with its body. The page of a tracker can change the line endings of a text that a
+// person saves.
+func TextHash(title, body string) string {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	sum := sha256.Sum256([]byte(title + "\x00" + body))
+	return hex.EncodeToString(sum[:])
 }
 
 // PullRequest is what an issue says about the pull request that it is.
@@ -51,6 +68,7 @@ type New struct {
 	Title  string   `json:"title"`
 	Body   string   `json:"body"`
 	Labels []string `json:"labels,omitempty"`
+	Epic   bool     `json:"-"` // for a tracker that has epics of its own
 }
 
 // Change is what to change in an issue. A nil field stays as it is.

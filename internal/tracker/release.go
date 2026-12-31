@@ -34,7 +34,7 @@ var (
 	ErrNotPublished = errors.New("the present plan is not published")
 	// ErrNotShown means that the session has another plan or repo than the release names. GitHub was not called.
 	ErrNotShown = errors.New("the session has another plan or another repo")
-	// ErrNoProofmill means that the repo is on GitLab. Proofmill knows only GitHub. No tracker was called.
+	// ErrNoProofmill means that the repo is on GitLab or in Jira. Proofmill knows only GitHub. No tracker was called.
 	ErrNoProofmill = errors.New("Proofmill works only with GitHub")
 )
 
@@ -97,7 +97,7 @@ func CheckRelease(sess *session.Session, r ReleaseRequest) error {
 	switch {
 	case sess.Plan == nil:
 		return fmt.Errorf("%w: there is no plan", ErrNotPublished)
-	case issue.IsGitLab(sess.Repo):
+	case issue.IsGitLab(sess.Repo), issue.IsJira(sess.Repo):
 		return ErrNoProofmill
 	case plan.Hash(*sess.Plan) != r.Hash, sess.Repo == "", sess.Repo != r.Repo:
 		return ErrNotShown

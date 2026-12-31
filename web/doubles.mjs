@@ -1,6 +1,6 @@
 // Tickets that look like an open issue of the repo, and what the person chose for them. The server
 // compares and stores; here are the words and the buttons.
-import { issueAddress, nameOf } from "./plan.mjs";
+import { issueAddress, issueName, nameOf } from "./plan.mjs";
 
 const choices = [["create", "Create it"], ["leave", "Leave it out"], ["link", "Create it and link to the old one"]];
 
@@ -22,7 +22,7 @@ export function doublesOf(report, plan) {
   return (report.doubles ?? []).map(({ key, number, title, choice }) => {
     const ticket = plan.tickets.find((one) => one.key === key);
     return {
-      key, number, choice, name: ticket ? nameOf(ticket) : key, like: `looks like #${number}`, old: title,
+      key, number, choice, name: ticket ? nameOf(ticket) : key, like: `looks like ${issueName({ repo: report.repo, number })}`, old: title,
       address: issueAddress({ repo: report.repo, number }), effect: effects[choice],
     };
   });

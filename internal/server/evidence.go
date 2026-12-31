@@ -64,6 +64,9 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 	case issue.IsGitLab(repo):
 		writeError(w, http.StatusConflict, "Go on without the code: Ideamill reads it only from a repo on GitHub.")
 		return
+	case issue.IsJira(repo):
+		writeError(w, http.StatusConflict, "Go on without the code: Ideamill reads it only from a repo on GitHub, and this session is in Jira.")
+		return
 	case len(sess.Repos[repo].Names) == 0:
 		writeEvidenceError(w, r, repo, evidence.ErrNoNames)
 		return

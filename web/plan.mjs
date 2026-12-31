@@ -62,11 +62,24 @@ const textOf = (list) => list.map((item) => item.replace(/\s*\n\s*/g, " ")).join
 
 export { nameOf };
 
+// A project in Jira is jira:host/KEY. The host can have a port and a path, so ask this before isGitLab. The name
+// jira:8080/group/project still belongs to the GitLab server jira:8080.
+export const isJira = (repo) => typeof repo === "string" && /^jira:(?!\d{1,5}\/)/.test(repo);
+
 // A repo on GitHub is owner/name. A project on GitLab is host/group/project, with groups inside groups.
-export const isGitLab = (repo) => typeof repo === "string" && repo.split("/").length > 2;
+export const isGitLab = (repo) => typeof repo === "string" && !isJira(repo) && repo.split("/").length > 2;
 
 // trackerOf names the place where the issues of a repo are.
-export const trackerOf = (repo) => (isGitLab(repo) ? "GitLab" : "GitHub");
+export function trackerOf(repo) {
+  if (isJira(repo)) return "Jira";
+  return isGitLab(repo) ? "GitLab" : "GitHub";
+}
+
+// Only GitHub has what Ideamill reads for the interview, and only there Proofmill builds.
+export const isOnGitHub = (repo) => trackerOf(repo) === "GitHub";
+
+// issueName is how people name an issue: #12, or SHOP-12 in Jira.
+export const issueName = ({ repo, number }) => (isJira(repo) ? `${repo.split("/").at(-1)}-${number}` : `#${number}`);
 
 const gitLabHost = /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|[a-z0-9-]+(\.[a-z0-9-]+)*:\d{1,5})$/i;
 
@@ -74,12 +87,23 @@ const gitLabHost = /^(localhost|[a-z0-9-]+(\.[a-z0-9-]+)+|[a-z0-9-]+(\.[a-z0-9-]
 export function issueAddress(issue) {
   const { repo, number } = issue ?? {};
   if (!Number.isInteger(number) || number <= 0 || typeof repo !== "string") return "";
+  if (isJira(repo)) return jiraAddress(repo, number);
   const [host, ...parts] = repo.split("/");
   if (!isGitLab(repo)) return /^[\w-]+\/[\w.-]+$/.test(repo) && !/\/\.{1,2}$/.test(repo) ? `https://github.com/${repo}/issues/${number}` : "";
-  if (!gitLabHost.test(host) || !parts.every((part) => /^[\w.][\w.-]*$/.test(part) && !/^\.{1,2}$/.test(part))) return "";
-  // The server accepts plain http only for this machine.
-  const local = /^(localhost|127(\.\d+){3})(:\d+)?$/i.test(host);
-  return `${local ? "http" : "https"}://${repo}/-/issues/${number}`;
+  if (!gitLabHost.test(host) || !parts.every(isPart)) return "";
+  return `${schemeOf(host)}://${repo}/-/issues/${number}`;
+}
+
+const isPart = (part) => /^[\w.][\w.-]*$/.test(part) && !/^\.{1,2}$/.test(part);
+
+// The server accepts plain http only for this machine.
+const schemeOf = (host) => (/^(localhost|127(\.\d+){3})(:\d+)?$/i.test(host) ? "http" : "https");
+
+function jiraAddress(repo, number) {
+  const [host, ...path] = repo.slice("jira:".length).split("/");
+  const key = path.pop() ?? "";
+  if (!gitLabHost.test(host) || !path.every(isPart) || !/^[A-Z][A-Z0-9_]+$/.test(key)) return "";
+  return `${schemeOf(host)}://${[host, ...path].join("/")}/browse/${key}-${number}`;
 }
 
 export function takeOutQuestion(plan, ticket, hasIssue, place = "GitHub") {
@@ -569,7 +593,7 @@ export function startPlan(changed) {
       line.hidden = !address;
       if (!address || link.getAttribute("href") === address) return;
       link.setAttribute("href", address);
-      link.textContent = `Issue #${issue.number} on ${trackerOf(issue.repo)}`;
+      link.textContent = `Issue ${issueName(issue)} on ${trackerOf(issue.repo)}`;
     };
     put();
     live.push(put);

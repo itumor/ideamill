@@ -2,7 +2,7 @@
 // person confirms, and the issues appear while Ideamill works. After a break it goes on.
 import { doublesOf, drawDoubles, leftOutOf } from "./doubles.mjs";
 import { canCreate, unfinishedOf } from "./newrepo.mjs";
-import { isGitLab, issueAddress, nameOf, trackerOf } from "./plan.mjs";
+import { isGitLab, isJira, issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
 import { chooseDouble, publishPlan, readReadiness, readSession } from "./sessions.mjs";
 
 const pollEvery = 2000; // milliseconds between two looks at the progress
@@ -31,6 +31,7 @@ const isApproved = ({ stage }) => stage === "approved" || stage === "published";
 export function readersOf({ repo, public: open }) {
   if (open) return `The repo ${repo} is public: everybody can read the text of these issues.`;
   const text = `The repo ${repo} is not public: only people with access to it can read these issues.`;
+  if (isJira(repo)) return `${text} In Jira that can be everybody with an account on the server.`;
   return isGitLab(repo) ? `${text} If its visibility is internal, that is everybody with an account on the server.` : text;
 }
 
@@ -301,7 +302,7 @@ export function startPublish(changed) {
     const item = make("li", text, "said");
     const address = issueAddress(issue);
     if (!address) return item;
-    const link = make("a", `issue #${issue.number}`);
+    const link = make("a", `issue ${issueName(issue)}`);
     link.setAttribute("href", address);
     link.setAttribute("target", "_blank"); // the page can hold edits that nobody saved
     link.setAttribute("rel", "noopener noreferrer");

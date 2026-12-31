@@ -1,6 +1,6 @@
 // Reading the code that the plan touches. Below the plan a button lets the model choose files of the repo; the page
 // lists what was read, what was left out and what the files prove. A private repo needs a tick first.
-import { isGitLab } from "./plan.mjs";
+import { isOnGitHub } from "./plan.mjs";
 import { readCode, readHealth, readSession } from "./sessions.mjs";
 
 // allowText says who gets the code of a private repo. receiver is llm_sends_to of the server.
@@ -24,7 +24,7 @@ export function whatWasFound({ repo, code }) {
   return parts;
 }
 
-const canRead = (session) => Boolean(session?.plan && session.repo) && !isGitLab(session.repo);
+const canRead = (session) => Boolean(session?.plan && session.repo) && isOnGitHub(session.repo);
 
 const $ = (id) => document.getElementById(id);
 

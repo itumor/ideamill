@@ -18,7 +18,7 @@ const (
 	maxTitle    = 200 // characters; the page has the same limit
 )
 
-const howToWriteRepo = "Write the repo as owner/name, or a project on GitLab as gitlab.com/group/project."
+const howToWriteRepo = "Write the repo as owner/name, or a project on GitLab as gitlab.com/group/project, or one in Jira as jira:example.atlassian.net/KEY."
 
 // repoName is owner/name on GitHub. The name "." or ".." is refused separately.
 var repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
@@ -193,7 +193,7 @@ func checkSession(title, mode, repo *string) string {
 	}
 	if repo != nil && *repo != "" {
 		onGitHub := repoName.MatchString(*repo) && !strings.HasSuffix(*repo, "/.") && !strings.HasSuffix(*repo, "/..")
-		if !onGitHub && !issue.IsGitLab(*repo) {
+		if !onGitHub && !issue.IsGitLab(*repo) && !issue.IsJira(*repo) {
 			return howToWriteRepo
 		}
 	}
