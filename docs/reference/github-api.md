@@ -18,8 +18,9 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 | `POST /issues/{number}/dependencies/blocked_by` | `{issue_id}`: the issue that must be done first |
 | `GET /issues/{number}/dependencies/blocked_by` | list |
 | `GET /issues/{number}/timeline?per_page=100` | events, the oldest first, each with `event`, `created_at` and `actor`: `cross-referenced` with the pull request in `source.issue`, which can be of another repo and can only mention the issue; `labeled` and `unlabeled` with `label.name`; `closed`; `reopened`; `commented` with `body`. An account has `type`, `Bot` for an app |
-| `GET /contents/{path}` | with `Accept: application/vnd.github.raw+json` the file itself |
-| `GET /git/trees/{branch}?recursive=1` | all paths; `truncated: true` when there are too many. `mode` is `120000` for a symlink. Without `recursive` only the top folder. 409 when the repo has no commit |
+| `GET /contents/{path}` | with `Accept: application/vnd.github.raw+json` the file itself, of the default branch |
+| `GET /contents/{path}?ref={sha}` | the same file as it is in that commit |
+| `GET /git/trees/{branch}?recursive=1` | all paths; instead of the branch also the SHA of a tree, such as `tree.sha` of a commit; `truncated: true` when there are too many. `mode` is `120000` for a symlink. Without `recursive` only the top folder. 409 when the repo has no commit |
 | `GET /git/ref/heads/{branch}` | `{ref, object: {sha}}`, the newest commit of a branch. 404 without the branch, 409 when the repo has no commit |
 | `GET /git/commits/{sha}` | `{sha, tree: {sha}, parents}` |
 | `POST /git/trees` | `{base_tree, tree: [{path, mode: "100644", type: "blob", content}]}`; answers 201 with `sha`. All other files of `base_tree` stay; without it they would be gone |

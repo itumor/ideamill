@@ -561,6 +561,7 @@ fieldset label {
   color: var(--on-accent);
 }
 
+#code,
 #publish,
 #release,
 #progress,
@@ -569,6 +570,7 @@ fieldset label {
   margin-top: 1.5rem;
 }
 
+#code p,
 #publish p,
 #release p,
 #progress p,
@@ -576,6 +578,7 @@ fieldset label {
   margin: 0.5rem 0;
 }
 
+#code p:empty,
 #publish p:empty,
 #release p:empty,
 #progress p:empty,
@@ -583,11 +586,25 @@ fieldset label {
   margin: 0;
 }
 
+#code-read ul,
 #publish-view ul,
 #release ul,
 #progress ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
+}
+
+#code-read li {
+  margin: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+#code-read pre {
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--line);
+  background: var(--side);
+  white-space: pre-wrap;
 }
 
 #progress h5 {
@@ -607,6 +624,7 @@ fieldset label {
   font-weight: 600;
 }
 
+#code-problem,
 #publish-problem,
 #release-problem,
 #progress-problem,

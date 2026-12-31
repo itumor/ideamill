@@ -160,6 +160,18 @@
         <p id="plan-working" role="status"></p>
         <p id="plan-problem" role="alert"></p>
       </section>
+      <section id="code" aria-labelledby="code-title" hidden>
+        <h3 id="code-title">Code</h3>
+        <p id="code-help">The model names the files that matter for the plan. Ideamill reads at most 12 of them, 120,000 bytes together, gives them to the model and checks that each statement about them has a quote. Files that can hold secrets are not read.</p>
+        <div id="code-choice" class="choice" hidden>
+          <input id="code-allow" type="checkbox">
+          <label id="code-allow-label" for="code-allow">The model may get the code of this private repo</label>
+        </div>
+        <button id="code-send" type="button" aria-describedby="code-help">Read the code</button>
+        <p id="code-working" role="status"></p>
+        <p id="code-problem" role="alert"></p>
+        <div id="code-read"></div>
+      </section>
       <section id="publish" aria-labelledby="publish-title" hidden>
         <h3 id="publish-title">Publish</h3>
         <p id="publish-state"></p>

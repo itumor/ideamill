@@ -63,6 +63,35 @@ type Session struct {
 	// Progress has what became of the issues when Ideamill looked last, by the key of the epic or the
 	// ticket. Like Quotes the map is never nil once a session was created, written or read.
 	Progress map[string]Progress `json:"progress"`
+
+	// Code has what was found in the code of a repo for the plan, by owner/name; only the entry of Repo
+	// counts. Like Quotes the map is never nil once a session was created, written or read.
+	Code map[string]Code `json:"code"`
+}
+
+// Code is what Ideamill read of the code of a repo, all of it at one commit. The texts of the files are not stored.
+type Code struct {
+	Commit   string     `json:"commit"`   // empty while nothing was read
+	Private  bool       `json:"private"`  // what GitHub said last
+	Allowed  bool       `json:"allowed"`  // a person said that the model may get the code of this private repo
+	Files    []CodeFile `json:"files"`    // the ones that were read
+	LeftOut  []CodeFile `json:"left_out"` // the ones that the model named and that were not read
+	Evidence []Evidence `json:"evidence"`
+}
+
+// CodeFile is a file that the model named.
+type CodeFile struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"` // why it matters for the plan, or why it was left out
+}
+
+// Evidence is a statement about the code with the words of the code that prove it.
+type Evidence struct {
+	ID    string `json:"id"`    // E1, E2 and so on, given by Go
+	File  string `json:"file"`  // path of one of Code.Files
+	Line  int    `json:"line"`  // where the quote starts, counted from 1 by Go
+	Quote string `json:"quote"` // word for word
+	Says  string `json:"says"`
 }
 
 // States of a published ticket.
@@ -130,7 +159,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications and progress into empty maps, in the session too.
+// specifications, progress and code into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -150,11 +179,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Progress == nil {
 		s.Progress = map[string]Progress{}
 	}
+	if s.Code == nil {
+		s.Code = map[string]Code{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications and progress into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, progress and code into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -171,6 +203,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Progress == nil {
 		s.Progress = map[string]Progress{}
+	}
+	if s.Code == nil {
+		s.Code = map[string]Code{}
 	}
 	return nil
 }
