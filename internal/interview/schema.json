@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "brief"],
+  "properties": {
+    "say": { "type": "string", "description": "The answer to the person, without the questions" },
+    "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
+    "verdict": { "type": "string", "enum": ["ask", "ready", "smaller", "drop"] },
+    "reason": { "type": "string", "description": "Why smaller or drop; empty for ask and ready" },
+    "exists": { "type": "string", "description": "What does the job already; required for drop" },
+    "questions": {
+      "type": "array",
+      "description": "At most 4",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "text", "recommended"],
+        "properties": {
+          "title": { "type": "string" },
+          "text": { "type": "string" },
+          "recommended": { "type": "string", "description": "The answer that a yes accepts" }
+        }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["problem", "users", "outcome", "in_scope", "out_of_scope", "constraints", "decisions", "assumptions", "risks", "terms"],
+      "properties": {
+        "problem": { "type": "string" },
+        "users": { "type": "string" },
+        "outcome": { "type": "string" },
+        "in_scope": { "type": "array", "items": { "type": "string" } },
+        "out_of_scope": { "type": "array", "items": { "type": "string" } },
+        "constraints": { "type": "array", "items": { "type": "string" } },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["what", "why", "said"],
+            "properties": {
+              "what": { "type": "string" },
+              "why": { "type": "string" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the decision" }
+            }
+          }
+        },
+        "assumptions": { "type": "array", "items": { "type": "string" } },
+        "risks": { "type": "array", "items": { "type": "string" } },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "meaning"],
+            "properties": {
+              "name": { "type": "string" },
+              "meaning": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
