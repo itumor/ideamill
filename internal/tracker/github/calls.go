@@ -111,6 +111,29 @@ func (c *Client) Viewer(ctx context.Context) (User, error) {
 	return user, nil
 }
 
+// IsPublic reports whether everybody can read the repo. An answer that does not say so is an error.
+func (c *Client) IsPublic(ctx context.Context, repo string) (bool, error) {
+	r := request{what: "ask whether everybody can read " + repo, method: http.MethodGet}
+	var err error
+	if r.path, err = repoPath(repo, ""); err != nil {
+		return false, c.fail(r.what, 0, err.Error())
+	}
+	var answer struct {
+		Private *bool `json:"private"`
+	}
+	err = c.do(ctx, r, &answer)
+	if hasStatus(err, http.StatusNotFound) {
+		return false, c.fail(r.what, http.StatusNotFound, "the name is wrong, or the token may not read the repo", ErrNoRepo)
+	}
+	if err != nil {
+		return false, err
+	}
+	if answer.Private == nil {
+		return false, c.fail(r.what, 0, "the answer of GitHub does not say whether the repo is private")
+	}
+	return !*answer.Private, nil
+}
+
 // GetIssue returns one issue as it is now. An issue that was moved to another repo is an error.
 func (c *Client) GetIssue(ctx context.Context, repo string, number int) (Issue, error) {
 	r := request{what: fmt.Sprintf("read issue %d of %s", number, repo), method: http.MethodGet}

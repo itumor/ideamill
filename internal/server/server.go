@@ -63,6 +63,9 @@ type Server struct {
 
 	openGitHub func() (*github.Reader, error) // reads the token at each use, so that no field holds it
 
+	openPublisher func() (*github.Client, error) // the same for the client that writes
+	publishing    sync.Map                       // ids of the sessions that are being published
+
 	roundsMu sync.Mutex      // guards rounds
 	rounds   map[string]bool // ids of the sessions in which a round runs
 

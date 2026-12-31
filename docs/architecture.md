@@ -297,7 +297,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
-| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256}`; needs an approval of the same hash |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
@@ -311,6 +311,12 @@ draws and approves the plan of this answer. `approve` checks hash and errors aga
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
 proposals that belong to another plan than the saved one.
+
+`publish` reads the repo anew each time: `public` is true if GitHub says `private: false`, and an answer without that field is an error. The time
+limit grows with the plan: 5 minutes, and 3 seconds for each label, issue and link. The call ends when the browser goes away. The page shows the
+dry run first, says who can read the text, and creates nothing before it has shown both for the present plan and repo. While it works it reads
+the session every 2 seconds; an issue with a number is done. If some issues exist and the stage is not `published`, it offers "Go on", which sends
+the same call again.
 
 Notes may be UTF-8, UTF-16 with a byte order mark, or Windows-1252. Of `name` only the ending counts. The file is never written to the
 disk; the session keeps its text as a message of the person.
