@@ -279,3 +279,122 @@ func TestCheckRefusesBadChanges(t *testing.T) {
 		}
 	}
 }
+
+// The repo has a specification that was not read: nothing about it can be written, and the reason says why.
+func TestUnreadSpecificationIsRefused(t *testing.T) {
+	unread := []session.Capability{{Name: "jobs", Unread: "At most 12 specifications are read."}}
+	p := small("When the cost equals the limit, no job starts")
+	p.Epics[0].Key, p.Tickets[0].Epic = "jobs", "jobs"
+	change := modified()
+	change.Epic, change.Scenarios[0].Of[0].Text = "jobs", p.Tickets[0].Acceptance[0]
+	changing, err := plan.ReplaceSpec(p, plan.Spec{}, plan.Spec{Requirements: []plan.Requirement{change}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, write := range map[string]func() ([]File, error){
+		"without a specification": func() ([]File, error) { return FilesWithExisting(sessionID, session.Brief{}, p, unread) },
+		"added": func() ([]File, error) {
+			return SpecFilesWithExisting(sessionID, session.Brief{}, p, plan.Complete(p, plan.Spec{}), nil, nil, nil, unread)
+		},
+		"modified": func() ([]File, error) {
+			return SpecFilesWithExisting(sessionID, session.Brief{}, p, changing, nil, nil, nil, unread)
+		},
+	} {
+		files, err := write()
+		var bad *SpecError
+		if files != nil || !errors.As(err, &bad) || !strings.Contains(bad.Problems[0], fileOf("jobs")) || !strings.Contains(bad.Problems[0], "At most 12") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if err := CheckSpecFilesWithExisting(mustChange(t, modified()), unread); err == nil || !strings.Contains(err.Error(), "was not read") {
+		t.Errorf("the check says %v", err)
+	}
+	// Another capability is not touched by it.
+	if _, err := FilesWithExisting(sessionID, session.Brief{}, small("When the cost equals the limit, no job starts"), unread); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTextThatStaysKeepsItsForm(t *testing.T) {
+	const old = "The system SHALL refuse a new job:\n\n- when the limit is reached\n- at night\n\n```text\n### Requirement: An example\n#### Scenario: Too\n```"
+	existing := jobs()
+	existing[0].Requirements[0].Text = old
+	p := small(limitCriterion)
+	files := func(r plan.Requirement) ([]File, error) {
+		r.Epic = "care"
+		spec, err := plan.ReplaceSpec(p, plan.Spec{}, plan.Spec{Requirements: []plan.Requirement{r}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return SpecFilesWithExisting(sessionID, session.Brief{}, p, spec, nil, nil, nil, existing)
+	}
+	for _, said := range []string{old, strings.Join(strings.Fields(old), " ")} {
+		r := modified()
+		r.Text = said
+		got, err := files(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantIn(t, text(t, got, jobsFile), "### Requirement: Daily limit\n\n"+old+"\n\n<!-- R1 -->\n")
+	}
+
+	// A text that only gets a new name stands in no file, so its length does not matter. A changed one stands there.
+	existing[0].Requirements[0].Text = "The system SHALL refuse a job. " + strings.Repeat("x", maxRequirement)
+	r := renamed()
+	r.Text = existing[0].Requirements[0].Text
+	if _, err := files(r); err == nil || !strings.Contains(err.Error(), "at most 500") {
+		t.Errorf("a long text below MODIFIED: %v", err)
+	}
+	was := existing[0].Requirements[0].Scenarios[0]
+	r.Scenarios[0].Given, r.Scenarios[0].When, r.Scenarios[0].Then = was.Given, was.When, was.Then
+	if _, err := files(r); err != nil {
+		t.Errorf("only another name: %v", err)
+	}
+}
+
+func TestLostScenarioIsNamedAsWords(t *testing.T) {
+	for _, c := range []struct {
+		name, reason string
+		named        bool
+	}{
+		{"New", "The page is renewed", false},
+		{"New", "The page is Newer", false},
+		{"New", "There is a new page", false},
+		{"New", "Newer pages: New goes away", true},
+		{"New", `"New" goes away`, true},
+		{"Größe", "Übergröße, Größen", false},
+		{"No plant (old)", "No plant (old): a shop is never empty", true},
+		{"New", "", false},
+	} {
+		if got := len(unnamed([]string{c.name}, nil, c.reason)) == 0; got != c.named {
+			t.Errorf("%q in %q: named is %v", c.name, c.reason, got)
+		}
+	}
+}
+
+// What stays is written as it stands in the repo, also with HTML. New words are still made harmless.
+func TestWhatStaysIsNotEscaped(t *testing.T) {
+	existing := []session.Capability{Parse("jobs", "## Requirements\n\n### Requirement: Daily limit\n"+
+		"The page SHALL have a limit:\n\n```html\n<!-- R1 -->\n<main>\n```\n\n<!-- R7 -->\n\n"+
+		"#### Scenario: Limit reached\n- **GIVEN** a `<nav>`\n- **WHEN** a job waits\n- **THEN** it waits\n\n"+
+		"#### Scenario: The `<main>` element\n- **WHEN** the page  opens\n- **THEN** it has a `<main>` element and `<!-- x -->`\n")}
+	old := existing[0].Requirements[0]
+	r := modified()
+	r.Epic, r.Text = "care", old.Text
+	r.Scenarios[0].Given, r.Scenarios[0].Then = old.Scenarios[0].Given, []string{"the page has a <script>"}
+	stays := old.Scenarios[1]
+	r.Scenarios[1] = plan.Scenario{Name: stays.Name, When: []string{"the page opens"}, Then: stays.Then}
+	p := small(limitCriterion)
+	spec, err := plan.ReplaceSpec(p, plan.Spec{}, plan.Spec{Requirements: []plan.Requirement{r}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := SpecFilesWithExisting(sessionID, session.Brief{}, p, spec, nil, nil, nil, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, text(t, files, jobsFile), "```html\n<!-- R1 -->\n<main>\n```\n\n<!-- R1 -->\n",
+		"- **GIVEN** a `<nav>`\n", "- **THEN** the page has a &lt;script>\n",
+		"#### Scenario: The `<main>` element\n\n- **WHEN** the page  opens\n- **THEN** it has a `<main>` element and `<!-- x -->`\n")
+	wantNotIn(t, text(t, files, "/proposal.md"), "loses the scenario")
+}

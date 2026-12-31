@@ -47,6 +47,12 @@ func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, s
 	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, more, nil)
 }
 
+// SpecFilesWithDesign is SpecFilesWithProposal with the code that the design of spec rests on, so that design.md can
+// link to it. Without a design the files are those of SpecFilesWithProposal.
+func SpecFilesWithDesign(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, code session.DesignCode) ([]File, error) {
+	return SpecFilesWithDesignAndChecks(sessionID, brief, p, spec, statements, more, nil, code)
+}
+
 // SpecFilesWithChecks is SpecFiles, and design.md says of each assumption with an entry in checks what the code says
 // about it and where. checks are those of the session, by the number of the statement.
 func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, checks map[string]session.Check) ([]File, error) {
@@ -55,13 +61,24 @@ func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spe
 
 // SpecFilesWithProposalAndChecks is SpecFiles with what both SpecFilesWithProposal and SpecFilesWithChecks add.
 func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check) ([]File, error) {
-	return SpecFilesWithExisting(sessionID, brief, p, spec, statements, more, checks, nil)
+	return SpecFilesWithDesignAndChecks(sessionID, brief, p, spec, statements, more, checks, session.DesignCode{})
 }
 
-// SpecFilesWithExisting is SpecFilesWithProposalAndChecks for a repo that has these specifications. A requirement with a
-// change of them stands in the spec.md of the capability that it changes. Everything that OpenSpec would refuse or lose
-// because of them is a *SpecError. Without existing the files are those of SpecFilesWithProposalAndChecks.
+// SpecFilesWithDesignAndChecks is SpecFiles with what both SpecFilesWithDesign and SpecFilesWithProposalAndChecks add.
+func SpecFilesWithDesignAndChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check, code session.DesignCode) ([]File, error) {
+	return SpecFilesWithDesignAndExisting(sessionID, brief, p, spec, statements, more, checks, code, nil)
+}
+
+// SpecFilesWithExisting is SpecFilesWithDesignAndExisting without the code of a design. Without existing the files are
+// those of SpecFilesWithProposalAndChecks.
 func SpecFilesWithExisting(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check, existing []session.Capability) ([]File, error) {
+	return SpecFilesWithDesignAndExisting(sessionID, brief, p, spec, statements, more, checks, session.DesignCode{}, existing)
+}
+
+// SpecFilesWithDesignAndExisting is SpecFilesWithDesignAndChecks for a repo that has these specifications. A requirement
+// with a change of them stands in the spec.md of the capability that it changes. Everything that OpenSpec would refuse or
+// lose because of them is a *SpecError. Without existing the files are those of SpecFilesWithDesignAndChecks.
+func SpecFilesWithDesignAndExisting(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check, code session.DesignCode, existing []session.Capability) ([]File, error) {
 	known := byName(existing)
 	waves, err := plan.Order(p)
 	if err != nil {
@@ -79,7 +96,7 @@ func SpecFilesWithExisting(sessionID string, brief session.Brief, p plan.Plan, s
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
 		{folder + "proposal.md", proposal(brief, p, capabilities, more)},
-		{folder + "design.md", designWith(withStates(brief, statements, checks), p, capabilities, len(requirements), more)},
+		{folder + "design.md", designWith(withStates(brief, statements, checks), p, capabilities, len(requirements), more, technical{spec.Design, code})},
 		{folder + "tasks.md", tasks(waves, groupNotes(waves, spec))},
 		{folder + "traceability.md", traceability(spec, requirements, statements)},
 	}
@@ -186,15 +203,16 @@ func readSpec(p plan.Plan, spec plan.Spec, known existingSpecs) ([]requirement, 
 		for _, text := range one.readChange(r, known) {
 			add("%s: %s", r.ID, text)
 		}
-		if n := length(one.text); n > maxRequirement && one.isWhole() {
+		if n := length(one.text); n > maxRequirement && one.isWhole() && one.change != plan.Renamed {
 			add("the text of %s has %d characters in the file, at most %d are allowed", r.ID, n, maxRequirement)
 		}
-		if !duty.MatchString(one.text) && one.isWhole() {
+		if !duty.MatchString(one.text) && one.isWhole() && one.change != plan.Renamed {
 			add("the text of %s has neither SHALL nor MUST", r.ID)
 		}
 		if len(r.Scenarios) == 0 {
 			add("%s has no scenario", r.ID)
 		}
+		used := map[int]bool{} // of one.before
 		for _, s := range r.Scenarios {
 			if parts := scenarioID.FindStringSubmatch(s.ID); parts == nil || parts[1] != r.ID {
 				add("the number %q of a scenario is not like %s.1", s.ID, r.ID)
@@ -202,7 +220,8 @@ func readSpec(p plan.Plan, spec plan.Spec, known existingSpecs) ([]requirement, 
 				add("two scenarios have the number %s", s.ID)
 			}
 			ids[s.ID] = true
-			steps := scenario{given: prefixed("", s.Given), when: prefixed("", s.When), then: prefixed("", s.Then)}
+			was, stays := scenarioBefore(one.before, used, s.Name)
+			steps := scenario{given: stepsOf(was.Given, s.Given), when: stepsOf(was.When, s.When), then: stepsOf(was.Then, s.Then)}
 			if len(steps.when) == 0 {
 				add("the scenario %s has no when", s.ID)
 			}
@@ -210,6 +229,9 @@ func readSpec(p plan.Plan, spec plan.Spec, known existingSpecs) ([]requirement, 
 				add("the scenario %s has no then", s.ID)
 			}
 			steps.name = first(append([]string{inline(s.Name)}, steps.when...)...)
+			if stays && was.Name != "" {
+				steps.name = was.Name
+			}
 			one.scenarios = append(one.scenarios, steps)
 		}
 		out = append(out, one)
@@ -249,6 +271,7 @@ func (one *requirement) readChange(r plan.Requirement, known existingSpecs) []st
 	if !ok {
 		return problems
 	}
+	one.text = textOf(old, r.Text)
 	// OpenSpec looks for exactly the name that stands in the repo, so that one is not made harmless.
 	if r.Change == plan.Renamed {
 		one.was, one.alsoChanges = old.Name, alsoChanges(old, r)
@@ -256,7 +279,7 @@ func (one *requirement) readChange(r plan.Requirement, known existingSpecs) []st
 		one.name = old.Name
 	}
 	if r.Change != plan.Removed {
-		one.lost = lostScenarios(old, scenarioNames(r))
+		one.before, one.lost = old.Scenarios, lostScenarios(old, scenarioNames(r))
 	}
 	return problems
 }
@@ -304,8 +327,8 @@ func sentence(text string) string {
 	return text + "."
 }
 
-func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries) string {
-	d := design(brief, p, more)
+func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries, tech technical) string {
+	d := design(brief, p, more, tech)
 	if requirements > manyRequirements {
 		d.line(fmt.Sprintf("This change has %d requirements. More than %d in one change are hard to review, so think about splitting it.", requirements, manyRequirements))
 	}
@@ -313,6 +336,7 @@ func designWith(brief session.Brief, p plan.Plan, capabilities []capability, req
 		d.line("These epics have no spec.md, because no requirement belongs to them:")
 		d.list(without)
 	}
+	tech.writeEnd(&d, brief, p)
 	return d.String()
 }
 

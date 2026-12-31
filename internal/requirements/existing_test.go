@@ -125,3 +125,29 @@ func TestLostScenarioGoesBack(t *testing.T) {
 		t.Errorf("got %+v", r)
 	}
 }
+
+func TestOldTextKeepsItsForm(t *testing.T) {
+	const old = "The page SHALL list each plant:\n\n- with its name\n- with its place"
+	for _, said := range []string{"", old, "The page SHALL list each plant: - with its name - with its place"} {
+		sess := inShop()
+		sess.Code["octo/shop"].Specs[0].Requirements[0].Text = old
+		answer := changed()
+		answer.Text = said
+		if r, _ := scenarioOf(t, write(t, &model{answers: []string{reply(t, answer)}}, sess), named); r.Text != old {
+			t.Errorf("%q became %q", said, r.Text)
+		}
+	}
+}
+
+// Nobody knows what the unread specification says. The model cannot help it, so its words are kept.
+func TestUnreadSpecificationKeepsTheWords(t *testing.T) {
+	sess := inShop()
+	code := sess.Code["octo/shop"]
+	code.Specs = []session.Capability{{Name: sess.Plan.Epics[0].Key, Unread: "It is larger than 40,000 bytes."}}
+	sess.Code["octo/shop"] = code
+	m := &model{answers: []string{reply(t, requirement("Names", named))}}
+	r, s := scenarioOf(t, write(t, m, sess), named)
+	if len(m.prompts) != 1 || r.Name != "Names" || s.Plain {
+		t.Errorf("asked %d times, got %+v", len(m.prompts), r)
+	}
+}

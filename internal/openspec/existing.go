@@ -5,13 +5,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
 )
 
 var (
-	comment      = regexp.MustCompile(`(?s)<!--.*?-->`)
+	fence        = regexp.MustCompile("^(`{3,}|~{3,})")
 	header       = regexp.MustCompile(`^(#{1,4})\s+(\S.*)$`)
 	requirementH = regexp.MustCompile(`(?i)^Requirement:\s*(\S.*)$`)
 	scenarioH    = regexp.MustCompile(`(?i)^Scenario:\s*`)
@@ -19,7 +21,8 @@ var (
 )
 
 // Parse reads the specification of the capability name, which is the text of openspec/specs/<name>/spec.md. What
-// stands outside of Purpose and Requirements does not count. Comments, such as the numbers of Ideamill, are left out.
+// stands outside of Purpose and Requirements does not count. Comments, such as the numbers of Ideamill, are left out,
+// but not in code.
 func Parse(name, text string) session.Capability {
 	c := session.Capability{Name: name, Requirements: []session.ExistingRequirement{}}
 	var part string
@@ -48,19 +51,10 @@ func Parse(name, text string) session.Capability {
 		}
 	}
 	text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
-	fence := ""
-	for _, line := range strings.Split(comment.ReplaceAllString(text, ""), "\n") {
-		if mark := fenceOf(line); mark != "" && (fence == "" || strings.HasPrefix(mark, fence)) {
-			if fence == "" {
-				fence = mark
-			} else {
-				fence = ""
-			}
-			body = append(body, line)
-			continue
-		}
+	var code codeBlock
+	for _, line := range strings.Split(withoutComments(text), "\n") {
 		parts := header.FindStringSubmatch(line)
-		if fence != "" || parts == nil {
+		if code.has(line) || parts == nil {
 			body = append(body, line)
 			continue
 		}
@@ -96,13 +90,173 @@ func Parse(name, text string) session.Capability {
 
 func joinParts(a, b string) string { return strings.TrimSpace(a + "\n\n" + b) }
 
-// fenceOf returns the first three characters of a line that starts or ends a block of code.
-func fenceOf(line string) string {
+// codeBlock follows the lines of a text. It is the mark of the block of code that is open, or empty.
+type codeBlock string
+
+// has reports whether the next line belongs to a block of code, also as its first or last line. Only a mark that is at
+// least as long as the first one ends the block, so that one block can show another.
+func (b *codeBlock) has(line string) bool {
 	line = strings.TrimSpace(line)
-	if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-		return line[:3]
+	if *b != "" {
+		if strings.HasPrefix(line, string(*b)) && strings.Trim(line, string((*b)[:1])) == "" {
+			*b = ""
+		}
+		return true
 	}
-	return ""
+	mark := fence.FindString(line)
+	if mark == "" || mark[0] == '`' && strings.Contains(line[len(mark):], "`") { // the second is code inside of a line
+		return false
+	}
+	*b = codeBlock(mark)
+	return true
+}
+
+// withoutComments removes the HTML comments. What only looks like one stays, because a changed requirement replaces the
+// old one, and nobody would see that something is missing: a comment in code, one that does not end, one that starts
+// inside of a paragraph and does not end there, and one with the start of another comment in it.
+func withoutComments(text string) string {
+	var out strings.Builder
+	var code codeBlock
+	for text != "" {
+		line, _, _ := strings.Cut(text, "\n")
+		if code.has(line) || strings.TrimSpace(line) == "" || strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
+			n := min(len(line)+1, len(text))
+			out.WriteString(text[:n])
+			text = text[n:]
+			continue
+		}
+		if strings.HasPrefix(strings.TrimSpace(line), "<!--") { // such a comment can have empty lines and headings
+			if n := commentAt(strings.TrimLeft(text, " ")); n > 0 {
+				text = strings.TrimLeft(text, " ")[n:]
+				rest, _, _ := strings.Cut(text, "\n")
+				out.WriteString(withoutInlineComments(rest))
+				text = text[len(rest):]
+				if text != "" {
+					out.WriteString("\n")
+					text = text[1:]
+				}
+				continue
+			}
+		}
+		n := paragraph(text)
+		out.WriteString(withoutInlineComments(text[:n]))
+		text = text[n:]
+	}
+	return out.String()
+}
+
+// paragraph returns the length of the lines at the start of text that belong together.
+func paragraph(text string) int {
+	n := 0
+	for line := range strings.Lines(text) {
+		trimmed := strings.TrimSpace(line)
+		if n > 0 && (trimmed == "" || startsBlock.MatchString(trimmed) || strings.HasPrefix(trimmed, "<!--")) {
+			break
+		}
+		n += len(line)
+		if header.MatchString(strings.TrimRight(line, "\n")) {
+			break
+		}
+	}
+	return n
+}
+
+// withoutInlineComments removes the comments of one paragraph that are not in backticks.
+func withoutInlineComments(text string) string {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		n := 1
+		switch {
+		case text[i] == '\\' && i+1 < len(text):
+			n = 2
+		case text[i] == '`':
+			n = codeAt(text[i:])
+		default:
+			if size := commentAt(text[i:]); size > 0 {
+				i += size
+				continue
+			}
+		}
+		out.WriteString(text[i : i+n])
+		i += n
+	}
+	return out.String()
+}
+
+// codeAt returns the length of the code at the start of text, or only of its backticks if as many do not follow.
+func codeAt(text string) int {
+	mark := len(text) - len(strings.TrimLeft(text, "`"))
+	for i := mark; i < len(text); {
+		if text[i] != '`' {
+			i++
+			continue
+		}
+		n := len(text[i:]) - len(strings.TrimLeft(text[i:], "`"))
+		i += n
+		if n == mark {
+			return i
+		}
+	}
+	return mark
+}
+
+// commentAt returns the length of the comment at the start of text, or 0.
+func commentAt(text string) int {
+	rest, ok := strings.CutPrefix(text, "<!--")
+	if !ok {
+		return 0
+	}
+	inside, _, ok := strings.Cut(rest, "-->")
+	if !ok || strings.Contains(inside, "<!--") {
+		return 0
+	}
+	return len("<!--") + len(inside) + len("-->")
+}
+
+// OldText returns the text of an existing requirement as it stands in the repo if text says the same and differs only
+// in its lines and spaces, otherwise text.
+func OldText(old session.ExistingRequirement, text string) string {
+	if block(old.Text) == block(text) {
+		return old.Text
+	}
+	return text
+}
+
+// textOf returns the text for the file. One that stays keeps its paragraphs and lists, because it replaces the old one.
+func textOf(old session.ExistingRequirement, text string) string {
+	if block(old.Text) != block(text) {
+		return block(text)
+	}
+	var code codeBlock
+	for line := range strings.Lines(old.Text) {
+		code.has(line)
+	}
+	if code != "" { // the rest of the file would become code too
+		return block(text)
+	}
+	return old.Text
+}
+
+// scenarioBefore returns the first scenario with this name that is not used yet, and marks it.
+func scenarioBefore(old []session.ExistingScenario, used map[int]bool, name string) (session.ExistingScenario, bool) {
+	for i, s := range old {
+		if !used[i] && inline(s.Name) == inline(name) {
+			used[i] = true
+			return s, true
+		}
+	}
+	return session.ExistingScenario{}, false
+}
+
+// stepsOf returns the steps for the file. One that the scenario has already stays exactly as it stands in the repo.
+func stepsOf(old, now []string) []string {
+	out := prefixed("", now)
+	for i, text := range out {
+		if j := slices.IndexFunc(old, func(was string) bool { return inline(was) == text }); j >= 0 {
+			out[i] = old[j]
+		}
+	}
+	return out
 }
 
 // readSteps fills the steps, or Text if they cannot be written as GIVEN, WHEN and THEN without a loss.
@@ -200,6 +354,10 @@ func (e existingSpecs) problems(r plan.Requirement) []string {
 	var out []string
 	add := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
 	folder := r.Folder()
+	if why := e[folder].Unread; why != "" {
+		add("nobody can tell whether the requirement %q stands in %s, because that file was not read: %s", first(r.Target(), r.Name), fileOf(folder), strings.TrimRight(why, ". "))
+		return out
+	}
 	if _, known := e[folder]; !known && (r.Spec != "" && r.Spec != r.Epic || !r.IsNew()) {
 		target := ""
 		if !r.IsNew() {
@@ -221,6 +379,15 @@ func (e existingSpecs) problems(r plan.Requirement) []string {
 	}
 	if r.Change == plan.Renamed && !sameName(r.Name, old.Name) && e.has(folder, r.Name) {
 		add("the new name %q stands in %s already", r.Name, fileOf(folder))
+	}
+	if r.Change == plan.Renamed && alsoChanges(old, r) {
+		// Only now the text stands in a file.
+		if n := length(textOf(old, r.Text)); n > maxRequirement {
+			add("the text of the requirement %q has %d characters, at most %d are allowed", r.Name, n, maxRequirement)
+		}
+		if !duty.MatchString(r.Text) {
+			add("the text of the requirement %q has neither SHALL nor MUST", r.Name)
+		}
 	}
 	if r.Change != plan.Removed {
 		for _, name := range unnamed(lostScenarios(old, scenarioNames(r)), scenarioNames(r), r.Reason) {
@@ -256,20 +423,50 @@ func lostScenarios(old session.ExistingRequirement, names []string) []string {
 	return lost
 }
 
-// unnamed returns the lost names that do not stand in the reason. The longest names are looked up first, also those that
-// stay, so that "Limit reached" does not count for "Limit" too.
+// unnamed returns the lost names that do not stand in the reason as words of their own, with the same letters. The
+// longest names are looked up first, also those that stay, so that "Limit reached" does not count for "Limit" too.
 func unnamed(lost, stay []string, reason string) []string {
-	reason = scenarioKey(reason)
+	reason = inline(reason)
 	all := slices.Concat(lost, stay)
 	slices.SortStableFunc(all, func(a, b string) int { return len(b) - len(a) })
 	said := map[string]bool{}
 	for _, name := range all {
-		if key := scenarioKey(name); key != "" && strings.Contains(reason, key) {
-			said[key] = true
-			reason = strings.ReplaceAll(reason, key, "\n")
+		name = inline(name)
+		var found bool
+		if reason, found = cutWords(reason, name); found {
+			said[name] = true
 		}
 	}
-	return slices.DeleteFunc(slices.Clone(lost), func(name string) bool { return said[scenarioKey(name)] })
+	return slices.DeleteFunc(slices.Clone(lost), func(name string) bool { return said[inline(name)] })
+}
+
+// cutWords replaces each place where words stand in text and are no part of a longer word.
+func cutWords(text, words string) (rest string, found bool) {
+	if words == "" {
+		return text, false
+	}
+	firstRune, _ := utf8.DecodeRuneInString(words)
+	lastRune, _ := utf8.DecodeLastRuneInString(words)
+	for at := 0; ; {
+		i := strings.Index(text[at:], words)
+		if i < 0 {
+			return text, found
+		}
+		start, end := at+i, at+i+len(words)
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if inWord(before) && inWord(firstRune) || inWord(lastRune) && inWord(after) {
+			_, size := utf8.DecodeRuneInString(text[start:])
+			at = start + size
+			continue
+		}
+		text, found = text[:start]+"\n"+text[end:], true
+		at = start + 1
+	}
+}
+
+func inWord(r rune) bool {
+	return r != utf8.RuneError && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '_')
 }
 
 // alsoChanges reports whether a renamed requirement has another text or other scenarios than before.

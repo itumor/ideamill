@@ -32,9 +32,10 @@ func CheckSpecFilesWithExisting(files []File, existing []session.Capability) err
 		text: func(f File, name, text string, add report) string {
 			var rest []string
 			found := 0
+			var code codeBlock // an example in it can have a number too
 			for _, line := range strings.Split(text, "\n") {
-				parts := numberLine.FindStringSubmatch(strings.TrimSpace(line))
-				if parts == nil {
+				parts := numberLine.FindStringSubmatch(strings.TrimRight(line, " "))
+				if code.has(line) || parts == nil {
 					rest = append(rest, line)
 					continue
 				}

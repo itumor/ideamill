@@ -137,8 +137,9 @@ func (w *writer) tidyChange(r plan.Requirement, name string) plan.Requirement {
 		return r // the check says so
 	}
 	if r.Text == "" {
-		r.Text = oneLine(old.Text)
+		r.Text = old.Text
 	}
+	r.Text = openspec.OldText(old, r.Text) // with its paragraphs and lists
 	if r.Change == plan.Removed {
 		return r
 	}
@@ -157,6 +158,13 @@ func (w *writer) tidyChange(r plan.Requirement, name string) plan.Requirement {
 		}
 	}
 	return r
+}
+
+// isUnread reports whether r is a new requirement of its own epic, and nobody knows what the repo says about a capability
+// with this name. The model cannot change that, so its words are kept. The export refuses it and says why.
+func (w *writer) isUnread(r plan.Requirement) bool {
+	return r.IsNew() && r.Folder() == r.Epic &&
+		slices.ContainsFunc(w.existing, func(c session.Capability) bool { return c.Name == r.Epic && c.Unread != "" })
 }
 
 // silentChanges finds scenarios of a changed requirement that say something new without a criterion.

@@ -15,7 +15,8 @@ The program ignores further files in the folder of the change. Ideamill writes `
 
 **proposal.md:** `# Proposal`, `## Why`, `## What Changes`, `## Capabilities` with `### New Capabilities` as a list of
 ``- `<capability>`: description``, `## Impact`.
-**design.md:** `# Design`, `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`.
+**design.md:** `# Design`, `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`,
+and if there is something to say `## Migration Plan` and `## Open Questions`, in this order. Headings of the third level can stand below each.
 **tasks.md:** `# Tasks`, groups `## 1. Name`, items `- [ ] 1.1 Text`.
 
 **spec.md of a new capability:**
@@ -121,5 +122,6 @@ The system SHALL refuse a new job when the limit of the day is reached.
 
 Errors: a change without any requirement, a requirement without a scenario, an empty requirement, two requirements with the same name.
 Also a changed capability or requirement that does not exist, an added name that exists, and a name in two parts. Ideamill checks these itself, and that
-`proposal.md` gives the reason for each scenario that a MODIFIED requirement loses.
+`proposal.md` gives the reason for each scenario that a MODIFIED requirement loses. It also refuses a requirement for a capability whose
+`openspec/specs/<capability>/spec.md` exists but could not be read.
 With `--strict` also: a requirement without SHALL or MUST, one with more than 500 characters, a scenario without WHEN and THEN.

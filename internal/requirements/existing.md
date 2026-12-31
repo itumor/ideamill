@@ -24,9 +24,11 @@ For `modified` and `renamed`:
   are copied for you. `of` is empty, unless one of `criteria` says just what it says. If it has a `text` instead of steps,
   write its steps yourself, with the same meaning.
 - A scenario that changes keeps its name and has all its steps. A scenario without a word about it in `criteria` stays as it is.
-- Leave out a scenario only if a criterion makes it wrong. Then `reason` has its name, copied exactly, and says why it
-  goes away. Otherwise `reason` is empty.
-- An empty `text` means that the old text stays. The new one follows the rules above.
+- Leave out a scenario only if a criterion makes it wrong. Then `reason` has its name, copied exactly and not as part of
+  another word, and says why it goes away. Otherwise `reason` is empty.
+- An empty `text` means that the old text stays, with its paragraphs and lists. The new one follows the rules above. If
+  the old text of a `modified` requirement has more than 500 characters, write a shorter one with the same meaning,
+  because OpenSpec refuses a longer one.
 - At least one scenario carries a criterion. If the requirement only gets a new name, this is a scenario that stays.
 
 Each existing requirement changes at most once in your answer. One that is changed by an entry of `requirements`

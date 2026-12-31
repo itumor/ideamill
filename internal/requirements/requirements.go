@@ -285,7 +285,7 @@ func (w *writer) problems(base plan.Spec, added []plan.Requirement, open []plan.
 	}
 	for i, r := range added {
 		found[i] = append(found[i], w.ownProblems(r, open)...)
-		if len(w.existing) > 0 && r.Name != "" {
+		if len(w.existing) > 0 && r.Name != "" && !w.isUnread(r) {
 			found[i] = append(found[i], openspec.Problems(w.existing, r)...)
 			found[i] = append(found[i], w.silentChanges(r)...)
 		}

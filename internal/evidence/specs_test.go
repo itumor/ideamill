@@ -12,12 +12,13 @@ import (
 // withSpecs is a shelf whose repo has specifications.
 type withSpecs struct {
 	shelf
-	specs []session.RepoFile
+	specs  []session.RepoFile
+	unread []session.CodeFile
 }
 
 func (l *withSpecs) ReadCode(ctx context.Context, repo string, paths []string, private bool) (github.CodeRead, error) {
 	read, err := l.shelf.ReadCode(ctx, repo, paths, private)
-	read.Specs = l.specs
+	read.Specs, read.UnreadSpecs = l.specs, l.unread
 	return read, err
 }
 
@@ -44,5 +45,16 @@ func TestCollectKeepsSpecifications(t *testing.T) {
 				t.Errorf("%s: the specification is in the rules", name)
 			}
 		}
+	}
+}
+
+func TestCollectKeepsNamesOfUnreadSpecifications(t *testing.T) {
+	reader := &withSpecs{unread: []session.CodeFile{{Path: "openspec/specs/jobs/spec.md", Reason: "It is too large."}}}
+	got, err := Collect(t.Context(), &script{answers: []string{`{"files": []}`}}, reader, planned(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Specs) != 1 || got.Specs[0].Name != "jobs" || got.Specs[0].Unread != "It is too large." {
+		t.Errorf("got %+v", got.Specs)
 	}
 }

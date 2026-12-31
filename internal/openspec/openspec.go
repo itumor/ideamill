@@ -44,7 +44,8 @@ type requirement struct {
 	was               string // the old name of a renamed one
 	alsoChanges       bool   // it is renamed and has another text or other scenarios too
 	reason, migration string
-	lost              []string // names of the scenarios that go away
+	before            []session.ExistingScenario // as they stand in the repo, unless it is removed
+	lost              []string                   // names of the scenarios that go away
 }
 
 // isWhole reports whether the requirement stands in the file with its text and all its scenarios.
@@ -67,7 +68,8 @@ func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
 }
 
 // FilesWithExisting is Files for a repo that has these specifications: a capability that exists gets no second purpose,
-// and no requirement gets the name of one that exists. Without a specification of the plan nothing says what changes.
+// and no requirement gets the name of one that exists. A requirement for a capability that was not read is a *SpecError.
+// Without a specification of the plan nothing says what changes.
 func FilesWithExisting(sessionID string, brief session.Brief, p plan.Plan, existing []session.Capability) ([]File, error) {
 	known := byName(existing)
 	waves, err := plan.Order(p)
@@ -133,6 +135,7 @@ func sortCriteria(p plan.Plan, known existingSpecs) ([]capability, []leftOut, er
 	}
 	names := map[string]bool{} // epic and name of a requirement, in small letters
 	var others []leftOut
+	var problems []string
 	for _, t := range p.Tickets {
 		c := byKey[t.Epic]
 		if c == nil {
@@ -155,10 +158,14 @@ func sortCriteria(p plan.Plan, known existingSpecs) ([]capability, []leftOut, er
 				name = fmt.Sprintf("%s (%d)", title, n)
 			}
 			names[nameKey(t.Epic, name)] = true
+			problems = append(problems, known.problems(plan.Requirement{Epic: t.Epic, Name: name})...)
 			c.requirements = append(c.requirements, requirement{name: name, text: text, scenarios: []scenario{
 				{name: inline(when), when: []string{inline(when)}, then: []string{inline(then)}},
 			}})
 		}
+	}
+	if len(problems) > 0 {
+		return nil, nil, &SpecError{problems}
 	}
 	return capabilities, others, nil
 }
@@ -253,8 +260,9 @@ func goesAway(folder, requirement, scenario string) string {
 	return fmt.Sprintf("`%s`: the requirement \"%s\" loses the scenario \"%s\". Reason: ", folder, inline(requirement), inline(scenario))
 }
 
-// design returns what both kinds of a plan say. Its last part is Risks / Trade-offs.
-func design(brief session.Brief, p plan.Plan, more entries) document {
+// design returns what both kinds of a plan say. Its last part is Risks / Trade-offs. What nobody answered yet stands
+// there only without a technical design, which has a part of its own for it.
+func design(brief session.Brief, p plan.Plan, more entries, tech technical) document {
 	d := document{}
 	d.line("# Design")
 	d.line("## Context")
@@ -265,6 +273,7 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 		context = append(context, prefixed("Term: ", []string{joined(t.Name, t.Meaning)})...)
 	}
 	d.list(context)
+	tech.writeContext(&d)
 
 	d.line("## Goals / Non-Goals")
 	d.line("**Goals:**")
@@ -289,11 +298,16 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 	}
 	d.listOr(decisions, "The brief names none.")
 	more.writeAlternatives(&d)
+	tech.writeDecisions(&d)
 
 	d.line("## Risks / Trade-offs")
 	risks := blocks(brief.Risks)
-	for _, t := range p.Tickets {
-		risks = append(risks, prefixed("Open question of `"+t.Key+"`: ", t.Open)...)
+	if tech.design != nil {
+		risks = blocks(slices.DeleteFunc(slices.Clone(brief.Risks), func(risk string) bool { return strings.HasPrefix(risk, session.OpenPointMark) }))
+	} else {
+		for _, t := range p.Tickets {
+			risks = append(risks, prefixed("Open question of `"+t.Key+"`: ", t.Open)...)
+		}
 	}
 	d.listOr(risks, "The brief names none.")
 	return d
@@ -301,7 +315,7 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 
 // designWithout is the design.md of a plan without a specification. It names what is no requirement.
 func designWithout(brief session.Brief, p plan.Plan, capabilities []capability, others []leftOut) string {
-	d := design(brief, p, nil)
+	d := design(brief, p, nil, technical{})
 	if len(others) > 0 {
 		d.line("These acceptance criteria are not requirements in the specification, because they do not state one condition and one result, or are too long:")
 		var items []string

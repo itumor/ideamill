@@ -42,6 +42,8 @@ type CodeRead struct {
 	Files   []session.RepoFile // whole, in the order in which they were asked for
 	LeftOut []session.CodeFile // each with the reason
 	Specs   []session.RepoFile // every openspec/specs/<capability>/spec.md that fits, by name; nobody asks for them
+
+	UnreadSpecs []session.CodeFile // the other specifications of the repo, each with the reason; they stand in LeftOut too
 }
 
 // specFile is the specification of a capability. The group is a folder name that OpenSpec allows.
@@ -82,7 +84,7 @@ func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, priv
 	if err != nil {
 		return CodeRead{}, err
 	}
-	files, complete, err := c.files(ctx, repo, commit.Tree.SHA)
+	files, specs, err := c.codeTree(ctx, repo, commit.Tree.SHA)
 	if err != nil {
 		return CodeRead{}, err
 	}
@@ -137,30 +139,122 @@ func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, priv
 		}
 		read.Files = append(read.Files, session.RepoFile{Path: name, Text: cleanText(string(data))})
 	}
-	if err := c.readSpecs(ctx, repo, files, &read); err != nil {
+	if err := c.readSpecs(ctx, repo, specs, &read); err != nil {
 		return CodeRead{}, err
-	}
-	if !complete {
-		read.LeftOut = append(read.LeftOut, session.CodeFile{Path: "openspec/specs/", Reason: "The repo has so many files that GitHub does not list all, so a specification can be missing."})
 	}
 	return read, nil
 }
 
-// readSpecs adds the specifications among files to what was read.
-func (c *Client) readSpecs(ctx context.Context, repo string, files []file, read *CodeRead) error {
-	specs := []file{}
-	for _, f := range files {
-		if strings.HasPrefix(f.Path, "openspec/specs/") && strings.Count(f.Path, "/") == 3 && path.Base(f.Path) == "spec.md" {
-			specs = append(specs, f)
+const specsFolder = "openspec/specs/"
+
+// codeTree returns the plain files of a tree that hold no secrets, and every openspec/specs/<name>/spec.md, also one that
+// must not be requested: a specification that nobody can read still exists. If GitHub does not list all files, the
+// folder of the specifications is listed on its own.
+func (c *Client) codeTree(ctx context.Context, repo, sha string) (files, specs []file, err error) {
+	entries, truncated, err := c.tree(ctx, repo, sha, "?recursive=1")
+	if err != nil {
+		return nil, nil, err
+	}
+	below := entries
+	if truncated {
+		top, err := c.folder(ctx, repo, sha)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range top {
+			entries = append(entries, e.file)
+		}
+		if below, err = c.specsTree(ctx, repo, top); err != nil {
+			return nil, nil, err
 		}
 	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if e.Type == "blob" && strings.HasPrefix(e.Mode, "100") && !seen[e.Path] && !isSecret(e.Path) {
+			seen[e.Path] = true
+			files = append(files, e)
+		}
+	}
+	for _, e := range below {
+		if e.Type == "blob" && strings.HasPrefix(e.Path, specsFolder) && strings.Count(e.Path, "/") == 3 && path.Base(e.Path) == "spec.md" {
+			specs = append(specs, e)
+		}
+	}
+	return files, specs, nil
+}
+
+// folderEntry is an entry of one folder. SHA leads to the tree below it.
+type folderEntry struct {
+	file
+	SHA string `json:"sha"`
+}
+
+// folder lists one folder without what stands below it.
+func (c *Client) folder(ctx context.Context, repo, sha string) ([]folderEntry, error) {
+	r := request{what: fmt.Sprintf("read the names of the files of %s", repo), method: http.MethodGet}
+	var err error
+	if r.path, err = repoPath(repo, "/git/trees/"+url.PathEscape(sha)); err != nil {
+		return nil, c.fail(r.what, 0, err.Error())
+	}
+	var answer struct {
+		Tree []folderEntry `json:"tree"`
+	}
+	if err := c.do(ctx, r, &answer); err != nil {
+		return nil, err
+	}
+	return answer.Tree, nil
+}
+
+// specsTree lists everything below openspec/specs/, with whole paths. top is the top folder of the repo.
+func (c *Client) specsTree(ctx context.Context, repo string, top []folderEntry) ([]file, error) {
+	find := func(list []folderEntry, name string) string {
+		i := slices.IndexFunc(list, func(e folderEntry) bool { return e.Path == name && e.Type == "tree" })
+		if i < 0 {
+			return ""
+		}
+		return list[i].SHA
+	}
+	sha := find(top, "openspec")
+	if sha == "" {
+		return nil, nil
+	}
+	inside, err := c.folder(ctx, repo, sha)
+	if err != nil {
+		return nil, err
+	}
+	if sha = find(inside, "specs"); sha == "" {
+		return nil, nil
+	}
+	list, truncated, err := c.tree(ctx, repo, sha, "?recursive=1")
+	if err != nil {
+		return nil, err
+	}
+	if truncated {
+		return nil, c.fail("read the names of the specifications of "+repo, 0, "there are so many that GitHub does not list all")
+	}
+	for i := range list {
+		list[i].Path = specsFolder + list[i].Path
+	}
+	return list, nil
+}
+
+// readSpecs adds the specifications to what was read, and each one that cannot be read with the reason.
+func (c *Client) readSpecs(ctx context.Context, repo string, specs []file, read *CodeRead) error {
 	slices.SortFunc(specs, func(a, b file) int { return strings.Compare(a.Path, b.Path) })
 	requested, left := 0, int64(maxCode)
 	for _, f := range specs {
 		leaveOut := func(reason string) {
-			read.LeftOut = append(read.LeftOut, session.CodeFile{Path: f.Path, Reason: reason})
+			one := session.CodeFile{Path: f.Path, Reason: reason}
+			read.LeftOut = append(read.LeftOut, one)
+			read.UnreadSpecs = append(read.UnreadSpecs, one)
 		}
 		switch {
+		case isSecret(f.Path):
+			leaveOut("It can hold secrets.")
+			continue
+		case !strings.HasPrefix(f.Mode, "100"):
+			leaveOut("It is a symlink.")
+			continue
 		case !specFile.MatchString(f.Path):
 			leaveOut("The folder of a specification has only small letters, digits and hyphens in its name.")
 			continue

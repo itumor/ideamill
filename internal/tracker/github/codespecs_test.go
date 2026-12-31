@@ -1,7 +1,10 @@
 package github
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -58,5 +61,69 @@ func TestSpecificationsOfPrivateRepoNeedAYes(t *testing.T) {
 	}
 	if got, err := readCode(t, h, true); err != nil || len(got.Specs) != 1 {
 		t.Errorf("with a yes: %+v, %v", got, err)
+	}
+}
+
+// A specification that is not requested still exists, so its name is not lost.
+func TestUnreadSpecificationsAreNamed(t *testing.T) {
+	tree := slices.Concat(blobs(specPath("care"), specPath("secrets")), sized(maxCodeFile+1, specPath("large")),
+		[]file{{Path: specPath("link"), Mode: "120000", Type: "blob", Size: 10}})
+	h := &codeHub{tree: tree}
+	_, leftOut, got := mustRead(t, h)
+	want := []string{specPath("large"), specPath("link"), specPath("secrets")}
+	var unread []string
+	for _, f := range got.UnreadSpecs {
+		unread = append(unread, f.Path)
+	}
+	if !slices.Equal(unread, want) || !slices.Equal(leftOut, want) {
+		t.Errorf("unread %q, left out %q", unread, leftOut)
+	}
+	if !slices.Equal(h.files, []string{specPath("care")}) {
+		t.Errorf("requested %q", h.files)
+	}
+}
+
+// longHub is a repo with more files than GitHub lists at once.
+type longHub struct{ codeHub }
+
+func (h *longHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	const openspecTree, specsTree = "3333", "4444"
+	all := r.URL.Query().Get("recursive") != ""
+	var answer map[string]any
+	switch sha, _ := strings.CutPrefix(r.URL.Path, "/repos/"+testRepo+"/git/trees/"); {
+	case sha == codeTree && all:
+		answer = map[string]any{"tree": blobs("a.go"), "truncated": true}
+	case sha == codeTree:
+		answer = map[string]any{"tree": []map[string]any{
+			{"path": "a.go", "mode": "100644", "type": "blob", "size": 10},
+			{"path": "z.go", "mode": "100644", "type": "blob", "size": 10},
+			{"path": "openspec", "mode": "040000", "type": "tree", "sha": openspecTree},
+		}}
+	case sha == openspecTree:
+		answer = map[string]any{"tree": []map[string]any{{"path": "specs", "mode": "040000", "type": "tree", "sha": specsTree}}}
+	case sha == specsTree && all:
+		answer = map[string]any{"tree": blobs("care/spec.md")}
+	default:
+		h.codeHub.ServeHTTP(w, r)
+		return
+	}
+	json.NewEncoder(w).Encode(answer)
+}
+
+func TestSpecificationsOfLongRepo(t *testing.T) {
+	h := &longHub{codeHub{texts: map[string]string{specPath("care"): "# Care"}}}
+	server := httptest.NewServer(h)
+	t.Cleanup(server.Close)
+	t.Setenv(TokenVariable, testToken)
+	r, err := NewReaderFromEnv(WithBaseURL(server.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.ReadCode(t.Context(), testRepo, []string{"z.go"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Files) != 1 || len(got.Specs) != 1 || got.Specs[0].Path != specPath("care") || len(got.LeftOut) != 0 {
+		t.Errorf("got %+v", got)
 	}
 }

@@ -96,3 +96,34 @@ func TestParseSpecification(t *testing.T) {
 		t.Errorf("an empty file: %+v", c)
 	}
 }
+
+// What only looks like a comment is a part of the requirement, and a change would delete it.
+func TestParseKeepsCommentsInCode(t *testing.T) {
+	const fenced = "The page SHALL keep comments:\n\n```html\n<!-- a note -->\n\n<!-- R9 -->\n```"
+	for name, text := range map[string]string{
+		"fence":              fenced,
+		"long fence":         "It SHALL:\n\n````md\n```html\n<!-- a -->\n```\n<!-- b -->\n````",
+		"tildes":             "It SHALL:\n\n~~~\n```\n<!-- a -->\n~~~",
+		"indented":           "It SHALL:\n\n    <!-- a -->",
+		"backticks":          "It SHALL drop `<!--` and `-->` and ``a ` <!-- b -->``.",
+		"only the start":     "It SHALL drop `<!--` at the end.",
+		"start without code": "It SHALL drop <!-- at the end.",
+		"start of a line":    "It SHALL drop\n<!-- at the end.",
+		"escaped":            `It SHALL drop \<!-- a -->.`,
+	} {
+		file := "## Requirements\n\n### Requirement: A\n" + text + "\n\n<!-- R1 -->\n\n#### Scenario: S\n- **WHEN** `<!--` a\n- **THEN** b\n\n" +
+			"### Requirement: B\nIt SHALL. <!-- why\nnot -->\n\n<!-- R2 -->\n\n<!--\n### Requirement: Later\n\nIt SHALL.\n-->\n#### Scenario: S\n- **WHEN** a\n- **THEN** b --> c\n"
+		c := Parse("x", file)
+		if len(c.Requirements) != 2 || len(c.Requirements[0].Scenarios) != 1 || len(c.Requirements[1].Scenarios) != 1 {
+			t.Errorf("%s: %+v", name, c.Requirements)
+			continue
+		}
+		a, b := c.Requirements[0], c.Requirements[1]
+		if a.Text != text || !slices.Equal(a.Scenarios[0].When, []string{"`<!--` a"}) {
+			t.Errorf("%s: %q became %q with %+v", name, text, a.Text, a.Scenarios)
+		}
+		if b.Text != "It SHALL." || !slices.Equal(b.Scenarios[0].Then, []string{"b --> c"}) {
+			t.Errorf("%s: the comments of the second one: %+v", name, b)
+		}
+	}
+}

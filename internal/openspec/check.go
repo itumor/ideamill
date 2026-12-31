@@ -245,8 +245,8 @@ func checkRequirements(f File, part string, names map[string]bool, rules specRul
 			names[key] = true
 		}
 		found[i].title = name
-		text, _, _ := strings.Cut("\n"+r.body, "\n#### ")
-		text = rules.text(f, name, strings.TrimSpace(text), add)
+		text, scenarios := splitSections(r.body, "#### ")
+		text = rules.text(f, name, text, add)
 		switch n := length(text); {
 		case n == 0:
 			add(f.Name, "the requirement %q is empty", name)
@@ -256,7 +256,6 @@ func checkRequirements(f File, part string, names map[string]bool, rules specRul
 		if !duty.MatchString(text) {
 			add(f.Name, "the requirement %q has neither SHALL nor MUST", name)
 		}
-		scenarios := sections(r.body, "#### ")
 		if len(scenarios) == 0 {
 			add(f.Name, "the requirement %q has no scenario", name)
 		}
@@ -315,6 +314,9 @@ func proposalOf(files []File) string {
 func checkDelta(f File, folder string, known existingSpecs, proposal string, rules specRules, add report) (count int, silent []string) {
 	if !strings.HasPrefix(f.Text, "# Spec Delta\n") {
 		add(f.Name, "the first line is not %q", "# Spec Delta")
+	}
+	if why := known[folder].Unread; why != "" {
+		add(f.Name, "nobody can check the change, because %s was not read: %s", fileOf(folder), why)
 	}
 	bodies := map[string]string{}
 	for _, part := range sections(f.Text, "## ") {
@@ -466,13 +468,30 @@ type section struct{ title, body string }
 
 // sections returns what stands below each line that starts with mark.
 func sections(text, mark string) []section {
-	var out []section
-	for i, part := range strings.Split("\n"+text, "\n"+mark) {
-		if i == 0 {
+	_, out := splitSections(text, mark)
+	return out
+}
+
+// splitSections also returns what stands before the first of these lines. A line in a block of code is no heading.
+func splitSections(text, mark string) (before string, out []section) {
+	var code codeBlock
+	var body []string
+	flush := func() {
+		if part := strings.TrimSpace(strings.Join(body, "\n")); len(out) > 0 {
+			out[len(out)-1].body = part
+		} else {
+			before = part
+		}
+		body = nil
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if !code.has(line) && strings.HasPrefix(line, mark) {
+			flush()
+			out = append(out, section{title: strings.TrimSpace(strings.TrimPrefix(line, mark))})
 			continue
 		}
-		title, body, _ := strings.Cut(part, "\n")
-		out = append(out, section{strings.TrimSpace(title), strings.TrimSpace(body)})
+		body = append(body, line)
 	}
-	return out
+	flush()
+	return before, out
 }

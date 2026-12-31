@@ -111,3 +111,14 @@ func TestExportUsesSpecificationsOfRepo(t *testing.T) {
 	})
 	wantSentence(t, download(s, id), `Plant list`)
 }
+
+// The code was read, but one specification had no room: the export must not make its capability a second time.
+func TestExportRefusesUnreadSpecification(t *testing.T) {
+	s, _, id := withCode(t, naming(t, "part00.go"), proofOfPart00)
+	change(t, s, id, func(v *session.Session) {
+		v.Code["octo/shop"] = session.Code{Commit: shopCommit, Files: []session.CodeFile{}, LeftOut: []session.CodeFile{}, Evidence: []session.Evidence{},
+			Specs: []session.Capability{{Name: v.Plan.Epics[0].Key, Unread: "At most 12 specifications are read.", Requirements: []session.ExistingRequirement{}}}}
+		v.Specs[planHash(v)] = plan.Complete(*v.Plan, plan.Spec{})
+	})
+	wantSentence(t, download(s, id), "At most 12 specifications are read")
+}

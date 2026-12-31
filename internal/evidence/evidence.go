@@ -119,6 +119,11 @@ func Collect(ctx context.Context, provider llm.Provider, reader Reader, sess *se
 	for _, f := range read.Specs {
 		code.Specs = append(code.Specs, openspec.Parse(path.Base(path.Dir(f.Path)), f.Text))
 	}
+	for _, f := range read.UnreadSpecs {
+		code.Specs = append(code.Specs, session.Capability{
+			Name: path.Base(path.Dir(f.Path)), Unread: f.Reason, Requirements: []session.ExistingRequirement{},
+		})
+	}
 	if len(read.Files) == 0 {
 		return code, nil // there is nothing to quote
 	}

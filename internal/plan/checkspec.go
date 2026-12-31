@@ -12,11 +12,13 @@ var (
 )
 
 // CheckSpec returns all problems of the specification of a plan, always in the same order: the
-// requirements with their scenarios, then the criteria that no scenario carries. The key of a
+// requirements with their scenarios, then the criteria that no scenario carries, then what
+// CheckDesign finds. The key of a
 // problem is the identifier of the requirement or the scenario, or the key of the ticket.
 // The source of a requirement is what its scenarios carry, so an empty From is no problem. A modified or renamed
 // requirement also has the scenarios that stay as they are, and those need no criterion. Whether the repo has the
-// requirement that changes is not checked here.
+// requirement that changes is not checked here, so the text of a renamed one is not either: if it is the old one, it
+// stands in no file. openspec.Problems looks at it.
 func CheckSpec(plan Plan, spec Spec) []Problem {
 	var problems []Problem
 	add := func(key, format string, args ...any) {
@@ -68,10 +70,10 @@ func CheckSpec(plan Plan, spec Spec) []Problem {
 			}
 			names[key] = true
 		}
-		if n := length(r.Text); n > maxRequirement && r.Change != Removed {
+		if n := length(r.Text); n > maxRequirement && r.Change != Removed && r.Change != Renamed {
 			add(r.ID, "the text of the requirement has %d characters, at most %d are allowed", n, maxRequirement)
 		}
-		if !duty.MatchString(r.Text) && r.Change != Removed {
+		if !duty.MatchString(r.Text) && r.Change != Removed && r.Change != Renamed {
 			add(r.ID, "the text of the requirement has neither SHALL nor MUST")
 		}
 		if len(r.Scenarios) == 0 {
@@ -122,7 +124,7 @@ func CheckSpec(plan Plan, spec Spec) []Problem {
 			}
 		}
 	}
-	return problems
+	return append(problems, CheckDesign(plan, spec)...)
 }
 
 // checkChange finds what is missing for the kind of the change.
