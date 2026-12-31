@@ -685,7 +685,11 @@ already, if any, and is asked once.
   repo, the code was not read, or nothing in it matters.
 - **`design_code`** keeps repo, commit and evidence that the design was written with, so its links stay right when the code is read again. It
   moves with the plan, like the entry in `specs`.
-- **Evidence of a private repo** goes to the model only while `allowed` is set for it; without that the old design is not sent either.
+- **Evidence of a private repo** goes to the model only while `allowed` is set for it.
+- **The old design** goes to the model only if two repos are open: the present repo and the one that `design_code` names for this plan. A repo
+  is closed if its entry in `code` is private and not allowed. A repo that `design_code` names and that has no entry in `code` counts as closed
+  too, because nobody can tell whether it is private. If `design_code` names no repo, the design rests on no code and only the present repo
+  counts. The stored design stays as it is; it is only left out of the question.
 - **Edits stay.** The page runs the step only if there is no design, if it has a problem, or if it was written or edited for an older plan. The model
   is told to keep the words of the old design that still fit. A person edits the texts on the page; `PUT /spec` stores them, also with problems.
 
