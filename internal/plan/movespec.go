@@ -17,7 +17,7 @@ var ErrSpecNumber = errors.New("a number of the specification is too high")
 
 // MoveSpec returns the specification for a plan that was changed. References to criteria that the
 // plan does not have go away, then requirements without any criterion, and Complete adds what is
-// new. Numbers stay. It changes neither the plan nor the specification that it gets.
+// new. Numbers stay, and so does the design, with the depth that the changed plan needs. It changes neither the plan nor the specification that it gets.
 func MoveSpec(plan Plan, spec Spec) Spec {
 	criteria := map[Criterion]bool{}
 	for _, t := range plan.Tickets {
@@ -38,12 +38,13 @@ func MoveSpec(plan Plan, spec Spec) Spec {
 		}
 		return !sourced
 	})
-	return copySpec(Complete(plan, moved))
+	return settle(plan, Complete(plan, moved))
 }
 
 // ReplaceSpec returns the specification that a person wrote in place of old, completed for the
 // plan. Last never falls below a number that was given. A requirement or a scenario gets a new
-// number if its own is missing, wrong or doubled, or belonged to one that is gone. lastScenarios is
+// number if its own is missing, wrong or doubled, or belonged to one that is gone. The design gets the
+// depth that DepthOf chooses. lastScenarios is
 // what LastScenarios returned for the specifications before. It changes none of its arguments.
 func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec, error) {
 	given := highest(old)
@@ -73,7 +74,7 @@ func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec,
 			return Spec{}, err
 		}
 	}
-	return copySpec(Complete(plan, next)), nil
+	return settle(plan, Complete(plan, next)), nil
 }
 
 // numberScenarios gives a new number to each scenario of r that cannot keep its own. given is the
@@ -156,5 +157,6 @@ func copySpec(spec Spec) Spec {
 			s.Of = append([]Criterion{}, s.Of...)
 		}
 	}
+	spec.Design = copyDesign(spec.Design)
 	return spec
 }

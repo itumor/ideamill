@@ -42,7 +42,7 @@ func (s *Server) getSpec(w http.ResponseWriter, r *http.Request) {
 	writeSpec(w, sess)
 }
 
-// saveSpec stores the requirements that the person edited, also with problems, so that no work
+// saveSpec stores the requirements and the design that the person edited, also with problems, so that no work
 // gets lost. It replaces only the specification that the page showed, for the plan that it showed.
 func (s *Server) saveSpec(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -79,7 +79,9 @@ func (s *Server) saveSpec(w http.ResponseWriter, r *http.Request) {
 		if plan.HashSpec(next) == in.SpecHash {
 			return nil // keeps the approval
 		}
+		old := v.Specs[in.Hash]
 		setSpec(v, next)
+		noteEdited(v, old, next)
 		return nil
 	})
 	if errors.Is(err, plan.ErrSpecNumber) {
@@ -99,6 +101,9 @@ func setSpec(v *session.Session, next plan.Spec) {
 	// The old one too: it has the numbers of the scenarios that go away now.
 	v.LastScenarios = plan.LastScenarios(plan.LastScenarios(v.LastScenarios, v.Specs[hash]), next)
 	v.Specs[hash] = next
+	if next.Design == nil {
+		delete(v.DesignCode, hash)
+	}
 	v.RaiseCritical(*v.Plan, next)
 	v.Stage = session.StagePlanned
 }
@@ -122,6 +127,7 @@ func reportSpec(v *session.Session) (specReport, error) {
 		return specReport{}, errNoSpec
 	}
 	problems := append([]plan.Problem{}, plan.CheckSpec(*v.Plan, spec)...)
+	problems = append(problems, designEvidenceProblems(v, spec)...)
 	return specReport{hash, plan.HashSpec(spec), spec, problems}, nil
 }
 

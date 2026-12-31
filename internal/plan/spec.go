@@ -17,10 +17,13 @@ const (
 	meetsBelow = "The system SHALL meet the criterion in the scenario below."
 )
 
-// Spec holds the requirements that are made from the criteria of a plan.
+// Spec holds the requirements that are made from the criteria of a plan, and its technical design.
 type Spec struct {
 	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
 	Requirements []Requirement `json:"requirements"`
+
+	// Design is nil if there is none. It is left out of the JSON then, so that the hash of such a specification stays.
+	Design *Design `json:"design,omitempty"`
 }
 
 // Requirement is one thing that the system has to do or to be.
