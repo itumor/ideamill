@@ -1,11 +1,13 @@
 # GitHub REST calls
 
 Base `https://api.github.com`. Headers: `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10`.
-A classic token with `repo`, or `public_repo` for public repos. Paths below start with `/repos/{owner}/{repo}`, except `GET /user`.
+A classic token with `repo`, or `public_repo` for public repos. Paths below start with `/repos/{owner}/{repo}`, except those that start with `/user` or `/orgs`.
 
 | Call | Body or note |
 |---|---|
 | `GET` without more | the repo, with `default_branch` and `private`; `private: false` means that everybody can read it. 404 also for a private repo that the caller may not see |
+| `POST /user/repos` | `{name, description, private, auto_init, license_template}`; creates a repo of the owner of the token and answers 201 with the repo: `id`, `full_name`, `description`, `default_branch`, `private`. `auto_init: true` makes a first commit with a README, and with the licence if `license_template` has its key, such as `mit`. 422 with `name already exists on this account` when the name is taken. The whole path |
+| `POST /orgs/{org}/repos` | the same for an organisation. The whole path |
 | `GET /languages` | `{"Go": 1234}`: bytes for each language, `{}` for an empty repo |
 | `GET /user` | the owner of the token, with `id` and `login`. The whole path, without the start above |
 | `GET /issues?state=all&per_page=100&page=N` | also returns pull requests: skip items with the field `pull_request`. `state=open` gives only the open ones, the newest first. 410 when issues are turned off |
@@ -21,17 +23,21 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 | `GET /contents/{path}` | with `Accept: application/vnd.github.raw+json` the file itself |
 | `GET /git/trees/{branch}?recursive=1` | all paths; `truncated: true` when there are too many. `mode` is `120000` for a symlink. Without `recursive` only the top folder. 409 when the repo has no commit |
 | `GET /git/ref/heads/{branch}` | `{ref, object: {sha}}`, the newest commit of a branch. 404 without the branch, 409 when the repo has no commit |
-| `GET /git/commits/{sha}` | `{sha, tree: {sha}, parents}` |
+| `GET /git/commits/{sha}` | `{sha, tree: {sha}, parents}`; `parents` is empty for the first commit of a repo |
 | `POST /git/trees` | `{base_tree, tree: [{path, mode: "100644", type: "blob", content}]}`; answers 201 with `sha`. All other files of `base_tree` stay; without it they would be gone |
 | `POST /git/commits` | `{message, tree, parents: [sha]}`; answers 201 with `sha`. No branch changes |
 | `POST /git/refs` | `{ref: "refs/heads/{branch}", sha}` creates a branch; 422 when it is there already |
-| `PATCH /git/refs/heads/{branch}` | `{sha, force}` moves a branch. `force: true` also drops commits that are not below `sha` |
+| `PATCH /git/refs/heads/{branch}` | `{sha, force}` moves a branch. `force: true` also drops commits that are not below `sha`; with `force: false` GitHub refuses such a move with 422 |
 | `GET /pulls?state=open&head={owner}:{branch}&per_page=100&page=N` | pull requests from that branch; also from a fork of the same owner, so compare `head.repo.full_name` |
 | `GET /pulls/{number}` | `number`, `state` (a merged one is `closed`), `title`, `body`, `head` with `ref` and `repo`, which is `null` when the fork is gone |
 | `POST /pulls` | `{title, head, base, body}`; answers 201 with `number`. 422 when an open one from `head` to `base` is there |
 | `PATCH /pulls/{number}` | `{title, body}` |
 
 - A token with fine-grained rights needs "Contents" and "Pull requests", both with write access, for the calls below `/git` and `/pulls`.
+- **New repo:** `POST /user/repos`, `POST /orgs/{org}/repos` and `PATCH /git/refs/heads/{branch}` with `force: false` were not tried on the real service yet,
+  and neither was the first commit after `auto_init`. They were written without a sample of a real answer and tested with `httptest` only.
+- A classic token needs `repo` to create a private repo, and `public_repo` or `repo` for a public one. One with fine-grained rights needs
+  "Administration" and "Contents", both with write access.
 - `sub_issue_id` and `issue_id` are the field **`id`** of an issue, not its `number`.
 - An issue names its author in `user`, with `id` and `login`. Compare the `id`, because a login can change. An account that is gone can be `null`.
 - An issue has at most one parent. Adding it as a sub-issue to a second one is refused.
