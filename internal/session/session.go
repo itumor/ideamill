@@ -60,9 +60,35 @@ type Session struct {
 	// Like Quotes the map is never nil once a session was created, written or read.
 	Specifications map[string]Specification `json:"specifications"`
 
+	// NewRepos has the repo that Ideamill was told to create and that is not finished yet, by owner/name: one at
+	// most. When it is finished, it becomes Repo and leaves the map. Like Quotes the map is never nil.
+	NewRepos map[string]NewRepo `json:"new_repos"`
+
 	// Progress has what became of the issues when Ideamill looked last, by the key of the epic or the
 	// ticket. Like Quotes the map is never nil once a session was created, written or read.
 	Progress map[string]Progress `json:"progress"`
+}
+
+// NewRepo returns the repo that is not finished yet with its name, if there is one.
+func (s *Session) NewRepo() (name string, repo NewRepo, ok bool) {
+	for name, repo := range s.NewRepos {
+		return name, repo, true
+	}
+	return "", NewRepo{}, false
+}
+
+// NewRepo is what a person confirmed for a new repo, and how far Ideamill got with it.
+type NewRepo struct {
+	Private bool   `json:"private"`           // only people with access can read it
+	License string `json:"license,omitempty"` // the key of a licence on GitHub, such as mit; empty for none
+
+	// ID is the one of the repo on GitHub. It is 0 from before the repo is created until GitHub answers. If the
+	// answer is lost, nobody knows whether the repo was created, and its description tells whose it is.
+	ID int64 `json:"id"`
+
+	Base    string `json:"base_commit,omitempty"`    // the first commit, which GitHub made
+	Commit  string `json:"commit,omitempty"`         // the one with the files that is surely on the default branch
+	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
 }
 
 // States of a published ticket.
@@ -130,7 +156,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications and progress into empty maps, in the session too.
+// specifications, new repos and progress into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -147,6 +173,9 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Specifications == nil {
 		s.Specifications = map[string]Specification{}
 	}
+	if s.NewRepos == nil {
+		s.NewRepos = map[string]NewRepo{}
+	}
 	if s.Progress == nil {
 		s.Progress = map[string]Progress{}
 	}
@@ -154,7 +183,7 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications and progress into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos and progress into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -168,6 +197,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Specifications == nil {
 		s.Specifications = map[string]Specification{}
+	}
+	if s.NewRepos == nil {
+		s.NewRepos = map[string]NewRepo{}
 	}
 	if s.Progress == nil {
 		s.Progress = map[string]Progress{}
