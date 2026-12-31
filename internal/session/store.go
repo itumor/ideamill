@@ -207,17 +207,22 @@ func (s *Store) read(id string) (*Session, error) {
 	if sess.ID != id {
 		return nil, fmt.Errorf("session file %q is broken: it holds the id %q", name, sess.ID)
 	}
+	if sess.Statements == nil { // a file of an older version
+		sess.NumberStatements(NoMessage, nil)
+	}
 	return &sess, nil
 }
 
 // write replaces the file of a session as a whole: whoever reads it, also after a
 // crash, sees the old or the new content and never a part. The caller holds the lock.
+// Whatever changed the brief, its statements are numbered here at the latest.
 func (s *Store) write(sess *Session) (err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("write session %s: %w", sess.ID, err)
 		}
 	}()
+	sess.NumberStatements(NoMessage, nil)
 	data, err := json.MarshalIndent(sess, "", "  ")
 	if err != nil {
 		return err

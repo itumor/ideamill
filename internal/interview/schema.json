@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "reasons", "open_points", "settled", "brief"],
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "reasons", "open_points", "settled", "replaced", "brief"],
   "properties": {
     "say": { "type": "string", "description": "The answer to the person, without the questions" },
     "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
@@ -78,6 +78,20 @@
         "properties": {
           "point": { "type": "string", "description": "The open point, word for word" },
           "said": { "type": "string", "description": "Word-for-word quote of new_message that answers it" }
+        }
+      }
+    },
+    "replaced": {
+      "type": "array",
+      "description": "Confirmed statements of the brief that new_message changes or takes back; mostly empty",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["old", "new", "quote"],
+        "properties": {
+          "old": { "type": "string", "description": "The statement as it stands in the brief you received, word for word; of a decision its what" },
+          "new": { "type": "string", "description": "The new text, word for word as in the brief you return; empty if the statement goes away" },
+          "quote": { "type": "string", "description": "Word-for-word quote of new_message that asks for the change" }
         }
       }
     },

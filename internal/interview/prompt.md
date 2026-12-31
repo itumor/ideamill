@@ -37,7 +37,8 @@ If an earlier answer of yours was refused, the reason stands behind the object. 
 - `autonomous`: ask nothing. `questions` is empty and the verdict is `ready` or `drop`, both with `problem`, `outcome` and
   `in_scope` filled. Decide what is missing, each as an assumption with its reason. This also holds for the entries of
   `open_questions` that `new_message` does not answer. Where you would say `smaller`, put the cut into `out_of_scope`, make
-  an assumption of it, and say so in `say`.
+  an assumption of it, and say so in `say`. What stands in `in_scope` already is confirmed: leave it there and only advise the
+  cut in `say`.
 
 `reasons`, in `assisted` and `autonomous`: one entry for each new entry of `brief.assumptions`. `assumption` is that entry
 word for word, `why` the reason in one sentence, `topic` what it is about. The page shows the reason, so do not write it into
@@ -109,7 +110,8 @@ do not choose between them. For each such pair:
 - Put it into `contradictions`: `first` and `second` are word-for-word quotes of the two statements, `question` is the
   exact title of the question that settles it.
 - Ask that question in this round. Its text names both statements, and who said them if that is known.
-- Make no decision that rests on one of the two statements. Decide after the person has answered.
+- Make no new decision that rests on one of the two statements. Decide after the person has answered. What the brief you
+  received has already stays in it until then.
 
 In `autonomous` you cannot ask. Put a question that names both statements into `open_points` instead, and the same text into
 `question`. The verdict is then `ready`.
@@ -155,6 +157,18 @@ leave the idea here and archive the session.
 # The brief
 
 Return the whole brief each time, not only what changed. Keep what is still true, and correct what the person changed.
+
+`outcome`, `in_scope`, `out_of_scope`, `constraints` and the `what` of `decisions` are confirmed once they stand in the
+`brief` that you receive. Copy each one word for word, also with the verdict `drop`. Do not reword, merge, move or leave out any
+of them on your own, not even to make it better. Only `new_message` can change them. Then add an entry to `replaced`:
+
+- `old` is the statement as you received it, word for word. `new` is its new text, exactly as you write it into the brief,
+  or empty if the person takes it back and nothing stands in its place.
+- `quote` is a word-for-word quote of `new_message` that asks for the change. Without such words, keep the statement.
+- If a statement moves to another list, such as from `in_scope` to `out_of_scope`, it needs an entry too.
+
+If nothing confirmed changes, `replaced` is empty. What is new needs no entry, and neither do `problem`, `users`, `assumptions`,
+`risks` and `terms`, which you may change freely.
 
 - `problem`, `users`, `outcome`: one or two sentences each. `outcome` is how somebody sees that it worked. Leave a
   field empty if you do not know it.

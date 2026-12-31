@@ -98,7 +98,8 @@ type Result struct {
 	Questions []session.Question // replace the open questions of the session
 	Brief     session.Brief      // replaces the brief of the session
 	Verdict   string
-	Facts     []session.Fact // replace the facts of the repo of the session
+	Facts     []session.Fact        // replace the facts of the repo of the session
+	Replaced  []session.Replacement // for Session.NumberStatements
 }
 
 // answer is what the model returns.
@@ -117,6 +118,8 @@ type answer struct {
 	Reasons    []reason  `json:"reasons"`
 	OpenPoints []string  `json:"open_points"` // what only a person can decide; for autonomous
 	Settled    []settled `json:"settled"`
+
+	Replaced []session.Replacement `json:"replaced"`
 }
 
 // reason says why Ideamill made an assumption.
@@ -207,6 +210,7 @@ func Round(ctx context.Context, provider llm.Provider, sess *session.Session, te
 		Brief:     newBrief(sess, a),
 		Verdict:   a.Verdict,
 		Facts:     newFacts(a.Facts),
+		Replaced:  a.Replaced,
 	}, nil
 }
 
@@ -380,9 +384,45 @@ func check(sess *session.Session, text string, a answer) error {
 			refuse("decision %d (%q) has a who that the person did not name: take the name from the notes, or leave who empty", i+1, d.What)
 		}
 	}
+	broken = append(broken, checkConfirmed(sess, text, a)...)
 	broken = append(broken, checkAssumptions(sess, a)...)
 	broken = append(broken, checkOpenPoints(sess, text, a, points)...)
 	return errors.Join(broken...)
+}
+
+// checkConfirmed returns the confirmed statements that the answer drops or changes without words
+// of the person that ask for it.
+func checkConfirmed(sess *session.Session, text string, a answer) []error {
+	var broken []error
+	refuse := func(format string, args ...any) { broken = append(broken, fmt.Errorf(format, args...)) }
+
+	b := newBrief(sess, a)
+	for _, st := range sess.ConfirmedStatements() {
+		if b.States(st.Kind, st.Text) {
+			continue
+		}
+		named, quoted, done := false, false, false
+		for _, r := range a.Replaced {
+			if !session.SameText(r.Old, st.Text) {
+				continue
+			}
+			named = true
+			if containsWords(plain(text), bare(r.Quote)) {
+				quoted = true
+				done = done || blank(r.New) || b.States("", r.New)
+			}
+		}
+		switch {
+		case done:
+		case !named:
+			refuse("the %s %q is confirmed, but it is missing or changed in the brief: write it there word for word, or name it in replaced if new_message changes it", st.Kind, st.Text)
+		case !quoted:
+			refuse("replaced has no word-for-word quote of new_message for the %s %q: only the person can change it, so write it into the brief word for word", st.Kind, st.Text)
+		default:
+			refuse("replaced has a new text for the %s %q that is not in the brief: write the same text into both, or leave new empty if the statement goes away", st.Kind, st.Text)
+		}
+	}
+	return broken
 }
 
 // checkAssumptions returns what is wrong with the decisions that Ideamill made itself.

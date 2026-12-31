@@ -49,12 +49,23 @@ type Session struct {
 	Messages  []Message `json:"messages"`
 	Questions []Question `json:"questions"`       // the open ones of the newest round
 	Brief     Brief     `json:"brief"`
+	Statements map[string]Statement `json:"statements"` // id -> an entry of the brief with its number, also what is gone
 	Plan      *plan.Plan `json:"plan,omitempty"`
 	HandEdited map[string]bool `json:"hand_edited"`  // keys of tickets that a person edited since the plan was made
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
+}
+
+// Statement is an entry of the brief with a lasting number, see "Statements" below.
+type Statement struct {
+	ID        string `json:"id"`        // S1, S2 and so on
+	Kind      string `json:"kind"`      // problem, users, outcome, in_scope, out_of_scope, constraint, decision, assumption, risk, term
+	Text      string `json:"text"`      // of a decision its what, of a term "name: meaning"
+	Message   int    `json:"message"`   // index of the message of the person in whose round it appeared; -1 if no round made it
+	Confirmed bool   `json:"confirmed"` // outcome, scope, constraints and decisions
+	Gone      bool   `json:"gone"`      // it left the brief
 }
 
 // Double is the choice for a ticket that looks like an old issue.
@@ -188,6 +199,21 @@ type Change struct {
   taking that change over removes it from `brief.risks` too.
 - **What a person edited by hand stays.** Saving a plan notes the keys in `hand_edited`; making a new plan empties it. Such a ticket is
   changed only if `quote` stands word for word in the instruction and shares a word with its key or its title.
+
+### Statements
+
+Each entry of the brief has a number in `statements` that is never given to anything else in the same session.
+
+- **Go numbers, not the model.** `Session.NumberStatements` compares the old statements with the new brief after each round, and the
+  store does it again at every write, so a change outside of the interview, such as a scope item dropped in the plan, counts too.
+  An equal text of the same kind keeps its number; only spaces do not count. A new one gets the number after the highest that was ever
+  used. One that left the brief stays in `statements` as `gone`. If the same text comes back later, or moves to another kind, it gets a
+  new number.
+- **Confirmed** are the outcome, both scopes, the constraints and the decisions. The interview refuses an answer in which one of them is
+  missing or changed, unless `replaced` has an entry for it: `old`, `new` and `quote`. `quote` stands word for word in the new message
+  of the person, and `new` is a text of the new brief, or empty for something that goes away. A statement that is reworded
+  this way keeps its number and its `message`. Everything else may change freely; open points have their own rule, see "Modes".
+- **Older files** have no `statements`. They get them from the brief when they are read, with `message` -1.
 
 ## Models
 
