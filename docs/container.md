@@ -1,0 +1,79 @@
+# Start with Docker Compose
+
+`compose.yaml` starts Ideamill and a [whisper.cpp server](reference/whisper.md) for speech. The first start builds both images and
+downloads the speech model.
+
+The container has no Claude Code, so it needs a key or a local model.
+
+With a key of Anthropic:
+
+```bash
+export ANTHROPIC_API_KEY=...            # your key
+export IDEAMILL_MODEL=...               # the name of a model
+export IDEAMILL_GITHUB_TOKEN=...        # to publish tickets and to read private repos
+docker compose up
+```
+
+With a local model such as Ollama, and without `OPENAI_API_KEY`, because a key is not sent over plain `http` to another host:
+
+```bash
+export IDEAMILL_LLM=openai
+export IDEAMILL_LLM_URL=http://host.docker.internal:11434/v1
+export IDEAMILL_MODEL=...               # a model that is loaded there
+docker compose up
+```
+
+`localhost` inside the container is the container itself; `host.docker.internal` is your machine. On Linux the model server must also
+listen on the address of the Docker bridge, not only on `127.0.0.1`. The page then names `host.docker.internal` as the place that gets
+your words.
+
+The settings can also stand in a file `.env` beside `compose.yaml`. Git and the image leave it out.
+
+Open <http://localhost:8480>. Use `localhost`, not `127.0.0.1`: Ideamill refuses names that it does not know, and inside the container it
+does not know that address.
+
+## Check the parts
+
+`ideamill doctor` checks model, speech, GitHub and the data folder and says for each what to do. It ends with 1 if one needs
+something, and never shows a key. While Ideamill runs:
+
+```bash
+docker compose exec ideamill /ideamill doctor
+```
+
+If `serve` refused to start, for example without a key:
+
+```bash
+docker compose run --rm ideamill doctor
+```
+
+That is a new container with a network of its own. It cannot see the speech server, so it always reports speech as something to fix.
+
+## Your data
+
+Sessions are in the volume `data`. They are still there after `docker compose down` and the next `docker compose up`.
+**`docker compose down -v` removes the volume and all sessions.**
+
+## Safety
+
+- Only this machine reaches the page: the port is published on `127.0.0.1`. The speech server has no port. It listens on `127.0.0.1` in
+  the network that it shares with Ideamill.
+- Both containers run without root, without capabilities and with a read-only file system. Only `/data` can be written.
+- Keys are passed on from your environment. They are not in an image.
+- The speech model has a fixed address and a SHA-256; a file with other content stops the build. The image of whisper.cpp has the moving
+  tag `main`.
+
+## Not tried without a network
+
+This setup was written without a network and without Docker. Try these before you rely on it:
+
+- Building the image of Ideamill, including the base image `golang:1.26-alpine` and its CA certificates.
+- Building the image of the speech server: the tag `ghcr.io/ggml-org/whisper.cpp:main` is from memory.
+- The address of the speech model: the commit `5359861c739e955e79d9a303bcbc70fb988958b1` is from memory.
+- The checksum of the speech model: the SHA-256 `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe` is from memory.
+- The program `whisper-server` being in the `PATH` of that image, and its start without root and with a read-only file system.
+- `docker compose up` itself: both services together, the page at <http://localhost:8480>, and speech over the shared network.
+- That a new volume belongs to user 65532, and that sessions survive `docker compose down` and `up`.
+- `host.docker.internal` for a local model.
+- `doctor` against the real services: Anthropic with `GET /v1/models/{model}`, which is from memory, OpenAI or Ollama with
+  `GET /v1/models`, and GitHub with `GET /user`. The tests use stand-ins.

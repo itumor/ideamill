@@ -15,10 +15,16 @@ voice or text -> interview -> brief -> roadmap, epics, tickets -> your approval 
 
 > **Status:** planned, not built yet. Proofmill builds it from the [issues](https://github.com/itumor/ideamill/issues) of this repo.
 
+## Start
+
+`docker compose up` starts Ideamill and the speech server at <http://localhost:8480>. It needs a key or a local model:
+see [Start with Docker Compose](docs/container.md). `ideamill doctor` says what is missing.
+
 ## Read more
 
 - [Roadmap](docs/roadmap.md): epics, milestones and what is left out
 - [Architecture](docs/architecture.md): packages, data and the API
+- [Container](docs/container.md): start with one command, your data, what was not tried
 - [Decisions](docs/decisions.md): what was chosen, and what was not
 - [AGENTS.md](AGENTS.md): rules for everybody who changes this repo
 
