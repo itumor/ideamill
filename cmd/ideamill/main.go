@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/server"
 )
 
@@ -44,7 +45,8 @@ func run(args []string) int {
 }
 
 // serveConfig reads the flags of serve. A flag wins over its environment
-// variable, and an empty variable counts as not set.
+// variable, and an empty variable counts as not set. The provider anthropic
+// needs a key and a model.
 func serveConfig(args []string, getenv func(string) string, out io.Writer) (server.Config, error) {
 	var cfg server.Config
 	fs := flag.NewFlagSet("ideamill serve", flag.ContinueOnError)
@@ -68,6 +70,13 @@ func serveConfig(args []string, getenv func(string) string, out io.Writer) (serv
 		fmt.Fprintln(out, err)
 		fs.Usage()
 		return server.Config{}, err
+	}
+	if cfg.LLM == "anthropic" {
+		// Say now what is missing, not at the first question to the model.
+		if _, err := llm.NewAnthropic(getenv(llm.AnthropicKeyVariable), cfg.Model); err != nil {
+			fmt.Fprintln(out, "ideamill:", err)
+			return server.Config{}, err
+		}
 	}
 	return cfg, nil
 }

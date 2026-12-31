@@ -131,6 +131,8 @@ type Provider interface {
 
 Providers: `claude` (the program Claude Code on this machine, see [reference](reference/claude-cli.md)), `anthropic` (API key),
 `openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
+`anthropic` calls the Messages API with one forced tool whose `input_schema` is the schema. At status 429 and 529 it waits, at most
+one minute each time, and sends the request again at most three times. One question with all its tries has a limit of 5 minutes.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
@@ -162,3 +164,4 @@ Each part registers its own routes in its own file of `internal/server`, so that
 Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+`--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`; without them `serve` does not start and names what is missing.
