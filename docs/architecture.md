@@ -142,7 +142,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 
 | Call | Does |
 |---|---|
-| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool}` |
+| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool}`; `speech` is true when the whisper.cpp server answers |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session |
@@ -161,4 +161,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 
 Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--model` (`IDEAMILL_MODEL`), `--whisper`
-(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+
+Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
+is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.
