@@ -43,6 +43,16 @@ type Session struct {
 	Questions []Question `json:"questions"`       // the open ones of the newest round
 	Brief     Brief     `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
+	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
+	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
+}
+
+type Issue struct {
+	Repo    string `json:"repo"`
+	Number  int    `json:"number"` // 0 while nobody knows whether the issue was created
+	ID      int64  `json:"id"`     // links need it; it is not the number
+	Hash    string `json:"sha256"` // of the title and body that Ideamill wrote last
+	Sending string `json:"sending_sha256,omitempty"` // of a text that is being written; stored before it is sent
 }
 
 type Message struct {
@@ -138,6 +148,39 @@ a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
+
+## Publishing
+
+```go
+package tracker
+
+func Publish(ctx context.Context, client Client, s Session, dryRun bool) (Result, error)
+
+type Session struct {
+	Store *session.Store
+	ID    string
+}
+```
+
+`Client` is the part of `*github.Client` that publishing needs. `Publish` works in this order: labels, epics, tickets in the waves of
+`plan.Order`, sub-issues, "blocked by", and at the end the stage `published`.
+
+- **Refused before any call**, unless the stage is `approved` or `published` and the hash of the present plan is in `approvals`. Also
+  refused when stored issues belong to another repo, or while the same session is being published. If the plan or the repo changes
+  while `Publish` runs, the stage stays as it is and `ErrChanged` comes back.
+- **Exactly once.** Every issue ends with the line `<!-- ideamill:<session>:<key> -->`. The stored number is used first, then that last
+  line in issues that the owner of the token wrote. A number is on the disk before the next call. The lock of the session is not held
+  during a call. Existing links are read before links are added. After an error, call `Publish` again: it goes on where it stopped.
+- **Texts of people stay.** An issue is updated only if its title and body still have the hash `sha256` or `sending_sha256`, line
+  endings aside. It is read again right before the update. Other issues are named in the result as edited.
+- **Nothing is taken away.** Closed issues get no new text and no links. Issues that left the plan are named. An issue that is gone from
+  the repo is named and not created again. Links are added and never removed. A link that GitHub refuses with 422, or a ticket that is
+  below another epic of the plan, is named as not linked.
+- **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval.
+- **Dry run.** It reads from GitHub, returns the same lists and writes neither to GitHub nor to the session. New issues have the
+  number 0, and what GitHub would refuse is not known yet.
+- **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
+  references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
 
 ## HTTP
 
