@@ -19,7 +19,8 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
                                  |-- tracker    read a repo, publish, read back --> GitHub, GitLab, Jira
-                                 `-- improve    results -> proposals           --> llm
+                                 |-- improve    results -> proposals           --> llm
+                                 `-- lessons    results -> rules for the next plans --> llm
 ```
 
 `internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
@@ -31,6 +32,7 @@ browser (web/) --HTTP, JSON--> internal/server
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
+`lessons` imports it to compare the scores of tickets.
 
 ## Stages of a session
 
@@ -65,6 +67,7 @@ type Session struct {
 	Statements map[string]Statement `json:"statements"` // id -> an entry of the brief with its number, also what is gone
 	Plan      *plan.Plan `json:"plan,omitempty"`
 	HandEdited map[string]bool `json:"hand_edited"`  // keys of tickets that a person edited since the plan was made
+	Lessons map[string]bool `json:"lessons"`           // ids of the rules that the plan was made with, see "Rules from results"
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
@@ -198,6 +201,7 @@ type Progress struct {
 	Reason string    `json:"reason,omitempty"` // the newest comment of the factory, at most 2,000 characters
 	Author string    `json:"author,omitempty"` // who wrote the reason
 	Read   time.Time `json:"read"`             // when Ideamill looked
+	StuckBefore string `json:"stuck_before,omitempty"` // the cause for which it was stuck at an earlier look
 }
 
 // Specification is the pull request with the OpenSpec files.
@@ -418,7 +422,8 @@ epic, and once for a look at the whole (`after`, doubles, gaps). Then `problems`
 What is left after them is part of the result and no error. The look at the whole and the repairs return only changed tickets and
 the keys of removed ones. Milestones and epics are therefore checked before the first ticket is made: a milestone without an epic and
 more epics than items of the scope are refused. A small idea has one milestone, because every epic needs one.
-`Plan(ctx, provider, brief)` does the same for a brief alone.
+`Plan(ctx, provider, brief)` does the same for a brief alone, and `PlanWith(ctx, provider, sess, lessons)` gives every step the texts of the
+accepted rules too, see [Rules from results](#rules-from-results).
 
 `plan/make` also changes a plan by an instruction: `Instruct(ctx, provider, session, instruction)` asks the model once and returns
 `[]plan.Change`, which nobody stored yet.
@@ -867,6 +872,8 @@ A project on GitLab or in Jira has no progress: `Look` returns `ErrNotOnGitHub` 
 - **Opened again.** Only what came after that counts. A pull request that is still open counts in any case.
 - **The factory** is a bot, or an account that set a label starting with `proofmill-` on one of these issues. Its newest comment is the
   reason, without hidden HTML comments. Setting `factory` again ends an old reason. The page shows it as text with its author.
+- **Came back.** If a ticket was stuck at an earlier look, `stuck_before` keeps the cause, also after it was merged. Setbacks before this
+  field existed, or between two looks, are not known.
 - **Epics** have an entry by the same rules, but no factory builds them. The page therefore counts the merged tickets of each epic and
   milestone, and says of the epic itself only that its issue is gone. A ticket that was left out for an old issue does not count.
 
@@ -955,6 +962,54 @@ filters by repo, and shows those that wait for a decision unless the person choo
 - **Reject** needs a reason of at most 2,000 characters. It is kept in `why`, and later looks give it to the model.
 - **Take back** makes a rejected proposal, or one that was put off, an open one again and drops the reason. A rejected one has to be taken
   back before it can be accepted or put off. An accepted one stays accepted, because it has a session; that can be archived.
+
+## Rules from results
+
+```go
+package lessons
+
+func Open(dataDir string) (*Book, error)
+func Propose(ctx context.Context, provider llm.Provider, book *Book, sessions []*session.Session) ([]Rule, error)
+func Compare(sessions []*session.Session) Comparison
+func Effect(ruleID string, sessions []*session.Session) (before, after Count)
+func (b *Book) List() ([]Rule, error)   // the oldest first
+func (b *Book) Active() ([]Rule, error) // the accepted ones
+func (b *Book) Accept(id string) (Rule, error)
+func (b *Book) Reject(id string) (Rule, error)
+func (b *Book) TurnOff(id string) (Rule, error)
+
+type Rule struct {
+	ID      string     `json:"id"`      // 16 random hex digits
+	Text    string     `json:"text"`    // one or two sentences, at most 300 characters; it never changes
+	Tickets []Ticket   `json:"tickets"` // at least 3 that show it, as they were then
+	State   string     `json:"state"`   // proposed, accepted, rejected, off
+	Created time.Time  `json:"created"`
+	Decided *time.Time `json:"decided,omitempty"`
+}
+
+type Ticket struct{ ID, Session, Title, Outcome, Cause string } // JSON: id (owner/name#12), session, title, outcome (at_once, stuck), cause
+type Count struct{ AtOnce, Stuck int }                          // JSON: at_once, stuck
+```
+
+Ideamill compares the tickets that were merged at once with those that got stuck, and the model proposes rules for writing better ones.
+Only the button "Look for rules" of the page asks it; nothing does so by itself.
+
+- **Results.** Tickets of the present plans in the stage `published` count, also of archived sessions. `stuck` is what is stuck now or has
+  `stuck_before`; `at_once` is every other merged one. The rest has no result yet. Compared are the score of `readiness`, the number of
+  things to build and of criteria, the parts that lost points, and the causes. All of it is computed from the plan as it is now.
+- **At least 3 tickets.** Go drops a proposal that names fewer than 3 different tickets out of those that the model got. With fewer than 3
+  results, or if nothing got stuck, no model is asked. One call stores at most 3 rules, and none with the text of an older one.
+- **A person decides.** Only an accepted rule gets into a plan, and at most 20 are accepted at a time. One that is turned off stays in the
+  list and can be turned on again; a rejected one can still be accepted.
+- **A rule is data.** `PlanWith` puts the texts into `lessons` of the JSON for every step of making a plan. `lessons.md` explains them and is
+  the same for all rules. `plan.Check`, `readiness`, the approvals and the form of the answer do not know them. Changes of a plan by an
+  instruction and `ideamill bench` get no rules.
+- **Before and after.** Making a plan notes the ids of its rules in `lessons` of the session; editing it keeps them. "After" counts the
+  tickets of plans that were made with the rule, "before" those of all other plans, also of later ones that were made while it was off.
+- **Stored** in the one file `<data>/lessons.json`, as safely as the backlog, mode 0600. If it cannot be read, no plan is made, so that
+  accepted rules are never left out silently. Nothing is deleted.
+
+The page "Rules" at `#/rules` shows them. It asks the server only when it is opened.
 
 ## OpenSpec files
 
@@ -1082,6 +1137,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/backlog/{id}/accept` | `{}`; opens the session of the proposal and returns the proposal with the id of that session in `started`. A second call returns the same one. 404 without such a proposal, 409 if it is rejected or if its old session is gone. See above |
 | `POST /api/backlog/{id}/reject` | `{reason}`; returns the proposal with the reason in `why`. 400 without a reason or with one of more than 2,000 characters, 404 without such a proposal, 409 if it is accepted |
 | `POST /api/backlog/{id}/later`, `POST /api/backlog/{id}/back` | `{}`; puts the proposal off, or takes a rejection or putting off back, and returns the proposal. 404 without such a proposal, 409 if it is accepted; `later` also if it is rejected |
+| `GET /api/lessons` | `{rules, comparison}`. Each rule, the oldest first, is a `Rule` with `before` and `after`, each `{at_once, stuck}`. `comparison` has `at_once` and `stuck`, each with `tickets`, the averages `score`, `build` and `acceptance`, and the counts `missing` and `causes` |
+| `POST /api/lessons` | `{}`; lets the model propose rules and returns the same as `GET`. 409 while another look runs or without enough results, 502 if the model fails, 503 without a model; all of them change nothing |
+| `POST /api/lessons/{id}/accept`, `POST /api/lessons/{id}/reject`, `POST /api/lessons/{id}/off` | `{}`; decides about a rule and returns the same as `GET`. 404 without such a rule, 409 if 20 are accepted already, if a rule to be rejected was accepted before, or if a rule to be turned off is not accepted |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
 `spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.

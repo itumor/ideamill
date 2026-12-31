@@ -97,12 +97,26 @@ func look(ctx context.Context, client ProgressClient, s Session) (*session.Sessi
 			}
 		}
 		for key, p := range progress {
-			if !v.Progress[key].Read.After(p.Read) { // a later look can be faster
-				v.Progress[key] = p
-			}
+			v.Progress[key] = newest(v.Progress[key], p)
 		}
 		return nil
 	})
+}
+
+// newest returns the later of what is stored and what was just read, because a later look can be faster. It keeps in mind
+// that the earlier one was stuck.
+func newest(stored, read session.Progress) session.Progress {
+	earlier, later := stored, read
+	if stored.Read.After(read.Read) {
+		earlier, later = read, stored
+	}
+	if later.StuckBefore == "" {
+		later.StuckBefore = earlier.StuckBefore
+	}
+	if earlier.State == session.ProgressStuck {
+		later.StuckBefore = earlier.Cause
+	}
+	return later
 }
 
 // progressReader has everything that was read, so that the rules need no call.
