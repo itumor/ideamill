@@ -146,7 +146,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 
 | Call | Does |
 |---|---|
-| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool}`; `speech` is true when the whisper.cpp server answers |
+| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic"}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
@@ -164,9 +164,16 @@ Each part registers its own routes in its own file of `internal/server`, so that
 ## Settings
 
 Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
-(`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--model` (`IDEAMILL_MODEL`), `--whisper`
+(`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
+(empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`; without them `serve` does not start and names what is missing.
+
+`--llm-url` is the address of the server for `--llm openai`, such as `http://localhost:11434/v1` for Ollama. Empty means
+`https://api.openai.com/v1`. `OPENAI_API_KEY` belongs to the scheme, host and port of this address and goes nowhere else: redirects are
+not followed and no proxy is used. With a key, plain `http` is only allowed to `localhost` or a loopback IP. A local server needs no key.
+The page says that the words for the model stay on this machine only for `fake`, and for `openai` at `localhost` or a loopback IP. An
+Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so the page names that host.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.

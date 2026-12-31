@@ -61,6 +61,7 @@ func serveConfig(args []string, getenv func(string) string, out io.Writer) (serv
 	setting(&cfg.Listen, "listen", "IDEAMILL_LISTEN", "127.0.0.1:8480", "`address` on which the page is served")
 	setting(&cfg.Data, "data", "IDEAMILL_DATA", "./data", "`folder` of the sessions")
 	setting(&cfg.LLM, "llm", "IDEAMILL_LLM", "claude", "`name` of the model provider: claude or fake")
+	setting(&cfg.LLMURL, "llm-url", "IDEAMILL_LLM_URL", "", "`address` of the server for --llm openai, such as http://localhost:11434/v1; empty means https://api.openai.com/v1")
 	setting(&cfg.Model, "model", "IDEAMILL_MODEL", "", "`name` of the model; with --llm fake the path of the file with the answers")
 	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
 	const remoteEnv = "IDEAMILL_WHISPER_REMOTE"

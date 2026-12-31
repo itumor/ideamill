@@ -41,6 +41,7 @@ type Config struct {
 	Listen  string // host:port
 	Data    string // folder of the sessions
 	LLM     string // name of the model provider, empty for claude
+	LLMURL  string // address of the server for openai, empty for OpenAI itself
 	Model   string // name of the model, or the file of answers for the provider fake
 	Whisper string // address of the whisper.cpp server, empty for no speech
 
