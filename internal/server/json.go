@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 )
 
 // maxBody is the limit of a request body unless a route sets another one.
@@ -25,9 +26,10 @@ func limitBody(limit int64, next http.Handler) http.Handler {
 	})
 }
 
-// readJSON reads the body into v. If it returns false, the error is answered.
+// readJSON reads the body into v and refuses fields that v does not have. If it returns false, the error is answered.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
 	err := dec.Decode(v)
 	if err == nil {
 		// Nothing but space may follow the value.
@@ -38,10 +40,21 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
 		writeTooLarge(w, tooLarge.Limit)
+	} else if field, ok := unknownField(err); ok {
+		writeError(w, http.StatusBadRequest, "Leave out the unknown field "+field+".")
 	} else {
 		writeError(w, http.StatusBadRequest, "Send one valid JSON value of the documented form.")
 	}
 	return false
+}
+
+// unknownField returns the quoted name of the field that the decoder refused.
+// The package json has no error type for it.
+func unknownField(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	return strings.CutPrefix(err.Error(), "json: unknown field ")
 }
 
 func writeTooLarge(w http.ResponseWriter, limit int64) {

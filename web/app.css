@@ -5,6 +5,10 @@
   --text: #1b1f24;
   --quiet: #57606a;
   --line: #d3d9e0;
+  --edge: #6e7781;
+  --accent: #1d5fa8;
+  --on-accent: #ffffff;
+  --problem: #b3261e;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -14,11 +18,24 @@
     --text: #e8ebef;
     --quiet: #a3adb8;
     --line: #353c45;
+    --edge: #8b949e;
+    --accent: #8ab8f0;
+    --on-accent: #14171b;
+    --problem: #ff9c94;
   }
 }
 
 * {
   box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }
 
 body {
@@ -82,8 +99,83 @@ nav h2 {
   color: var(--quiet);
 }
 
-#sessions:not(:empty) + .empty {
-  display: none;
+#sessions a {
+  display: block;
+  padding: 0.375rem 0.5rem;
+  border-left: 3px solid transparent;
+  color: inherit;
+  text-decoration: none;
+}
+
+#sessions a:hover {
+  text-decoration: underline;
+}
+
+#sessions a[aria-current] {
+  border-left-color: var(--accent);
+  background: var(--back);
+  font-weight: 600;
+}
+
+#sessions time {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+button,
+input {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.375rem;
+  background: var(--back);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+input {
+  width: 100%;
+}
+
+label {
+  display: block;
+}
+
+form {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  margin: 1rem 0;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#new-idea {
+  width: 100%;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#sessions-title {
+  margin: 1rem 0 0.5rem;
+}
+
+#problem {
+  margin: 0;
+  color: var(--problem);
+}
+
+#problem:not(:empty) {
+  margin-bottom: 1rem;
 }
 
 /* On a phone the list stands above the main area. */

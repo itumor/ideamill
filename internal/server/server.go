@@ -18,7 +18,10 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
+
+	"github.com/itumor/ideamill/internal/session"
 )
 
 const (
@@ -45,6 +48,9 @@ type Server struct {
 	cfg  Config
 	mux  *http.ServeMux
 	self self
+
+	storeMu sync.Mutex     // guards store
+	store   *session.Store // use sessions() to get it
 }
 
 var parts []func(*Server)
