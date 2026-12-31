@@ -18,8 +18,10 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
 )
 
@@ -51,6 +53,9 @@ type Server struct {
 	self self
 
 	speech *speech.Client // nil without a whisper server
+
+	storeMu sync.Mutex     // guards store
+	store   *session.Store // use sessions() to get it
 }
 
 var parts []func(*Server)
