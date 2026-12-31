@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "reasons", "open_points", "settled", "replaced", "brief"],
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "reasons", "open_points", "settled", "replaced", "proposal", "brief"],
   "properties": {
     "say": { "type": "string", "description": "The answer to the person, without the questions" },
     "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
@@ -14,11 +14,16 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["title", "text", "recommended"],
+        "required": ["title", "text", "recommended", "asks_for"],
         "properties": {
           "title": { "type": "string" },
           "text": { "type": "string" },
-          "recommended": { "type": "string", "description": "The answer that a yes accepts" }
+          "recommended": { "type": "string", "description": "The answer that a yes accepts" },
+          "asks_for": {
+            "type": "array",
+            "description": "The parts of proposal that this question asks for; mostly empty",
+            "items": { "type": "string", "enum": ["needs", "success", "depends", "impact", "alternatives"] }
+          }
         }
       }
     },
@@ -83,15 +88,93 @@
     },
     "replaced": {
       "type": "array",
-      "description": "Confirmed statements of the brief that new_message changes or takes back; mostly empty",
+      "description": "Confirmed statements of the brief that new_message changes or takes back, and entries of proposal that it takes back; mostly empty",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["old", "new", "quote"],
         "properties": {
-          "old": { "type": "string", "description": "The statement as it stands in the brief you received, word for word; of a decision its what" },
+          "old": { "type": "string", "description": "The statement as it stands in the brief you received, word for word; of a decision its what; of an entry of proposal the name of the part, a colon, a space and its text" },
           "new": { "type": "string", "description": "The new text, word for word as in the brief you return; empty if the statement goes away" },
           "quote": { "type": "string", "description": "Word-for-word quote of new_message that asks for the change" }
+        }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "description": "What the specification needs beside the brief; a part that is not known yet is empty",
+      "additionalProperties": false,
+      "required": ["needs", "success", "depends", "impact", "alternatives"],
+      "properties": {
+        "needs": {
+          "type": "array",
+          "description": "Who uses it and what they need it for",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "why_not", "said"],
+            "properties": {
+              "text": { "type": "string", "description": "One entry that can be understood alone, or exactly: There is none" },
+              "why_not": { "type": "string", "description": "Always empty here" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the entry; empty if you assumed it" }
+            }
+          }
+        },
+        "success": {
+          "type": "array",
+          "description": "How success is measured, each with a number, a date or something that a person can observe",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "why_not", "said"],
+            "properties": {
+              "text": { "type": "string", "description": "One entry that can be understood alone, or exactly: There is none" },
+              "why_not": { "type": "string", "description": "Always empty here" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the entry; empty if you assumed it" }
+            }
+          }
+        },
+        "depends": {
+          "type": "array",
+          "description": "What it depends on",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "why_not", "said"],
+            "properties": {
+              "text": { "type": "string", "description": "One entry that can be understood alone, or exactly: There is none" },
+              "why_not": { "type": "string", "description": "Always empty here" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the entry; empty if you assumed it" }
+            }
+          }
+        },
+        "impact": {
+          "type": "array",
+          "description": "What changes for what exists already",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "why_not", "said"],
+            "properties": {
+              "text": { "type": "string", "description": "One entry that can be understood alone, or exactly: There is none" },
+              "why_not": { "type": "string", "description": "Always empty here" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the entry; empty if you assumed it" }
+            }
+          }
+        },
+        "alternatives": {
+          "type": "array",
+          "description": "What was decided against",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text", "why_not", "said"],
+            "properties": {
+              "text": { "type": "string", "description": "One entry that can be understood alone, or exactly: There is none" },
+              "why_not": { "type": "string", "description": "Why it was decided against" },
+              "said": { "type": "string", "description": "Word-for-word quote of the person that proves the entry; empty if you assumed it" }
+            }
+          }
         }
       }
     },

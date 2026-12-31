@@ -122,6 +122,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Specs:          map[string]plan.Spec{},
 		LastScenarios:  map[string]int{},
 		Feedback:       map[string]Feedback{},
+		Proposal:       map[string][]ProposalEntry{},
 		Start:          start,
 	}
 	if err := s.write(sess); err != nil {

@@ -11,7 +11,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
                                  |-- requirements  criteria of a plan -> requirements with scenarios --> llm
-                                 |-- readiness  score of a ticket, no model
+                                 |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -26,7 +26,7 @@ browser (web/) --HTTP, JSON--> internal/server
 `server.ProviderFor` and passes it on.
 
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
-`plan/make` also imports `readiness`, because it sends weak tickets back to the model.
+`plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
 
 ## Stages of a session
 
@@ -73,7 +73,14 @@ type Session struct {
 	Specs     map[string]plan.Spec `json:"specs"`    // plan_sha256 -> the requirements of that plan; only the entry of the present plan counts; never nil
 	LastScenarios map[string]int   `json:"last_scenarios"` // R1 -> the highest number that a scenario of it ever had; never nil
 	Feedback  map[string]Feedback  `json:"feedback"` // F1, F2 and so on -> what a person said about the published result; never nil
+	Proposal  map[string][]ProposalEntry `json:"proposal"` // needs, success, depends, impact, alternatives -> its entries; never nil
 	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
+}
+
+// ProposalEntry is one entry of a part, see "The proposal" below. "There is none" is an entry too.
+type ProposalEntry struct {
+	Text   string `json:"text"`
+	WhyNot string `json:"why_not,omitempty"` // only of an alternative
 }
 
 // Start is an accepted proposal as it was when its session was opened. Nothing in it is a word of the person.
@@ -428,6 +435,25 @@ The model gets it as data in `mode`, and `interview` checks the rules in Go. An 
   message of the person. In `autonomous` a contradiction names an open point instead of a question.
 - No mode publishes without an approval.
 
+### The proposal
+
+A specification also says who needs it, how success is measured, what it depends on, what it changes for what exists, and what was
+decided against. An answer of the interview may have these parts in `proposal`; they are stored in `proposal` of the session.
+
+- **A part replaces the stored one only if it has an entry.** An answer without `proposal`, or with an empty part, leaves what is stored.
+- **An entry can be taken back** without another in its place. The answer leaves the part empty, and `replaced` names "part: text" with
+  an empty `new` and a quote of the new message. An assumption also goes away when the answer has a `proposal` and drops it from
+  `brief.assumptions`, unless it became a decision. A part without any entry left is missing again.
+- **Proof.** A new entry quotes the person in `said`, or stands in `brief.assumptions` as "part: text". So the rules of the mode for
+  assumptions hold for it, and the page lets the person confirm or correct it.
+- **Success can be measured.** `readiness.NotMeasurable` refuses a criterion with a vague word, such as "better" or "fast", unless it
+  has a number, a date or an example. The words are English and a net only: a sentence without such a word counts as something to observe.
+- **"There is none"** is an answer. It is stored as the only entry of its part, in this wording in every language, and needs no number.
+- **One question.** A question names in `asks_for` the parts that it asks for. Two such questions in a round are refused, and so is one
+  for a part that has an entry. The question counts in the limit of the mode. That it comes once in the whole talk is a rule of the
+  prompt only. In `autonomous` a `ready` answer with a `proposal` must leave no part empty.
+- **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It blocks nothing.
+
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 
 ## Reading a repo
@@ -744,8 +770,9 @@ filters by repo, and shows those that wait for a decision unless the person choo
 [format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. The package writes nothing to the disk or into a repo.
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
-- **With a specification** the server calls `openspec.SpecFiles(sessionID, brief, plan, spec, statements)` instead, with the result of
-  `plan.Complete`; the download, the pull request and the new repo all do. See below. The next two points are about a plan without one.
+- **With a specification** the server calls `openspec.SpecFilesWithProposal(sessionID, brief, plan, spec, statements, proposal)` instead,
+  with the result of `plan.Complete`; the download, the pull request and the new repo all do. `SpecFiles` is the same without a proposal.
+  See below. The next two points are about a plan without a specification.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
   becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
   "Y when X" counts only if Y is surely complete without the rest: in "A person can set when the mail is sent" there is no condition.
@@ -762,7 +789,10 @@ The files of a plan with a specification:
   `THEN`; each further one of a kind is `AND`. Names have no numbers. A plain text that gets too long only because `<` is written as
   `&lt;` becomes the sentence that points to its scenario.
 - **`tasks.md`** has the requirements and the groups that it waits for in the heading of each group: `## 3. Title (key) (R1, R4), waits for 1, 2`.
-- **`design.md`** says it in a sentence if the change has more than 10 requirements. That is no error.
+- **`proposal.md`** has the needs and the success criteria of the session's `proposal` below Why, and its dependencies and impact below
+  Impact, with the constraints, assumptions and risks of the brief. If `proposal` has no entry, the file is that of the brief and the plan.
+- **`design.md`** has the rejected alternatives with their reasons below Decisions. It says it in a sentence if the change has
+  more than 10 requirements. That is no error.
 - **`traceability.md`** is a table with one row for each scenario: statement, requirement, scenario, ticket and test. The statements are the
   ones in `from` of the requirement; `-` stands for what is not known.
 - **`openspec.CheckSpecFiles`** is the check of these files, with the limits of `Check`. It also wants one number for each requirement,
