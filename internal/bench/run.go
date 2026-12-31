@@ -13,11 +13,12 @@ import (
 	"github.com/itumor/ideamill/internal/openspec"
 	"github.com/itumor/ideamill/internal/plan"
 	makeplan "github.com/itumor/ideamill/internal/plan/make"
+	"github.com/itumor/ideamill/internal/requirements"
 	"github.com/itumor/ideamill/internal/session"
 )
 
-// caseTimeout is for the interview and the plan of one case together.
-const caseTimeout = 45 * time.Minute
+// caseTimeout is for the interview, the plan and the requirements of one case together.
+const caseTimeout = 75 * time.Minute
 
 // Run runs the cases one after the other. A nil provider means the recorded answers of each case. A case that fails
 // is no error: its result says why and has no measures. Only the end of ctx stops the run.
@@ -101,8 +102,12 @@ func produce(ctx context.Context, c Case, provider llm.Provider) (product, error
 		return product{}, err
 	}
 	made.plan = result.Plan
-	made.spec = plan.Complete(made.plan, plan.Spec{})
-	made.files, made.filesErr = openspec.Files(sess.ID, sess.Brief, made.plan)
+	sess.Plan = &made.plan
+	// The specification is complete also after an error, but its plain requirements would hide that the model failed.
+	if made.spec, err = requirements.Write(ctx, provider, sess); err != nil {
+		return product{}, err
+	}
+	made.files, made.filesErr = openspec.SpecFiles(sess.ID, sess.Brief, made.plan, made.spec, sess.Statements)
 	return made, nil
 }
 
