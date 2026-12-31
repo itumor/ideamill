@@ -12,7 +12,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
-                                 |-- tracker    read a repo, publish, read back --> GitHub
+                                 |-- tracker    read a repo, publish, read back --> GitHub, GitLab
                                  `-- improve    results -> proposals           --> llm
 ```
 
@@ -42,7 +42,7 @@ type Session struct {
 	Title     string    `json:"title"`
 	Stage     string    `json:"stage"`
 	Mode      string    `json:"mode"`            // guided, assisted, autonomous
-	Repo      string    `json:"repo,omitempty"`  // owner/name of the target
+	Repo      string    `json:"repo,omitempty"`  // owner/name on GitHub, host/group/project on GitLab
 	Archived  bool      `json:"archived,omitempty"`
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
@@ -103,7 +103,7 @@ type Fact struct{ What, File string }                               // JSON: wha
 type Issue struct {
 	Repo    string `json:"repo"`
 	Number  int    `json:"number"` // 0 while nobody knows whether the issue was created
-	ID      int64  `json:"id"`     // links need it; it is not the number
+	ID      int64  `json:"id"`     // links need it; not the number on GitHub, the number again on GitLab
 	Hash    string `json:"sha256"` // of the title and body that Ideamill wrote last
 	Sending string `json:"sending_sha256,omitempty"` // of a text that is being written; stored before it is sent
 }
@@ -311,7 +311,8 @@ type Session struct {
 }
 ```
 
-`Client` is the part of `*github.Client` that publishing needs. `Publish` works in this order: labels, epics, tickets in the waves of
+`Client` is the interface that `*github.Client` and `*gitlab.Client` share. The types and kinds of errors in it are in `tracker/issue`, which
+imports nothing of Ideamill. `Publish` works in this order: labels, epics, tickets in the waves of
 `plan.Order`, sub-issues, "blocked by", and at the end the stage `published`.
 
 - **Refused before any call**, unless the stage is `approved` or `published` and the hash of the present plan is in `approvals`. Also
@@ -333,11 +334,27 @@ type Session struct {
   tickets that wait for it name the old issue under "Waits for" and get the link to it, unless it is closed. `link` creates the ticket
   with the old issue under "Looks like". The choice is stored in `doubles` of the session. It lapses for good when the title or the goal
   of the ticket or the repo changes, and it is ignored when the old issue is no longer in the repo.
-- **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval, see below.
-- **Dry run.** It reads from GitHub, returns the same lists and writes neither to GitHub nor to the session. New issues have the
-  number 0, and what GitHub would refuse is not known yet.
+- **Labels** are `ideamill-epic` and `ideamill-ticket`, on GitLab `epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval, see below.
+- **Dry run.** It reads from the tracker, returns the same lists and writes neither there nor to the session. New issues have the
+  number 0, and what the tracker would refuse is not known yet.
 - **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
   references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
+
+### GitLab
+
+`tracker/gitlab` uses the [REST API v4](reference/gitlab-api.md) of GitLab.com or of a server of one's own. No call was tried on a real server yet.
+
+- **The name of the repo decides.** `owner/name` is on GitHub. A project on GitLab is written `host/group/project`, with any number of groups
+  inside groups; the host, with its port and path if there are any, is that of `--gitlab-url`. So no switch is needed, and numbers of two
+  trackers never mix. `issue.IsGitLab` holds the rule. A host has a dot or a port, or is `localhost`; write `gitlab:443` for a short name.
+- **An epic is an issue with the label `epic`**, because real epics need a paid plan. Tickets are linked to it, and to the tickets that they
+  wait for, with links of the kind `relates_to`. These have no direction, so the text says what a ticket waits for. A ticket that moves to
+  another epic gets a second link, and the old one stays.
+- **Texts.** Every `@`, `#`, `!`, `&`, `~`, `%` and `$` before a word gets a zero-width space, and so does a `/` at the start, which would be a
+  quick action such as `/close`. A title has at most 255 characters. The texts for GitHub do not change.
+- **The token** goes only to the scheme, host and port of `--gitlab-url`. Certificates are always checked; `--gitlab-ca` adds one.
+- **Who can read it.** Only the visibility `public` counts as public. `internal` does not.
+- A project is only chosen: its files and issues are not read for the interview. It is never released to Proofmill.
 
 ## Release to Proofmill
 
@@ -352,7 +369,7 @@ The release is the second approval: without it no ticket gets a label that start
 the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`. Epics are never released.
 
 - **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
-  repo is the one shown, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
+  repo is the one shown and on GitHub, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
 - **`factory` is the last write for each ticket**, in a call of its own. Before it the labels are created in the repo and `after:KEY` is
   added for every key in `after`. The tickets go in the waves of `plan.Order`. A break before `factory` starts nothing.
 - **Released** is what has the label `factory`, `proofmill-review` or `proofmill-done`, or is closed. This is read from GitHub each time
@@ -391,7 +408,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
-| `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
+| `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
@@ -400,8 +417,8 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
-| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
-| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab server, or while it is being published; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
@@ -416,7 +433,8 @@ The page shows each proposed change with what is there now and what would be the
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
 proposals that belong to another plan than the saved one.
 
-`publish` reads the repo anew each time: `public` is true if GitHub says `private: false`, and an answer without that field is an error. The time
+`publish` reads the repo anew each time: `public` is true if GitHub says `private: false` or GitLab `visibility: public`, and an answer without
+that field is an error. The time
 limit grows with the plan: 5 minutes, and 3 seconds for each label, issue and link. The call ends when the browser goes away. The page shows the
 dry run first, says who can read the text, and creates nothing before it has shown both for the present plan and repo. While it works it reads
 the session every 2 seconds; an issue with a number is done, and a ticket that was left out is not counted. For each double the dry run shows
@@ -431,7 +449,8 @@ disk; the session keeps its text as a message of the person.
 Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
-(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`).
+Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
 
@@ -441,8 +460,12 @@ not followed and no proxy is used. With a key, plain `http` is only allowed to `
 The page says that the words for the model stay on this machine only for `fake`, and for `openai` at `localhost` or a loopback IP. An
 Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so the page names that host.
 
+`--gitlab-url` is the address of the GitLab server; empty means `https://gitlab.com`. Plain `http` is only allowed to `localhost` or a loopback IP.
+`--gitlab-ca` is a PEM file with the private certificate of that server, trusted beside those of the system. `serve` does not start with an
+address or a file that it cannot use.
+
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 

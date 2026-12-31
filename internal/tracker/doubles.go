@@ -10,7 +10,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
-	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 // Double is an issue that looks like a ticket of the plan that has no issue yet.
@@ -42,7 +42,7 @@ func (p *publisher) compare() {
 	if len(tickets) == 0 {
 		return
 	}
-	var open []github.Issue
+	var open []issue.Issue
 	for _, issue := range p.others {
 		if issue.State != "closed" {
 			open = append(open, issue)
@@ -74,7 +74,7 @@ func (p *publisher) compare() {
 
 // choice returns what a person chose for a ticket, with the old issue. It is create if nobody chose, and
 // if the choice does not hold any more: the ticket or the repo changed, or the old issue is gone.
-func (p *publisher) choice(t plan.Ticket) (string, *github.Issue) {
+func (p *publisher) choice(t plan.Ticket) (string, *issue.Issue) {
 	double, ok := p.session.Double(t)
 	if !ok || double.Choice != session.ChoiceLeave && double.Choice != session.ChoiceLink {
 		return session.ChoiceCreate, nil
@@ -93,7 +93,7 @@ func (p *publisher) body(t plan.Ticket) string {
 	if choice, old := p.choice(t); choice == session.ChoiceLink {
 		like = append(like, fmt.Sprintf("#%d", old.Number))
 	}
-	return ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions, like...)
+	return p.kind.ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions, like...)
 }
 
 // text holds the words of a title, and those of the title and the goal.

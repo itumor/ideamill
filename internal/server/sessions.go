@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/itumor/ideamill/internal/session"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const (
@@ -17,7 +18,9 @@ const (
 	maxTitle    = 200 // characters; the page has the same limit
 )
 
-// repoName is owner/name. The name "." or ".." is refused separately.
+const howToWriteRepo = "Write the repo as owner/name, or a project on GitLab as gitlab.com/group/project."
+
+// repoName is owner/name on GitHub. The name "." or ".." is refused separately.
 var repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
 
 func init() {
@@ -189,8 +192,9 @@ func checkSession(title, mode, repo *string) string {
 		}
 	}
 	if repo != nil && *repo != "" {
-		if !repoName.MatchString(*repo) || strings.HasSuffix(*repo, "/.") || strings.HasSuffix(*repo, "/..") {
-			return "Write the repo as owner/name."
+		onGitHub := repoName.MatchString(*repo) && !strings.HasSuffix(*repo, "/.") && !strings.HasSuffix(*repo, "/..")
+		if !onGitHub && !issue.IsGitLab(*repo) {
+			return howToWriteRepo
 		}
 	}
 	return ""

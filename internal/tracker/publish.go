@@ -14,46 +14,27 @@ import (
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
-	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 // The labels of published issues. None of them starts a factory: that is a second approval.
 const (
 	LabelEpic   = "ideamill-epic"
 	LabelTicket = "ideamill-ticket"
+
+	labelEpicGitLab = "epic" // on GitLab, whose own epics need a paid plan
 )
 
-var labels = []github.Label{
-	{Name: LabelEpic, Color: "5319e7", Description: "Epic of a plan made with Ideamill"},
-	{Name: LabelTicket, Color: "0e8a16", Description: "Ticket of a plan made with Ideamill"},
-}
-
 var (
-	// ErrNotApproved means that nobody approved the present plan. GitHub was not called.
+	// ErrNotApproved means that nobody approved the present plan. The tracker was not called.
 	ErrNotApproved = errors.New("the present plan is not approved")
-	// ErrBusy means that the same session is being published already. GitHub was not called.
+	// ErrBusy means that the same session is being published already. The tracker was not called.
 	ErrBusy = errors.New("this session is being published already")
-	// ErrOtherRepo means that issues of the session are in another repo. GitHub was not called.
+	// ErrOtherRepo means that issues of the session are in another repo. The tracker was not called.
 	ErrOtherRepo = errors.New("issues of this session are in another repo")
 	// ErrChanged means that all issues were written, but that the session changed in the meantime.
 	ErrChanged = errors.New("the plan or the repo was changed while it was published: approve it and publish again")
 )
-
-// Client is what Publish needs of GitHub. *github.Client has it.
-type Client interface {
-	Viewer(ctx context.Context) (github.User, error)
-	ListIssues(ctx context.Context, repo string) ([]github.Issue, error)
-	GetIssue(ctx context.Context, repo string, number int) (github.Issue, error)
-	CreateLabel(ctx context.Context, repo string, label github.Label) error
-	CreateIssue(ctx context.Context, repo string, issue github.NewIssue) (github.Issue, error)
-	EditIssue(ctx context.Context, repo string, number int, change github.IssueChange) (github.Issue, error)
-	ListSubIssues(ctx context.Context, repo string, number int) ([]github.Issue, error)
-	AddSubIssue(ctx context.Context, repo string, parent int, child github.IssueID) error
-	ListBlockedBy(ctx context.Context, repo string, number int) ([]github.Issue, error)
-	AddBlockedBy(ctx context.Context, repo string, number int, blocker github.IssueID) error
-}
-
-var _ Client = (*github.Client)(nil)
 
 // Session is a handle on a stored session. Publish stores the number of each issue through it at once.
 type Session struct {
@@ -88,7 +69,7 @@ type Result struct {
 	Dropped   []Item   `json:"dropped"`    // issues of keys that are no longer in the plan
 	SubIssues []Link   `json:"sub_issues"` // added
 	BlockedBy []Link   `json:"blocked_by"` // added
-	NotLinked []Link   `json:"not_linked"` // links that GitHub does not accept
+	NotLinked []Link   `json:"not_linked"` // links that the tracker does not accept
 	Doubles   []Double `json:"doubles"`    // tickets without an issue that look like an old one, with the choice of the person
 }
 
@@ -121,20 +102,21 @@ type publisher struct {
 	dryRun bool
 
 	session *session.Session // as it was at the start
+	kind    *kind            // of the tracker that has the repo
 	plan    plan.Plan
 	hash    string
 	waves   [][]plan.Ticket
 	stored  map[string]session.Issue // session.Issues, kept up to date
 
 	found   map[string]*found // by key; only issues that exist, or that a dry run would create
-	others  []github.Issue    // the issues of the repo that are not of this session, open and closed
+	others  []issue.Issue     // the issues of the repo that are not of this session, open and closed
 	leftOut map[string]*found // key of a ticket that a person left out -> the old issue
 	result  Result
 }
 
 // found is the issue of a key.
 type found struct {
-	github.Issue
+	issue.Issue
 	missing bool // it has a number, but it is no longer in the repo
 	fresh   bool // created in this run
 }
@@ -159,8 +141,8 @@ func (p *publisher) publish(ctx context.Context) error {
 		return err
 	}
 	for _, e := range p.plan.Epics {
-		body := epicBody(p.session.ID, e, p.plan.Milestones)
-		if err := p.issue(ctx, e.Key, title(e.Title), body, LabelEpic); err != nil {
+		body := p.kind.epicBody(p.session.ID, e, p.plan.Milestones)
+		if err := p.issue(ctx, e.Key, p.kind.title(e.Title), body, p.kind.labelEpic); err != nil {
 			return err
 		}
 	}
@@ -169,7 +151,7 @@ func (p *publisher) publish(ctx context.Context) error {
 			if p.leftOut[t.Key] != nil {
 				continue
 			}
-			if err := p.issue(ctx, t.Key, title(t.Title), p.body(t), LabelTicket); err != nil {
+			if err := p.issue(ctx, t.Key, p.kind.title(t.Title), p.body(t), LabelTicket); err != nil {
 				return err
 			}
 		}
@@ -183,7 +165,7 @@ func (p *publisher) publish(ctx context.Context) error {
 	return p.finish()
 }
 
-// load reads the session and refuses everything that must not reach GitHub.
+// load reads the session and refuses everything that must not reach the tracker.
 func (p *publisher) load() error {
 	sess, err := p.handle.Store.Get(p.handle.ID)
 	if err != nil {
@@ -193,6 +175,7 @@ func (p *publisher) load() error {
 		return fmt.Errorf("%w: there is no plan", ErrNotApproved)
 	}
 	p.session, p.plan, p.hash = sess, *sess.Plan, plan.Hash(*sess.Plan)
+	p.kind = kindOf(sess.Repo)
 	if err := approved(sess, p.hash); err != nil {
 		return err
 	}
@@ -224,22 +207,22 @@ func approved(sess *session.Session, hash string) error {
 // check finds what would make Publish stop in the middle. Epics and tickets share the keys of the session.
 func (p *publisher) check() error {
 	used := map[string]bool{}
-	check := func(kind, key, text, body string) error {
+	check := func(what, key, text, body string) error {
 		switch {
 		case !goodKey.MatchString(key):
-			return fmt.Errorf("the %s key %q may only have small letters, digits and hyphens", kind, key)
+			return fmt.Errorf("the %s key %q may only have small letters, digits and hyphens", what, key)
 		case used[key]:
 			return fmt.Errorf("the key %q is used twice", key)
-		case title(text) == "":
-			return fmt.Errorf("the %s %s has no title", kind, key)
-		case utf8.RuneCountInString(body) > maxBody:
-			return fmt.Errorf("the text of the %s %s is longer than GitHub allows", kind, key)
+		case p.kind.title(text) == "":
+			return fmt.Errorf("the %s %s has no title", what, key)
+		case utf8.RuneCountInString(body) > p.kind.maxBody:
+			return fmt.Errorf("the text of the %s %s is longer than %s allows", what, key, p.kind.name)
 		}
 		used[key] = true
 		return nil
 	}
 	for _, e := range p.plan.Epics {
-		if err := check("epic", e.Key, e.Title, epicBody(p.session.ID, e, p.plan.Milestones)); err != nil {
+		if err := check("epic", e.Key, e.Title, p.kind.epicBody(p.session.ID, e, p.plan.Milestones)); err != nil {
 			return err
 		}
 	}
@@ -269,7 +252,7 @@ func (p *publisher) find(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	byNumber, byKey, own := map[int]github.Issue{}, map[string]github.Issue{}, map[int]bool{}
+	byNumber, byKey, own := map[int]issue.Issue{}, map[string]issue.Issue{}, map[int]bool{}
 	for _, issue := range issues {
 		byNumber[issue.Number] = issue
 		if issue.User.ID != viewer.ID {
@@ -289,10 +272,10 @@ func (p *publisher) find(ctx context.Context) error {
 			continue
 		}
 		own[s.Number] = true
-		if issue, ok := byNumber[s.Number]; ok {
-			p.found[key] = &found{Issue: issue}
+		if there, ok := byNumber[s.Number]; ok {
+			p.found[key] = &found{Issue: there}
 		} else if p.found[key] == nil {
-			p.found[key] = &found{Issue: github.Issue{Number: s.Number, ID: github.IssueID(s.ID)}, missing: true}
+			p.found[key] = &found{Issue: issue.Issue{Number: s.Number, ID: issue.ID(s.ID)}, missing: true}
 		}
 	}
 	for _, issue := range issues {
@@ -309,7 +292,7 @@ func (p *publisher) find(ctx context.Context) error {
 		inPlan[t.Key] = true
 	}
 	for key, f := range p.found {
-		// What was lost with an answer of GitHub is stored now: the number, and that the text arrived.
+		// What was lost with an answer is stored now: the number, and that the text arrived.
 		if !f.missing {
 			before := p.stored[key]
 			s := before
@@ -335,12 +318,12 @@ func (p *publisher) find(ctx context.Context) error {
 func (p *publisher) labels(ctx context.Context) error {
 	needed := map[string]bool{}
 	for _, e := range p.plan.Epics {
-		needed[LabelEpic] = needed[LabelEpic] || p.found[e.Key] == nil
+		needed[p.kind.labelEpic] = needed[p.kind.labelEpic] || p.found[e.Key] == nil
 	}
 	for _, t := range p.plan.Tickets {
 		needed[LabelTicket] = needed[LabelTicket] || p.found[t.Key] == nil && p.leftOut[t.Key] == nil
 	}
-	for _, label := range labels {
+	for _, label := range p.kind.labels() {
 		if !needed[label.Name] {
 			continue
 		}
@@ -358,7 +341,7 @@ func (p *publisher) labels(ctx context.Context) error {
 func (p *publisher) issue(ctx context.Context, key, title, body, label string) error {
 	f, hash := p.found[key], textHash(title, body)
 	if f == nil {
-		return p.create(ctx, key, github.NewIssue{Title: title, Body: body, Labels: []string{label}}, hash)
+		return p.create(ctx, key, issue.New{Title: title, Body: body, Labels: []string{label}}, hash)
 	}
 	if f.missing {
 		p.result.Missing = append(p.result.Missing, item(key, title, f.Issue))
@@ -382,7 +365,7 @@ func (p *publisher) issue(ctx context.Context, key, title, body, label string) e
 		if err := p.store(key, s); err != nil {
 			return err
 		}
-		if _, err := p.client.EditIssue(ctx, p.session.Repo, f.Number, github.IssueChange{Title: &title, Body: &body}); err != nil {
+		if _, err := p.client.EditIssue(ctx, p.session.Repo, f.Number, issue.Change{Title: &title, Body: &body}); err != nil {
 			return err
 		}
 		s.Hash, s.Sending = hash, ""
@@ -409,20 +392,20 @@ func (p *publisher) leave(key string, f *found, hash string) bool {
 	return true
 }
 
-func (p *publisher) create(ctx context.Context, key string, issue github.NewIssue, hash string) error {
+func (p *publisher) create(ctx context.Context, key string, text issue.New, hash string) error {
 	if p.dryRun {
 		p.found[key] = &found{fresh: true}
-		p.result.Created = append(p.result.Created, item(key, issue.Title, github.Issue{}))
+		p.result.Created = append(p.result.Created, item(key, text.Title, issue.Issue{}))
 		return nil
 	}
 	s := session.Issue{Repo: p.session.Repo, Sending: hash}
 	if err := p.store(key, s); err != nil {
 		return err
 	}
-	made, err := p.client.CreateIssue(ctx, p.session.Repo, issue)
+	made, err := p.client.CreateIssue(ctx, p.session.Repo, text)
 	if err != nil {
-		var refused *github.Error
-		if errors.As(err, &refused) && !errors.Is(err, github.ErrOutcomeUnknown) {
+		var refused *issue.Error
+		if errors.As(err, &refused) && !errors.Is(err, issue.ErrOutcomeUnknown) {
 			// Certainly not created, so the session is not bound to this repo.
 			return errors.Join(err, p.forget(key))
 		}
@@ -433,7 +416,7 @@ func (p *publisher) create(ctx context.Context, key string, issue github.NewIssu
 		return err
 	}
 	p.found[key] = &found{Issue: made, fresh: true}
-	p.result.Created = append(p.result.Created, item(key, issue.Title, made))
+	p.result.Created = append(p.result.Created, item(key, text.Title, made))
 	return nil
 }
 
@@ -444,7 +427,7 @@ func (p *publisher) waits(t plan.Ticket) []string {
 		if f := p.blocker(key); f != nil && f.Number != 0 {
 			refs = append(refs, fmt.Sprintf("#%d", f.Number))
 		} else {
-			refs = append(refs, markdown(key)) // only before the first call and in a dry run
+			refs = append(refs, p.kind.markdown(key)) // only before the first call and in a dry run
 		}
 	}
 	return unique(refs) // two tickets can be left out for the same issue
@@ -459,8 +442,8 @@ func (p *publisher) blocker(key string) *found {
 }
 
 func (p *publisher) subIssues(ctx context.Context) error {
-	// An issue has one parent at most, so all epics are read before anything is added.
-	parents := map[github.IssueID]string{}
+	// An issue can have one parent at most, so all epics are read before anything is added.
+	parents := map[issue.ID][]string{}
 	for _, e := range p.plan.Epics {
 		f := p.found[e.Key]
 		if f.missing || f.fresh {
@@ -471,7 +454,7 @@ func (p *publisher) subIssues(ctx context.Context) error {
 			return err
 		}
 		for _, child := range children {
-			parents[child.ID] = e.Key
+			parents[child.ID] = append(parents[child.ID], e.Key)
 		}
 	}
 	for _, t := range p.plan.Tickets {
@@ -482,11 +465,11 @@ func (p *publisher) subIssues(ctx context.Context) error {
 		if !epic.linkable() || !child.linkable() {
 			continue
 		}
-		if parent := parents[child.ID]; child.ID != 0 && parent != "" {
-			if parent != t.Epic {
-				link.Reason = "it is a sub-issue of the epic " + parent + ": move it on GitHub"
-				p.result.NotLinked = append(p.result.NotLinked, link)
-			}
+		if has := parents[child.ID]; child.ID != 0 && slices.Contains(has, t.Epic) {
+			continue
+		} else if child.ID != 0 && len(has) > 0 && p.kind.oneParent {
+			link.Reason = "it is a sub-issue of the epic " + has[len(has)-1] + ": move it on GitHub"
+			p.result.NotLinked = append(p.result.NotLinked, link)
 			continue
 		}
 		err := p.link(&p.result.SubIssues, link, func() error {
@@ -505,7 +488,7 @@ func (p *publisher) blockedBy(ctx context.Context) error {
 		if len(t.After) == 0 || p.leftOut[t.Key] != nil || !f.linkable() {
 			continue
 		}
-		var present []github.Issue
+		var present []issue.Issue
 		if !f.fresh {
 			var err error
 			if present, err = p.client.ListBlockedBy(ctx, p.session.Repo, f.Number); err != nil {
@@ -514,7 +497,7 @@ func (p *publisher) blockedBy(ctx context.Context) error {
 		}
 		for _, key := range unique(t.After) {
 			blocker, link := p.blocker(key), Link{From: t.Key, To: key}
-			there := slices.ContainsFunc(present, func(i github.Issue) bool { return i.ID == blocker.ID })
+			there := slices.ContainsFunc(present, func(i issue.Issue) bool { return i.ID == blocker.ID })
 			if there || !blocker.linkable() {
 				continue
 			}
@@ -533,11 +516,11 @@ func (p *publisher) blockedBy(ctx context.Context) error {
 	return nil
 }
 
-// link adds one link. A link that GitHub refuses for good, such as one to a second parent, is named and does not stop the rest.
+// link adds one link. A link that the tracker refuses for good, such as one to a second parent, is named and does not stop the rest.
 func (p *publisher) link(added *[]Link, link Link, add func() error) error {
 	if !p.dryRun {
 		if err := add(); err != nil {
-			var refused *github.Error
+			var refused *issue.Error
 			if !errors.As(err, &refused) || refused.Status != http.StatusUnprocessableEntity {
 				return err
 			}
@@ -590,7 +573,7 @@ func (p *publisher) forget(key string) error {
 	return err
 }
 
-func item(key, title string, issue github.Issue) Item {
+func item(key, title string, issue issue.Issue) Item {
 	return Item{Key: key, Title: title, Number: issue.Number, URL: issue.URL}
 }
 
