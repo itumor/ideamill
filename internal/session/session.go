@@ -71,6 +71,10 @@ type Session struct {
 	// Code has what was found in the code of a repo for the plan, by owner/name; only the entry of Repo
 	// counts. Like Quotes the map is never nil once a session was created, written or read.
 	Code map[string]Code `json:"code"`
+
+	// Specs has the requirements of the plan, by its plan_sha256; only the entry of the present plan
+	// counts. Like Quotes the map is never nil once a session was created, written or read.
+	Specs map[string]plan.Spec `json:"specs"`
 }
 
 // Code is what Ideamill read of the code of a repo, all of it at one commit. The texts of the files are not stored.
@@ -185,7 +189,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress and code into empty maps, in the session too.
+// specifications, new repos, progress, code and specs into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -211,11 +215,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Code == nil {
 		s.Code = map[string]Code{}
 	}
+	if s.Specs == nil {
+		s.Specs = map[string]plan.Spec{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress and code into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code and specs into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -238,6 +245,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Code == nil {
 		s.Code = map[string]Code{}
+	}
+	if s.Specs == nil {
+		s.Specs = map[string]plan.Spec{}
 	}
 	return nil
 }

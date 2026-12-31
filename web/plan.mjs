@@ -166,7 +166,7 @@ export function startPlan(changed) {
   function stateOf(id) {
     if (!states.has(id)) {
       states.set(id, {
-        report: null, // the newest answer about the plan: plan, plan_sha256, approved, problems, scores, waves
+        report: null, // the newest answer about the plan: plan, plan_sha256, spec_sha256, approved, problems, scores, waves
         draft: null, // the plan in the page, with the edits
         base: "", // text of the saved plan that the draft started from
         seen: "", // what the session said when the report was asked for
@@ -189,7 +189,7 @@ export function startPlan(changed) {
   const issueKeys = () => Object.keys(shown.issues ?? {});
   const scope = () => (shown.brief?.in_scope ?? []).filter((item) => item.trim() !== "");
   // Whatever changes the report. Without a change nothing is asked.
-  const signature = (session) => JSON.stringify([session.plan, session.stage, session.approvals, session.brief?.in_scope]);
+  const signature = (session) => JSON.stringify([session.plan, session.stage, session.approvals, session.brief?.in_scope, session.specs]);
 
   function show(session) {
     shown = session;
@@ -310,7 +310,7 @@ export function startPlan(changed) {
     });
   }
 
-  // approve sends the hash of the plan in the page, and only if it is the saved one.
+  // approve sends the hash of the plan in the page and the one of its requirements, and only if it is the saved one.
   function approve() {
     const state = stateOf(shown.id);
     if (!state.report || state.working) return;
@@ -320,7 +320,7 @@ export function startPlan(changed) {
       drawState();
       return;
     }
-    work("Ideamill is storing the approval.", "", (id) => approvePlan(id, state.report.plan_sha256));
+    work("Ideamill is storing the approval.", "", (id) => approvePlan(id, state.report.plan_sha256, state.report.spec_sha256));
   }
 
   // download gets the files of the saved plan, so the edits have to be saved first.
@@ -461,7 +461,7 @@ export function startPlan(changed) {
     if (report.approved) return shown.stage === "published" ? "This plan is approved and published." : "This plan is approved. A change takes the approval back.";
     const n = report.problems.length;
     const now = n ? `${count(n, "error has", "errors have")} to be corrected before you can approve it.` : "You can approve it.";
-    return back ? `The plan changed after the approval, so the approval is taken back. ${now}` : `This plan is not approved yet. ${now}`;
+    return back ? `The plan${report.spec_sha256 ? " or its requirements" : ""} changed after the approval, so the approval is taken back. ${now}` : `This plan is not approved yet. ${now}`;
   }
 
   // draw builds the whole view again and brings the focus back.
