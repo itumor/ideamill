@@ -560,20 +560,24 @@ fieldset label {
   color: var(--on-accent);
 }
 
-#publish {
+#publish,
+#release {
   max-width: 50rem;
   margin-top: 1.5rem;
 }
 
-#publish p {
+#publish p,
+#release p {
   margin: 0.5rem 0;
 }
 
-#publish p:empty {
+#publish p:empty,
+#release p:empty {
   margin: 0;
 }
 
-#publish-view ul {
+#publish-view ul,
+#release ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
 }
@@ -582,8 +586,13 @@ fieldset label {
   font-weight: 600;
 }
 
-#publish-problem {
+#publish-problem,
+#release-problem {
   color: var(--problem);
+}
+
+#release-send {
+  margin-top: 1rem;
 }
 
 main a {

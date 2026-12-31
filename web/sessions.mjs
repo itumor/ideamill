@@ -45,6 +45,10 @@ export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {
 // or only says what it would create. It returns the lists, the repo and whether it is public.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
 
+// releaseTickets gives the tickets with these keys to Proofmill, which can take minutes. It returns
+// {released, already, not_released}: lists of what became of each ticket.
+export const releaseTickets = (id, hash, repo, keys) => call("POST", `${path(id)}/release`, { plan_sha256: hash, repo, keys });
+
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {
   const form = new FormData();

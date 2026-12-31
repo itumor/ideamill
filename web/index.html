@@ -170,6 +170,15 @@
         <p id="publish-working" role="status"></p>
         <p id="publish-problem" role="alert"></p>
       </section>
+      <section id="release" aria-labelledby="release-title" hidden>
+        <h3 id="release-title">Build</h3>
+        <p id="release-help">Proofmill builds the tickets that you choose, in the right order. It needs <code>features.after_labels</code> turned on in its settings; without it a ticket does not wait for the others.</p>
+        <div id="release-view"></div>
+        <button id="release-send" type="button" aria-describedby="release-help">Build with Proofmill</button>
+        <p id="release-working" role="status"></p>
+        <p id="release-problem" role="alert"></p>
+        <div id="release-result"></div>
+      </section>
     </section>
     <p id="done" role="status"></p>
   </main>
