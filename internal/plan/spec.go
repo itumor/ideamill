@@ -62,6 +62,10 @@ type Requirement struct {
 	From      []int      `json:"from"` // numbers of statements
 	Scenarios []Scenario `json:"scenarios"`
 
+	// Edited says that a person corrected it, so no model words it again. It is left out of the JSON otherwise, so
+	// that the hash of a specification without it stays.
+	Edited bool `json:"edited,omitempty"`
+
 	// The rest says what happens to a requirement that the repo has already.
 	Change    string `json:"change,omitempty"`    // one of the kinds below; empty means added
 	Spec      string `json:"spec,omitempty"`      // folder of the capability in openspec/specs; empty means the epic
