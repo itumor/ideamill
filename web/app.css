@@ -635,6 +635,7 @@ fieldset label {
 
 #code,
 #writespec,
+#trace,
 #publish,
 #release,
 #progress,
@@ -646,6 +647,7 @@ fieldset label {
 
 #code p,
 #writespec p,
+#trace p,
 #publish p,
 #release p,
 #progress p,
@@ -656,6 +658,7 @@ fieldset label {
 
 #code p:empty,
 #writespec p:empty,
+#trace p:empty,
 #publish p:empty,
 #release p:empty,
 #progress p:empty,
@@ -683,6 +686,25 @@ fieldset label {
   border-left: 3px solid var(--line);
   background: var(--side);
   white-space: pre-wrap;
+}
+
+#trace-gaps {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+
+#trace-gaps li {
+  margin: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+#trace-gaps p {
+  margin: 0;
+}
+
+#trace-gaps .critical {
+  color: var(--problem);
+  font-weight: 600;
 }
 
 #feedback-form {
@@ -752,6 +774,7 @@ fieldset label {
 
 #code-problem,
 #writespec-problem,
+#trace-problem,
 #newrepo-problem,
 #publish-problem,
 #release-problem,

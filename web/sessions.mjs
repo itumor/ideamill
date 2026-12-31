@@ -48,6 +48,9 @@ export const takeOver = (id, hash, changes) => call("POST", `${path(id)}/plan/ch
 export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new URLSearchParams({ plan_sha256: hash })}`, plan);
 // readReadiness returns the saved plan with its hash, errors, scores and waves.
 export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
+// readTrace returns {plan_sha256, spec_sha256, links, gaps, needed, covered}: how the statements lead to tickets and tests, and
+// what is missing on the way. 404 if the plan has no specification.
+export const readTrace = (id) => call("GET", `${path(id)}/trace`);
 // approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
 export const approvePlan = (id, hash, specHash) =>
   call("POST", `${path(id)}/approve`, { plan_sha256: hash, ...(specHash ? { spec_sha256: specHash } : {}) });
