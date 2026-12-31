@@ -2,7 +2,7 @@
 // Every button writes a normal message. It repeats the text that it accepts, because a
 // decision needs a word-for-word quote of the person.
 import { startNotes } from "./notes.mjs";
-import { sendMessage } from "./sessions.mjs";
+import { sendMessage, sessionHash } from "./sessions.mjs";
 
 export const answerTo = (question, text) => `${question.title}: ${text}`;
 export const acceptAll = (questions) => ["Yes to all:", ...questions.map((q) => `- ${answerTo(q, q.recommended)}`)].join("\n");
@@ -127,7 +127,10 @@ export function startInterview(changed) {
     handOver(session, false);
     if (!session) return;
     const { messages = [], questions = [], brief = {} } = session;
-    $("message-label").textContent = messages.length ? "Your message" : "What do you want to build?";
+    const starts = Object.values(session.start ?? {}); // one at most
+    $("start").hidden = starts.length === 0;
+    if (starts.length) draw("start-view", starts, drawStart);
+    $("message-label").textContent = messages.length ? "Your message" : starts.length ? "What do you say to this proposal?" : "What do you want to build?";
     draw("messages", messages, drawMessage);
     $("notes-form").hidden = messages.length > 0;
     if (JSON.stringify(questions) !== drawn.questions) {
@@ -163,6 +166,20 @@ export function startInterview(changed) {
       if (working) button.setAttribute("aria-disabled", "true");
       else button.removeAttribute("aria-disabled");
     }
+  }
+
+  // drawStart shows the proposal. It is no message, because the person did not say it.
+  function drawStart({ session, title, reason, use, sources }) {
+    const part = make("div");
+    const list = make("ul");
+    list.append(...sources.map(({ id, text }) => make("li", text ? `${id}: ${text}` : id, "said")));
+    const from = make("a", "Open the session that it comes from");
+    from.href = sessionHash(session);
+    part.append(
+      make("h4", title), make("p", `Why: ${reason}`, "said"), make("p", `Use: ${use}`, "said"),
+      make("p", "It rests on", "who"), list, from,
+    );
+    return part;
   }
 
   function drawMessage({ role, text }) {

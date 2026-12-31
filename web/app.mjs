@@ -1,5 +1,6 @@
 // Connects the page with the calls of sessions.mjs. The address names the open session,
 // so a reload and the back button need no other memory.
+import { startBacklog } from "./backlog.mjs";
 import { startCode } from "./code.mjs";
 import { startFeedback } from "./feedback.mjs";
 import { startInterview } from "./interview.mjs";
@@ -11,11 +12,12 @@ import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startSpecification } from "./specification.mjs";
 import { startWriteSpec } from "./writespec.mjs";
-import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
+import { active, backlogHash, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
 
 let current = null; // the session that the page shows
+let inBacklog = false; // the page shows the backlog instead of a session
 let opening = 0; // counts openings, so that a slow old answer does not win
 let listing = 0; // the same for the list
 let busy = false; // a change is on its way
@@ -33,15 +35,20 @@ const release = startRelease(show);
 const progress = startProgress();
 const feedback = startFeedback(show);
 const specification = startSpecification(show);
+const backlog = startBacklog(async (id) => {
+  if (inBacklog) location.hash = sessionHash(id); // or the person went on to something else
+  await refreshList();
+});
 
-// show puts a session into the main area, or the welcome text for null.
+// show puts a session into the main area. For null that is the backlog, if the address names it, or the welcome text.
 function show(session) {
   // Keep a name that the person is typing, unless another session opens.
   const typing = session?.id === current?.id && $("rename-name").value !== current?.title;
   current = session;
-  $("welcome").hidden = session !== null;
+  $("welcome").hidden = session !== null || inBacklog;
+  $("backlog").hidden = !inBacklog;
   $("session").hidden = session === null;
-  document.title = session ? `${session.title} - Ideamill` : "Ideamill";
+  document.title = session ? `${session.title} - Ideamill` : inBacklog ? "Backlog - Ideamill" : "Ideamill";
   if (session) {
     $("session-title").textContent = session.title;
     $("session-archived").hidden = !session.archived;
@@ -67,6 +74,8 @@ function show(session) {
 const modeOf = (session) => modes.get(session.id) ?? (session.mode || "guided");
 
 function markCurrent() {
+  if (inBacklog) $("backlog-link").setAttribute("aria-current", "page");
+  else $("backlog-link").removeAttribute("aria-current");
   for (const item of $("sessions").children) {
     const link = item.children[0];
     if (link.dataset.id === current?.id) link.setAttribute("aria-current", "page");
@@ -108,7 +117,7 @@ async function refreshList() {
   if (turn === listing) drawList(sessions);
 }
 
-// openAddress shows the session that the address names.
+// openAddress shows the session or the backlog that the address names.
 async function openAddress() {
   const turn = ++opening;
   const id = sessionID(location.hash);
@@ -123,7 +132,9 @@ async function openAddress() {
   }
   if (turn !== opening) return;
   say(problem);
+  inBacklog = location.hash === backlogHash;
   show(session);
+  if (inBacklog) backlog.open();
 }
 
 function say(problem, done = "") {
@@ -219,7 +230,7 @@ $("archive").addEventListener("click", () => {
 window.addEventListener("hashchange", async () => {
   await openAddress();
   // The way on starts at what has just opened, also for a screen reader.
-  $(current ? "session-title" : "welcome-title").focus();
+  $(current ? "session-title" : inBacklog ? "backlog-title" : "welcome-title").focus();
 });
 
 // One after the other, so that opening does not wipe out an error of the list.

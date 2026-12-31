@@ -79,6 +79,7 @@ type shownProposal struct {
 	Kind    string   `json:"kind"`
 	Title   string   `json:"title"`
 	State   string   `json:"state"`
+	Why     string   `json:"why,omitempty"`
 	Sources []string `json:"sources"`
 }
 
@@ -142,7 +143,7 @@ func collect(sessions []*session.Session, known *content) (question, []item) {
 		if _, ok := place[p.Session]; !ok {
 			continue
 		}
-		old := shownProposal{Session: p.Session, Kind: p.Kind, Title: p.Title, State: p.State, Sources: []string{}}
+		old := shownProposal{Session: p.Session, Kind: p.Kind, Title: p.Title, State: p.State, Why: cut(p.Why, maxHead), Sources: []string{}}
 		for _, s := range p.Sources {
 			old.Sources = append(old.Sources, s.ID)
 		}
@@ -177,7 +178,7 @@ func sourcesOf(sess *session.Session, known *content) []item {
 			continue
 		}
 		add(shownSource{
-			ID: issue.Repo + "#" + strconv.Itoa(issue.Number), Kind: SourceIssue,
+			ID: issueID(issue), Kind: SourceIssue,
 			Title: cut(t.Title, maxHead), Goal: cut(t.Goal, maxWords), State: p.State, Cause: p.Cause, Reason: cut(p.Reason, maxWords),
 		}, p.State, p.Cause, strconv.Itoa(p.Pull), p.Reason)
 	}
@@ -203,6 +204,68 @@ func sourcesOf(sess *session.Session, known *content) []item {
 	}
 	return items
 }
+
+// StartOf returns the proposal as the start of a new session, with what its sources say now. sess is the session that
+// they belong to.
+func StartOf(sess *session.Session, p Proposal) session.Start {
+	return session.Start{
+		Session: p.Session, Kind: p.Kind, Title: p.Title, Reason: p.Reason, Use: p.Use, Size: p.Size, Sources: Texts(sess, p.Sources),
+	}
+}
+
+// Texts returns the sources with what they say now. The text is empty if the session is nil or has lost the source,
+// such as a ticket that left the plan.
+func Texts(sess *session.Session, sources []Source) []session.StartSource {
+	out := make([]session.StartSource, 0, len(sources))
+	for _, s := range sources {
+		out = append(out, session.StartSource{Kind: s.Kind, ID: s.ID, Text: textOf(sess, s)})
+	}
+	return out
+}
+
+func textOf(sess *session.Session, source Source) string {
+	if sess == nil {
+		return ""
+	}
+	lines := []string{}
+	add := func(label, text string, limit int) {
+		if text = cut(text, limit); text != "" {
+			lines = append(lines, label+text)
+		}
+	}
+	switch source.Kind {
+	case SourceIssue:
+		if sess.Plan == nil {
+			break
+		}
+		for _, t := range sess.Plan.Tickets {
+			if issue := sess.Issues[t.Key]; issue.Number == 0 || issueID(issue) != source.ID {
+				continue
+			}
+			p := sess.Progress[t.Key]
+			add("", t.Title, maxHead)
+			add("Goal: ", t.Goal, maxWords)
+			add("State: ", strings.TrimSpace(p.State+" "+strings.ReplaceAll(p.Cause, "_", " ")), maxHead)
+			add("Comment of the factory: ", p.Reason, maxWords)
+		}
+	case SourceFeedback:
+		f := sess.Feedback[source.ID]
+		add("", f.Said, maxWords)
+		add("Ideamill asked: ", f.Question, maxHead)
+		add("Answer: ", f.Answer, maxWords)
+		add("Ideamill understood: ", f.Understood, maxWords)
+	case SourceBrief:
+		st := sess.Statements[source.ID]
+		label := "In the scope, without a ticket: "
+		if st.Kind == session.KindOutOfScope {
+			label = "Left out of the scope: "
+		}
+		add(label, st.Text, maxWords)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func issueID(issue session.Issue) string { return issue.Repo + "#" + strconv.Itoa(issue.Number) }
 
 // lookedKey names a source of a session. An id of a session has no slash.
 func lookedKey(sessionID, sourceID string) string { return sessionID + "/" + sourceID }

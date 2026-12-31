@@ -21,6 +21,9 @@ import (
 // MaxProposals is how many proposals one call of Propose makes at most, for all sessions together.
 const MaxProposals = 5
 
+// MaxReason is how many characters the reason of a person for a rejection has at most.
+const MaxReason = 2000
+
 const (
 	maxTitle = 200  // characters
 	maxText  = 2000 // characters of a reason and of a use
@@ -46,6 +49,7 @@ const (
 	StateProposed = "proposed" // nobody decided yet
 	StateAccepted = "accepted"
 	StateRejected = "rejected"
+	StateLater    = "later" // a person put it off
 )
 
 // Proposal is one next step of a session, with the sources that it rests on. Its texts come from a model.
@@ -61,7 +65,9 @@ type Proposal struct {
 	State   string     `json:"state"`
 	Look    int        `json:"look"` // number of the look at the sources that led to it
 	Created time.Time  `json:"created"`
-	Decided *time.Time `json:"decided,omitempty"` // when a person accepted or rejected it
+	Decided *time.Time `json:"decided,omitempty"` // when a person decided; nil while it is proposed
+	Why     string     `json:"why,omitempty"`     // why a person rejected it, in their words
+	Started string     `json:"started,omitempty"` // id of the session that accepting it opened
 }
 
 //go:embed prompt.md

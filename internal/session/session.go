@@ -85,6 +85,38 @@ type Session struct {
 	// Feedback has what a person said about the published result, by its number: F1, F2 and so on. Like
 	// Quotes the map is never nil once a session was created, written or read.
 	Feedback map[string]Feedback `json:"feedback"`
+
+	// Start has the proposal of the backlog that this session began with, by the id of the proposal: one at most,
+	// and none in a session that a person began. Like Quotes the map is never nil once a session was created,
+	// written or read.
+	Start map[string]Start `json:"start"`
+}
+
+// Start is an accepted proposal as it was when its session was opened. Its texts come from a model and from other
+// people, and none of them are words of the person in this session.
+type Start struct {
+	Session string        `json:"session"` // id of the session that the proposal is about
+	Kind    string        `json:"kind"`    // repair, finish, improve, new
+	Title   string        `json:"title"`
+	Reason  string        `json:"reason"`
+	Use     string        `json:"use"`  // what a person has from it afterwards
+	Size    string        `json:"size"` // small, medium, large
+	Sources []StartSource `json:"sources"`
+}
+
+// StartSource is a source of the proposal with what it said.
+type StartSource struct {
+	Kind string `json:"kind"` // issue, feedback, brief
+	ID   string `json:"id"`   // owner/name#12, F1, S1; it belongs to Start.Session
+	Text string `json:"text"` // empty if that session has lost the source
+}
+
+// StartedFrom returns the proposal that the session began with and its id, if there is one.
+func (s *Session) StartedFrom() (id string, start Start, ok bool) {
+	for id, start := range s.Start {
+		return id, start, true
+	}
+	return "", Start{}, false
 }
 
 // Feedback is what a person said about the result, beside what the model made of it. The model never changes their words.
@@ -228,7 +260,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs and feedback into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback and start into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -263,11 +295,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}
 	}
+	if s.Start == nil {
+		s.Start = map[string]Start{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs and feedback into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback and start into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -299,6 +334,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}
+	}
+	if s.Start == nil {
+		s.Start = map[string]Start{}
 	}
 	return nil
 }
