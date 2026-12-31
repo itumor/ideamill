@@ -38,12 +38,23 @@ func (e *SpecError) Error() string {
 // are those of the session. The result has passed CheckSpecFiles. A problem that a person can
 // correct in the specification is a *SpecError.
 func SpecFiles(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement) ([]File, error) {
-	return SpecFilesWithProposal(sessionID, brief, p, spec, statements, nil)
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, nil, nil)
 }
 
 // SpecFilesWithProposal is SpecFiles with the entries of Session.Proposal in proposal.md and
 // design.md. Without an entry the files are those of SpecFiles.
 func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry) ([]File, error) {
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, more, nil)
+}
+
+// SpecFilesWithChecks is SpecFiles, and design.md says of each assumption with an entry in checks what the code says
+// about it and where. checks are those of the session, by the number of the statement.
+func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, checks map[string]session.Check) ([]File, error) {
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, nil, checks)
+}
+
+// SpecFilesWithProposalAndChecks is SpecFiles with what both SpecFilesWithProposal and SpecFilesWithChecks add.
+func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check) ([]File, error) {
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
@@ -68,7 +79,7 @@ func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, s
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
 		{folder + "proposal.md", proposal(brief, p, capabilities, more)},
-		{folder + "design.md", designWith(brief, p, capabilities, len(requirements), more)},
+		{folder + "design.md", designWith(withStates(brief, statements, checks), p, capabilities, len(requirements), more)},
 		{folder + "tasks.md", tasks(waves, groupNotes(waves, spec))},
 		{folder + "traceability.md", traceability(spec, requirements, statements)},
 	}
@@ -170,6 +181,44 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 
 // isPlain reports whether plan.Complete made the requirement from one criterion.
 func isPlain(r plan.Requirement) bool { return len(r.Scenarios) == 1 && r.Scenarios[0].Plain }
+
+// withStates returns the brief with the state and the places of the code behind each assumption that has a check.
+func withStates(brief session.Brief, statements map[string]session.Statement, checks map[string]session.Check) session.Brief {
+	brief.Assumptions = slices.Clone(brief.Assumptions)
+	for i, text := range brief.Assumptions {
+		for id, check := range checks {
+			st, ok := statements[id]
+			if ok && !st.Gone && st.Kind == session.KindAssumption && session.SameText(st.Text, text) {
+				brief.Assumptions[i] = sentence(text) + " " + stateOf(check)
+			}
+		}
+	}
+	return brief
+}
+
+func stateOf(check session.Check) string {
+	text := "State: " + check.State
+	if check.Critical {
+		text += " (critical)"
+	}
+	if len(check.Evidence) == 0 {
+		return text + "."
+	}
+	var places []string
+	for _, p := range check.Evidence {
+		places = append(places, fmt.Sprintf("%s:%d: %s", p.File, p.Line, strings.TrimRight(p.Says, ". \n")))
+	}
+	return sentence(text + ". Code: " + strings.Join(places, "; "))
+}
+
+// sentence ends a text with a full stop if it has no such end.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.HasSuffix(text, ".") || strings.HasSuffix(text, "!") || strings.HasSuffix(text, "?") {
+		return text
+	}
+	return text + "."
+}
 
 func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries) string {
 	d := design(brief, p, more)
