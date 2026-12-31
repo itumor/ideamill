@@ -1,0 +1,6 @@
+/ideamill
+/data/
+.env
+.env.*
+*.log
+.DS_Store

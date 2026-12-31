@@ -1,0 +1,164 @@
+# Architecture
+
+One Go program with the web page inside. It runs on the machine of the person who uses it.
+
+```text
+browser (web/) --HTTP, JSON--> internal/server
+                                 |-- session    one JSON file for each session
+                                 |-- interview  one round of questions        --> llm
+                                 |-- plan       brief -> epics and tickets     --> llm
+                                 |-- readiness  score of a ticket, no model
+                                 |-- openspec   specification files
+                                 |-- speech     audio -> text                  --> whisper.cpp server
+                                 |-- tracker    publish, read back             --> GitHub
+                                 `-- improve    results -> proposals           --> llm
+```
+
+`internal/server` may import the other packages. The others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+
+## Stages of a session
+
+`interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` goes back to `planned`.
+`archived` is a flag beside the stage. Nothing is deleted.
+
+## Data
+
+A session is one file `<data>/sessions/<id>.json`, written to a temporary file in the same folder and renamed. `id` is 16 random hex
+digits; any other text is refused before it becomes a path. A lock for each session keeps two requests from overwriting each other.
+The folder has mode 0700, the files 0600.
+
+```go
+package session
+
+type Session struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Stage     string    `json:"stage"`
+	Mode      string    `json:"mode"`            // guided, assisted, autonomous
+	Repo      string    `json:"repo,omitempty"`  // owner/name of the target
+	Archived  bool      `json:"archived,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	Messages  []Message `json:"messages"`
+	Questions []Question `json:"questions"`       // the open ones of the newest round
+	Brief     Brief     `json:"brief"`
+	Plan      *plan.Plan `json:"plan,omitempty"`
+}
+
+type Message struct {
+	Role string    `json:"role"` // person or ideamill
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type Question struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Text        string `json:"text"`
+	Recommended string `json:"recommended"` // worded so that "yes" accepts it
+}
+
+// Brief is what is settled so far. Every round returns the whole brief.
+type Brief struct {
+	Problem     string     `json:"problem"`
+	Users       string     `json:"users"`
+	Outcome     string     `json:"outcome"`     // how somebody sees that it worked
+	InScope     []string   `json:"in_scope"`
+	OutOfScope  []string   `json:"out_of_scope"`
+	Constraints []string   `json:"constraints"`
+	Decisions   []Decision `json:"decisions"`
+	Assumptions []string   `json:"assumptions"` // filled in by Ideamill, not said by the person
+	Risks       []string   `json:"risks"`
+	Terms       []Term     `json:"terms"`
+}
+
+type Decision struct{ What, Why string }  // JSON: what, why
+type Term struct{ Name, Meaning string }  // JSON: name, meaning
+```
+
+```go
+package plan
+
+type Plan struct {
+	Summary    string      `json:"summary"`
+	Milestones []Milestone `json:"milestones"` // the long plan, in order
+	Epics      []Epic      `json:"epics"`
+	Tickets    []Ticket    `json:"tickets"`
+}
+
+type Milestone struct {
+	Key, Title, Goal string // JSON: key, title, goal
+}
+
+type Epic struct {
+	Key, Title, Goal, Milestone string // JSON: key, title, goal, milestone
+}
+
+type Ticket struct {
+	Key        string   `json:"key"`   // small letters, digits, hyphens; unique in the plan
+	Epic       string   `json:"epic"`
+	Title      string   `json:"title"`
+	Goal       string   `json:"goal"`       // what works afterwards, seen by the user
+	Build      []string `json:"build"`
+	Acceptance []string `json:"acceptance"` // each can be checked with yes or no
+	Tests      []string `json:"tests"`
+	NotIn      []string `json:"not_in"`
+	After      []string `json:"after"`      // keys of tickets that must be merged first
+	Risk       string   `json:"risk"`       // low, medium, high
+	Open       []string `json:"open"`       // questions nobody answered; such a ticket is never ready
+	Covers     []string `json:"covers"`     // items of brief.in_scope, word for word
+}
+```
+
+`session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`.
+
+## Models
+
+```go
+package llm
+
+type Request struct {
+	System string          // rules, written by us
+	Prompt string          // data: what the person said, the brief, the plan
+	Schema json.RawMessage // JSON Schema of the answer
+}
+
+type Provider interface {
+	// Complete returns JSON that fits the schema, or an error.
+	Complete(ctx context.Context, r Request) (json.RawMessage, error)
+}
+```
+
+Providers: `claude` (the program Claude Code on this machine, see [reference](reference/claude-cli.md)), `anthropic` (API key),
+`openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
+An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
+
+Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
+
+## HTTP
+
+JSON in and out. An error is `{"error": "one sentence that says what to do"}` with a fitting status. Bodies are limited to 1 MB, audio to 25 MB.
+Each part registers its own routes in its own file of `internal/server`, so that tickets do not meet in one file.
+
+| Call | Does |
+|---|---|
+| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool}` |
+| `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
+| `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
+| `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session |
+| `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
+| `POST /api/sessions/{id}/plan` | make the plan from the brief, or change it with `{instruction}` |
+| `PUT /api/sessions/{id}/plan` | save what the person edited |
+| `GET /api/sessions/{id}/readiness` | score and problems for each ticket |
+| `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256}`; needs an approval of the same hash |
+| `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
+| `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
+
+`plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
+
+## Settings
+
+Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
+(`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--model` (`IDEAMILL_MODEL`), `--whisper`
+(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
