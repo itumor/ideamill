@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/itumor/ideamill/internal/improve"
+	"github.com/itumor/ideamill/internal/lessons"
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
@@ -179,6 +180,41 @@ func TestWatchPublishesOnlyReadyRepairsOfLowRisk(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The rules that a person accepted count for this plan too. If they cannot be read, no plan is made.
+func TestWatchPlanWithRules(t *testing.T) {
+	hushLog(t)
+	const id = "0123456789abcdef"
+	s, _ := broken(t, improve.KindRepair, nil)
+	model := &listener{Provider: s.provider}
+	s.provider = model
+	rules := map[string]any{"rules": []any{map[string]any{"id": id, "text": lesson, "state": lessons.StateAccepted, "tickets": []any{}}}}
+	if err := os.WriteFile(filepath.Join(s.cfg.Data, "lessons.json"), []byte(text(t, rules)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := lookNow(t, s, switchOn)
+	if len(e.Found) != 1 || e.Found[0].Outcome != watch.Published {
+		t.Fatalf("the log has %+v", e)
+	}
+	if got := read(t, s, e.Found[0].Session).Lessons; len(got) != 1 || !got[id] {
+		t.Errorf("the session notes the rules %v", got)
+	}
+	for i, r := range model.requests {
+		// The first request is the look, the others make the plan.
+		if want := i > 0; strings.Contains(r.Prompt, lesson) != want {
+			t.Errorf("request %d has the rule: %t, want %t", i, !want, want)
+		}
+	}
+
+	s, h := broken(t, improve.KindRepair, nil)
+	if err := os.WriteFile(filepath.Join(s.cfg.Data, "lessons.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if e := lookNow(t, s, switchOn); e.Calls != 1 || len(e.Found) != 1 || e.Found[0].Outcome != watch.Left {
+		t.Errorf("with broken rules the log has %+v", e)
+	}
+	wantLeft(t, s, h, 1)
 }
 
 // A plan needs four calls with the look. With fewer the repair is left for a person.

@@ -24,6 +24,7 @@ import (
 	"github.com/itumor/ideamill/internal/improve"
 	"github.com/itumor/ideamill/internal/lessons"
 	"github.com/itumor/ideamill/internal/llm"
+	"github.com/itumor/ideamill/internal/quality"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
 	"github.com/itumor/ideamill/internal/tracker/github"
@@ -58,6 +59,8 @@ type Config struct {
 
 	JiraURL string // address of the Jira server, empty for none
 	JiraCA  string // PEM file with a private certificate of that server, empty for none
+
+	Rubric string // JSON file with the points of a specification, empty for the embedded one
 }
 
 // Server holds what the routes share.
@@ -71,6 +74,8 @@ type Server struct {
 	speech *speech.Client // nil without a whisper server
 
 	provider llm.Provider // nil without a usable model
+
+	rubric *quality.Rubric // nil if the file of it cannot be used
 
 	openGitHub func() (*github.Reader, error) // reads the token at each use, so that no field holds it
 
@@ -143,6 +148,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	if err := jira.Check(cfg.JiraURL, cfg.JiraCA); err != nil {
 		return fmt.Errorf("check --jira-url and --jira-ca: %w", err)
+	}
+	if _, err := quality.Load(cfg.Rubric); err != nil {
+		return fmt.Errorf("check --rubric: %w", err)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)

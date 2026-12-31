@@ -10,6 +10,7 @@ import { startNewRepo } from "./newrepo.mjs";
 import { startPlan } from "./plan.mjs";
 import { startProgress } from "./progress.mjs";
 import { startPublish } from "./publish.mjs";
+import { startQuality } from "./quality.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startSpecification } from "./specification.mjs";
@@ -40,6 +41,7 @@ const progress = startProgress();
 const feedback = startFeedback(show);
 const specification = startSpecification(show);
 const trace = startTrace();
+const quality = startQuality();
 const backlog = startBacklog(async (id) => {
   if (overview?.part === backlog) location.hash = sessionHash(id); // or the person went on to something else
   await refreshList();
@@ -80,6 +82,7 @@ function show(session) {
   feedback.show(session);
   specification.show(session);
   trace.show(session);
+  quality.show(session);
   markCurrent();
 }
 

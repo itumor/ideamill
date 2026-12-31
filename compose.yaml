@@ -26,6 +26,8 @@ services:
       IDEAMILL_JIRA_URL:
       # A path inside the container too.
       IDEAMILL_JIRA_CA:
+      # A path inside the container too. Without it the rubric that is built in counts.
+      IDEAMILL_RUBRIC:
     ports:
       - "127.0.0.1:8480:8480"
     extra_hosts:

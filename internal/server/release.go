@@ -59,7 +59,7 @@ func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
-	request := tracker.ReleaseRequest{Hash: in.Hash, Repo: in.Repo, Keys: in.Keys, Ready: readyTickets(sess.Plan)}
+	request := tracker.ReleaseRequest{Hash: in.Hash, Repo: in.Repo, Keys: in.Keys, Ready: readyTickets(sess)}
 	if err := tracker.CheckRelease(sess, request); err != nil {
 		writeReleaseError(w, sess.Repo, err)
 		return
@@ -89,13 +89,13 @@ func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 }
 
 // readyTickets returns the keys of the tickets whose readiness has the result ready.
-func readyTickets(p *plan.Plan) map[string]bool {
+func readyTickets(v *session.Session) map[string]bool {
 	found := map[string]bool{}
-	if p == nil {
+	if v.Plan == nil {
 		return found
 	}
-	for _, t := range p.Tickets {
-		found[t.Key] = readiness.Check(t, p.Tickets).Result == readiness.Ready
+	for _, t := range v.Plan.Tickets {
+		found[t.Key] = scoreOf(v, t).Result == readiness.Ready
 	}
 	return found
 }

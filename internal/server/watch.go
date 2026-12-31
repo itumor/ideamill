@@ -210,13 +210,18 @@ func (s *Server) publishRepair(ctx context.Context, provider llm.Provider, p imp
 		return "", &watch.NotFit{Why: placeOf(repo).noClient()}
 	}
 
+	lessons, ids, err := s.activeLessons()
+	if err != nil {
+		return "", err
+	}
+
 	planning, cancel := context.WithTimeout(ctx, planTimeout)
 	defer cancel()
 	draft := &session.Session{Repo: repo, Brief: briefOf(old, p), Repos: map[string]session.RepoContent{}}
 	if content, ok := old.Repos[repo]; ok {
 		draft.Repos[repo] = content
 	}
-	result, err := makeplan.PlanFor(planning, provider, draft)
+	result, err := makeplan.PlanWith(planning, provider, draft, lessons)
 	if err != nil {
 		return "", err
 	}
@@ -250,7 +255,7 @@ func (s *Server) publishRepair(ctx context.Context, provider llm.Provider, p imp
 		if v.Stage != session.StageInterview || v.Plan != nil || len(v.Messages) > 0 || v.Repo != repo {
 			return errTouched
 		}
-		v.Brief, v.Repos = draft.Brief, draft.Repos
+		v.Brief, v.Repos, v.Lessons = draft.Brief, draft.Repos, ids
 		setPlan(v, *draft.Plan)
 		if err := allowed(); err != nil {
 			return err
@@ -302,7 +307,7 @@ func unfit(v *session.Session) string {
 	if len(v.Plan.Tickets) == 0 || len(problemsOf(v)) > 0 {
 		return "Its plan has errors."
 	}
-	ready := readyTickets(v.Plan)
+	ready := readyTickets(v)
 	switch {
 	case slices.ContainsFunc(v.Plan.Tickets, func(t plan.Ticket) bool { return t.Risk != "low" }):
 		return "Its plan has a ticket whose risk is not low."
