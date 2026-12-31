@@ -55,7 +55,8 @@ flowchart LR
   classDef new stroke-width:3px
 ```
 
-- **`plan.Spec`** holds requirements, scenarios and design inside the plan. One hash and one approval cover everything. Old plans keep their hash.
+- **`plan.Spec`** holds requirements, scenarios and design. It is stored beside the plan, under the hash of the plan. One approval covers both, because a changed specification takes it back. Old plans keep their hash and their files.
+- **Steps of their own** after the plan, behind one button: read the code, requirements, assumptions, design, review, improve. What exists keeps its calls.
 - **`session.Statements`** holds what was said and settled, with lasting numbers.
 - **`internal/trace`** follows statement, requirement, scenario, ticket, test and issue, and names the gaps. No model.
 - **`internal/quality`** computes the score from findings, runs review and improvement, and says whether a release may start.
@@ -84,18 +85,18 @@ Tickets of one step can be built at the same time. The step is also the priority
 
 | Step | Ticket | What it does | Requirements | Risk | Waits for |
 |---:|---|---|---|---|---|
-| 1 | [#82](https://github.com/itumor/ideamill/issues/82) | Keep every acceptance criterion in the specification | R1 | low | nothing |
+| 1 | [#82](https://github.com/itumor/ideamill/issues/82) | Make a requirement from every acceptance criterion | R1, R3, R4 | low | nothing |
 | 1 | [#83](https://github.com/itumor/ideamill/issues/83) | Give confirmed statements lasting numbers and never lose one | R4, R5 | high | nothing |
 | 1 | [#84](https://github.com/itumor/ideamill/issues/84) | Give the plan what was read in the repo | R10 | medium | nothing |
-| 2 | [#85](https://github.com/itumor/ideamill/issues/85) | Store requirements and scenarios in the plan | R3, R4, R6 | medium | [#82](https://github.com/itumor/ideamill/issues/82) |
+| 2 | [#85](https://github.com/itumor/ideamill/issues/85) | Store the requirements and approve them with the plan | R4, R6 | medium | [#82](https://github.com/itumor/ideamill/issues/82) |
 | 2 | [#86](https://github.com/itumor/ideamill/issues/86) | Read the code that an idea touches | R11, R12, R13 | high | [#84](https://github.com/itumor/ideamill/issues/84) |
-| 2 | [#87](https://github.com/itumor/ideamill/issues/87) | Settle needs, success, impact and alternatives in the interview | R14, R15 | medium | [#83](https://github.com/itumor/ideamill/issues/83) |
 | 2 | [#88](https://github.com/itumor/ideamill/issues/88) | Measure specifications with a fixed set of ideas | R29, R30, R31 | medium | [#82](https://github.com/itumor/ideamill/issues/82) |
 | 3 | [#89](https://github.com/itumor/ideamill/issues/89) | Turn criteria into requirements with scenarios | R1, R2, R3 | high | [#85](https://github.com/itumor/ideamill/issues/85), [#83](https://github.com/itumor/ideamill/issues/83) |
 | 3 | [#90](https://github.com/itumor/ideamill/issues/90) | Export requirements with several conditions and results | R1, R2 | medium | [#85](https://github.com/itumor/ideamill/issues/85) |
-| 3 | [#91](https://github.com/itumor/ideamill/issues/91) | Check technical assumptions against the repo | R12, R18 | medium | [#86](https://github.com/itumor/ideamill/issues/86), [#83](https://github.com/itumor/ideamill/issues/83) |
 | 4 | [#92](https://github.com/itumor/ideamill/issues/92) | Find requirements that are missing, double or left alone | R7 | medium | [#89](https://github.com/itumor/ideamill/issues/89) |
 | 4 | [#93](https://github.com/itumor/ideamill/issues/93) | Write changed, removed and renamed requirements | R9 | high | [#90](https://github.com/itumor/ideamill/issues/90), [#89](https://github.com/itumor/ideamill/issues/89), [#86](https://github.com/itumor/ideamill/issues/86) |
+| 4 | [#87](https://github.com/itumor/ideamill/issues/87) | Settle needs, success, impact and alternatives in the interview | R14, R15 | medium | [#83](https://github.com/itumor/ideamill/issues/83), [#90](https://github.com/itumor/ideamill/issues/90) |
+| 4 | [#91](https://github.com/itumor/ideamill/issues/91) | Check technical assumptions against the repo | R12, R18 | medium | [#83](https://github.com/itumor/ideamill/issues/83), [#86](https://github.com/itumor/ideamill/issues/86), [#90](https://github.com/itumor/ideamill/issues/90) |
 | 4 | [#94](https://github.com/itumor/ideamill/issues/94) | Write a technical design as deep as the risk | R12, R16, R17 | high | [#86](https://github.com/itumor/ideamill/issues/86), [#89](https://github.com/itumor/ideamill/issues/89), [#90](https://github.com/itumor/ideamill/issues/90) |
 | 5 | [#95](https://github.com/itumor/ideamill/issues/95) | See and correct requirements in the page | R8 | medium | [#92](https://github.com/itumor/ideamill/issues/92) |
 | 5 | [#96](https://github.com/itumor/ideamill/issues/96) | Score a specification with reasons | R19, R20, R21 | medium | [#92](https://github.com/itumor/ideamill/issues/92), [#94](https://github.com/itumor/ideamill/issues/94), [#87](https://github.com/itumor/ideamill/issues/87), [#91](https://github.com/itumor/ideamill/issues/91) |
@@ -109,9 +110,9 @@ Tickets of one step can be built at the same time. The step is also the priority
 
 ```mermaid
 flowchart LR
-  n82["#35;82 Keep every acceptance criterion in the specification"]
+  n82["#35;82 Make a requirement from every acceptance criterion"]
   n83["#35;83 Give confirmed statements lasting numbers and never lose one"]
-  n85["#35;85 Store requirements and scenarios in the plan"]
+  n85["#35;85 Store the requirements and approve them with the plan"]
   n89["#35;89 Turn criteria into requirements with scenarios"]
   n90["#35;90 Export requirements with several conditions and results"]
   n92["#35;92 Find requirements that are missing, double or left alone"]
@@ -143,8 +144,10 @@ flowchart LR
   n86 --> n93
   n84 --> n86
   n83 --> n87
-  n86 --> n91
+  n90 --> n87
   n83 --> n91
+  n86 --> n91
+  n90 --> n91
   n86 --> n94
   n89 --> n94
   n90 --> n94
@@ -196,7 +199,7 @@ flowchart LR
 | 2 Proposal quality | R14, R15 | [#87](https://github.com/itumor/ideamill/issues/87) |
 | 3 OpenSpec generation | R1, R2, R3, R6, R8, R9 | [#82](https://github.com/itumor/ideamill/issues/82), [#89](https://github.com/itumor/ideamill/issues/89), [#90](https://github.com/itumor/ideamill/issues/90), [#85](https://github.com/itumor/ideamill/issues/85), [#95](https://github.com/itumor/ideamill/issues/95), [#93](https://github.com/itumor/ideamill/issues/93) |
 | 4 Technical design | R10, R11, R12, R13, R16, R17, R18 | [#84](https://github.com/itumor/ideamill/issues/84), [#86](https://github.com/itumor/ideamill/issues/86), [#91](https://github.com/itumor/ideamill/issues/91), [#94](https://github.com/itumor/ideamill/issues/94) |
-| 5 Traceability | R4, R5, R7 | [#83](https://github.com/itumor/ideamill/issues/83), [#85](https://github.com/itumor/ideamill/issues/85), [#92](https://github.com/itumor/ideamill/issues/92) |
+| 5 Traceability | R4, R5, R7 | [#83](https://github.com/itumor/ideamill/issues/83), [#82](https://github.com/itumor/ideamill/issues/82), [#85](https://github.com/itumor/ideamill/issues/85), [#92](https://github.com/itumor/ideamill/issues/92) |
 | 6 Score | R19, R20, R21, R25 | [#96](https://github.com/itumor/ideamill/issues/96), [#102](https://github.com/itumor/ideamill/issues/102) |
 | 7 Review and improvement | R22, R23, R24 | [#98](https://github.com/itumor/ideamill/issues/98), [#100](https://github.com/itumor/ideamill/issues/100) |
 | 8 Gate | R26, R27 | [#99](https://github.com/itumor/ideamill/issues/99) |
@@ -210,4 +213,5 @@ flowchart LR
 - The gate has no switch to go around it. The threshold can be changed in the rubric.
 - Code of private repos is read only after a permission for each repo.
 - [#35](https://github.com/itumor/ideamill/issues/35) brings the files into the repo and stays as it is; it then also carries `traceability.md`.
+- Existing tests are never changed, because Proofmill puts them back before it judges. So everything new hangs on new data, and plans without a specification behave as before. Only the gate asks for a specification from every plan.
 - [roadmap.md](roadmap.md) stays as it is; this page holds the plan for M6.

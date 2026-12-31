@@ -55,6 +55,6 @@ Ideamill SHALL read code of a private repo only after the person allowed it for 
 #### Scenario: No permission yet
 
 - **GIVEN** a private repo
-- **WHEN** the plan is made without the permission
+- **WHEN** the code is to be read without the permission
 - **THEN** no code file is requested
-- **AND** the plan says that no code was read
+- **AND** the answer says that no code was read

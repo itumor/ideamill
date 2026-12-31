@@ -15,13 +15,13 @@ Ideamill SHALL export every acceptance criterion of a plan as a part of a requir
 #### Scenario: A criterion without a condition
 
 - **GIVEN** a ticket with the criterion "Each entry shows its start date"
-- **WHEN** the plan is exported
+- **WHEN** the specification of the plan is exported
 - **THEN** a requirement of that epic has a scenario that carries this criterion
 
 #### Scenario: A very long criterion
 
 - **GIVEN** a criterion of 700 characters
-- **WHEN** the plan is exported
+- **WHEN** the specification of the plan is exported
 - **THEN** its whole text stands in a scenario
 - **AND** no requirement text is longer than 500 characters
 

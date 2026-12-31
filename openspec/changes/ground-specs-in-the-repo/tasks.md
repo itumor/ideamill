@@ -13,41 +13,41 @@
 
 ## 2. Read the code that an idea touches ([#86](https://github.com/itumor/ideamill/issues/86); R11, R12, R13)
 
-- [ ] 2.1 A step before the plan: the model gets the brief, the facts and the file names, and names up to 12 files with a reason for each. Go refuses names that are not in the list.
-- [ ] 2.2 `Reader` gets a call that reads files at one commit: at most 12 files and 120,000 bytes, a file at most 40,000. The rules against secrets, links and binary files stay. `RepoContent` gets `commit`, `private` and `code`.
-- [ ] 2.3 A second call returns evidence: `{id, file, line, quote, says}`. Go checks that the quote stands word for word in the file, computes the line and gives the numbers `E1`, `E2` and so on.
-- [ ] 2.4 The plan gets the evidence and not the whole files.
-- [ ] 2.5 Code of a private repo is read only after a tick in the page, stored for this repo, that says who gets it (`llm_sends_to`). Without it planning goes on, and the plan says that no code was read.
-- [ ] 2.6 The page lists the files that were read and those that were left out. The help text beside the field says that code is read.
+- [ ] 2.1 `POST /api/sessions/{id}/evidence`, a step of its own after the plan: the model gets the brief, the plan, the facts and the file names, and names up to 12 files with a reason for each. Go refuses names that are not in the list.
+- [ ] 2.2 A new call in `internal/tracker/github` reads files at one commit: at most 12 files and 120,000 bytes, a file at most 40,000. The rules against secrets, links and binary files stay.
+- [ ] 2.3 `session.Session` gets `Code` (JSON `code`), a map from `owner/name` to `{commit, private, allowed, files, left_out, evidence}`. `RepoContent` stays as it is.
+- [ ] 2.4 A second call of the model returns evidence: `{id, file, line, quote, says}`. Go checks that the quote stands word for word in the file, computes the line and gives the numbers `E1`, `E2` and so on. The texts of the files are not stored.
+- [ ] 2.5 Code of a private repo is read only after a tick in the page, stored in `allowed` for this repo, that says who gets it (`llm_sends_to`). Without it the answer says that no code was read.
+- [ ] 2.6 The page has a button "Read the code" below the plan and lists the files that were read and those that were left out. It has its own module.
 - [ ] 2.7 The new calls are in `docs/reference/github-api.md`, and `docs/architecture.md` says what is read now.
 - [ ] 2.8 Test: When the model names 20 files, 12 are read and the page names the others.
 - [ ] 2.9 Test: When the model names `.env` or a file that is not in the list, no request for it is sent.
 - [ ] 2.10 Test: When a quote is not in its file, the evidence is refused.
 - [ ] 2.11 Test: When a repo is private and nobody allowed it, no code file is requested.
-- [ ] 2.12 Test: When GitHub fails while reading, the plan is made without evidence and the page says so.
+- [ ] 2.12 Test: When GitHub fails while reading, the answer says so, and the plan and old evidence stay.
 
 ## 3. Settle needs, success, impact and alternatives in the interview ([#87](https://github.com/itumor/ideamill/issues/87); R14, R15)
 
-- [ ] 3.1 `Brief` gets `needs`, `success`, `depends`, `impact` and `alternatives` (`{what, why_not}`). Each entry becomes a statement with a number.
-- [ ] 3.2 `ready` needs at least one entry in `success` with a number, a date or something that a person can observe. Words such as "better" or "fast" alone are refused; use the list of vague words in `internal/readiness`.
-- [ ] 3.3 For the other four the model asks once, in one question with a recommendation, if the talk did not answer them. "There is none" is an answer and is stored as one. In the mode `autonomous` they are filled in as assumptions with a reason.
-- [ ] 3.4 The limits for questions in a round stay as they are.
-- [ ] 3.5 `proposal.md` gets the business reason and needs below Why, success criteria as a list, dependencies, constraints, assumptions, risks and impact below Impact, and alternatives in `design.md`. The headings of OpenSpec stay.
-- [ ] 3.6 The page shows the new parts of the brief. Old sessions open without them.
-- [ ] 3.7 Test: When a brief without a success criterion is called `ready`, the answer is refused with the reason.
-- [ ] 3.8 Test: When the only success criterion is "it is better than before", the answer is refused.
-- [ ] 3.9 Test: When the person says that there are no alternatives, they are not asked again.
-- [ ] 3.10 Test: When a brief has all parts, each entry stands in `proposal.md` or `design.md`.
-- [ ] 3.11 Test: When an old session is exported, the files pass `Check`.
+- [ ] 3.1 `session.Session` gets `Proposal` (JSON `proposal`), a map with the keys `needs`, `success`, `depends`, `impact` and `alternatives`. Each holds a list of `{text, why_not}`; `why_not` is only for alternatives. `Brief` stays as it is.
+- [ ] 3.2 The answer of an interview round may have a part `proposal`, and the instructions ask for it. An answer without it is accepted as now and leaves the stored one alone.
+- [ ] 3.3 An entry in `success` needs a number, a date or something that a person can observe. An answer with words such as "better" or "fast" alone is refused with the reason; use the list of vague words in `internal/readiness`.
+- [ ] 3.4 For the parts that the talk did not answer the model asks once, in one question with a recommendation. "There is none" is an answer and is stored as one. In the mode `autonomous` they are filled in as assumptions with a reason. The limits for questions in a round stay.
+- [ ] 3.5 A function in `internal/session` names the parts that are still missing. The page shows them beside the brief. They block nothing here; the score and the gate use them later.
+- [ ] 3.6 For a plan with a specification `proposal.md` gets the needs below Why, success criteria as a list, and dependencies, constraints, assumptions, risks and impact below Impact. Alternatives stand in `design.md`. The headings of OpenSpec stay.
+- [ ] 3.7 Test: When the only success criterion of an answer is "it is better than before", the answer is refused with the reason.
+- [ ] 3.8 Test: When a session has no success criterion, it is named as missing.
+- [ ] 3.9 Test: When the person says that there are no alternatives, they are not asked again and nothing is named as missing there.
+- [ ] 3.10 Test: When all parts are there and the plan has a specification, each entry stands in `proposal.md` or `design.md`.
+- [ ] 3.11 Test: When an old session is opened and exported, nothing fails and its files are the same as before.
 
 ## 4. Check technical assumptions against the repo ([#91](https://github.com/itumor/ideamill/issues/91); R12, R18)
 
-- [ ] 4.1 A step after reading the code: for each assumption the model says whether it is technical, and `confirmed`, `refuted` or `unknown`, with evidence. It may ask for up to 6 more files, once, within the limits.
+- [ ] 4.1 `POST /api/sessions/{id}/assumptions`, a step of its own after reading the code and part of the list behind "Write the specification": for each assumption the model says whether it is technical, and `confirmed`, `refuted` or `unknown`, with evidence. It may ask for up to 6 more files, once, within the limits.
 - [ ] 4.2 Go accepts `confirmed` and `refuted` only with evidence whose quote was checked. Everything else is `unknown`.
-- [ ] 4.3 The result stands at the statement: `checked`, `evidence` and `critical`. Critical is what a ticket of high risk or a critical requirement rests on.
+- [ ] 4.3 `session.Session` gets `Checks` (JSON `checks`), a map from the number of the statement to `{state, evidence, critical}`. Critical is what a ticket of high risk or a critical requirement rests on.
 - [ ] 4.4 A refuted assumption becomes a question for the person with what the code says. In the mode `autonomous` it becomes an open point.
-- [ ] 4.5 `design.md` shows assumptions with their state and the place in the code. Tickets no longer repeat a confirmed one as an assumption.
-- [ ] 4.6 When the repo is read again and the file changed, the state goes back to `unknown`.
+- [ ] 4.5 For a plan with a specification `design.md` shows the assumptions with their state and the place in the code.
+- [ ] 4.6 When the code is read again and the file changed, the state goes back to `unknown`.
 - [ ] 4.7 Test: When an answer says `confirmed` without evidence, the assumption is `unknown`.
 - [ ] 4.8 Test: When the code refutes an assumption, the person gets one question that names file and line.
 - [ ] 4.9 Test: When the file of an evidence changed, the assumption is `unknown` again.
@@ -58,12 +58,12 @@
 - [ ] 5.1 `plan.Spec` gets `design`: `depth`, `parts` (`{topic, text, evidence}`), `decisions` (`{what, why, alternatives, evidence}`) and `not_needed` (`{topic, why}`).
 - [ ] 5.2 Topics: current state, proposed architecture, components, contracts, data and states, security and privacy, failures, performance and reliability, compatibility, migration, rollback, observability.
 - [ ] 5.3 Go chooses the depth. `small`: at most 3 tickets, all of low risk; needs current state and proposed architecture. `normal`: also components, contracts, failures and compatibility. `deep`: a ticket of high risk, or a requirement of the kind security, privacy or operation; needs all topics. A topic that does not apply needs a reason.
-- [ ] 5.4 One model call after the requirements. It gets brief, tickets, requirements and evidence. Go refuses an answer without a needed topic, with a decision without a reason or an alternative, or with unknown evidence.
+- [ ] 5.4 `POST /api/sessions/{id}/design`, a step of its own after the requirements and part of the list behind "Write the specification": one call that gets brief, tickets, requirements and evidence. Go refuses an answer without a needed topic, with a decision without a reason or an alternative, or with unknown evidence.
 - [ ] 5.5 Statements about the present code need evidence. Without a repo the current state says that there is none.
-- [ ] 5.6 `design.md`: the parts stand below Context and Decisions; `## Migration Plan` and `## Open Questions` appear when there is something to say. Links to code name file, line and commit.
+- [ ] 5.6 For a plan with a specification: in `design.md` the parts stand below Context and Decisions; `## Migration Plan` and `## Open Questions` appear when there is something to say. Links to code name file, line and commit.
 - [ ] 5.7 The page shows the design, and a person can edit its texts.
 - [ ] 5.8 Test: When a plan has two tickets of low risk, only the topics of `small` are demanded.
 - [ ] 5.9 Test: When a ticket has a high risk and the design has no rollback, the answer is refused with this topic.
 - [ ] 5.10 Test: When a decision has no alternative, the answer is refused.
-- [ ] 5.11 Test: When the design step fails twice, the plan is stored without a design and the page says so.
+- [ ] 5.11 Test: When the design step fails twice, the specification stays without a design and the page says so.
 - [ ] 5.12 Test: When a design is changed after the approval, the plan needs a new approval.

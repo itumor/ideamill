@@ -8,14 +8,15 @@ A proposal says who needs it, how success is measured, what it touches and what 
 
 ### Requirement: A proposal is complete
 
-Ideamill SHALL ask for users and their needs, success criteria, dependencies, impact and rejected alternatives before a brief is ready, unless the person said that there are none.
+Ideamill SHALL ask for users and their needs, success criteria, dependencies, impact and rejected alternatives before the specification is written, and name each part that is still missing, unless the person said that there is none.
 
 <!-- R14 -->
 
 #### Scenario: No success criterion
 
-- **WHEN** a brief without a success criterion is called ready
-- **THEN** the answer is refused with the reason
+- **WHEN** a session has no success criterion
+- **THEN** the page names it as missing
+- **AND** its specification does not pass the gate
 
 ### Requirement: Success criteria can be measured
 

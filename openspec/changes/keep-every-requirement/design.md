@@ -22,11 +22,11 @@ The state of today with its places in the code and the architecture for all four
 
 **Non-Goals:**
 
-- Several conditions in one scenario.
-- A model that rewords criteria.
+- Storing requirements, showing them or writing them to files.
+- Asking a model.
+- Changing what `internal/openspec` writes.
 - Showing the numbers in the page.
 - Requirements.
-- Asking a model.
 - Writing the files from the stored requirements.
 - Showing them in the page.
 - Showing and correcting requirements in the page.
@@ -41,7 +41,7 @@ The state of today with its places in the code and the architecture for all four
 
 ## Decisions
 
-- **Requirements are a part of the plan.** Why: one hash and one approval then cover both. Not taken: a document of its own beside the plan, which would need a second approval and could differ from the plan.
+- **The requirements stand beside the plan, under its hash.** Why: old plans, their hashes and their files stay exactly the same, and one approval still covers both, because a changed specification takes it back. Not taken: fields inside the plan, which existing tests and stored plans rule out.
 - **A criterion counts as kept only if a scenario names it word for word.** Why: Go can check that without a model; scope and open points work the same way already. Not taken: asking a model whether everything is there.
 - **Go writes a plain scenario for what the model leaves out.** Why: nothing can get lost, and the score shows how many there are. Not taken: refusing the whole plan.
 - **Numbers stand in comments and in traceability.md, not in names.** Why: OpenSpec finds requirements by their name, so names must stay the same in the lasting specification. Not taken: names such as "R1 Daily limit".
@@ -55,4 +55,4 @@ The state of today with its places in the code and the architecture for all four
 
 Each ticket works alone when it is merged, and old session files open without a step by hand.
 
-The way back: Old plans have no `spec`. Taking a ticket back leaves the field unread, and the export falls back to the criteria.
+The way back: A session without `specs` works as before. Taking a ticket back leaves the entry unread, and the export falls back to the criteria.
