@@ -28,6 +28,8 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   speech:
+    # The image of whisper.cpp exists for this processor only. On ARM, Docker Desktop runs it through emulation.
+    platform: linux/amd64
     build:
       context: .
       dockerfile_inline: |
