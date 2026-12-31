@@ -84,6 +84,13 @@ type Session struct {
 	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
 	DesignCode map[string]DesignCode `json:"design_code"` // plan_sha256 -> the code that the design of that plan was written with; never nil
 	Checks    map[string]Check     `json:"checks"`   // S1 -> what the code says about that technical assumption; never nil
+	TakenOut  map[string]TakenOut  `json:"taken_out"` // R1 -> why a person took that requirement out; never nil
+}
+
+// TakenOut has the criteria that the requirement carried then. Its number is never given again.
+type TakenOut struct {
+	Reason   string           `json:"reason"`
+	Criteria []plan.Criterion `json:"criteria"`
 }
 
 // DesignCode is kept because Code gives new numbers at each reading.
@@ -327,7 +334,8 @@ type Ticket struct {
 
 The requirements of a plan have types of their own, beside `plan.Plan`. They are stored in `specs` of the session.
 `internal/requirements` lets a model word them, see [below](#writing-the-requirements), and `internal/openspec` writes
-[files](#openspec-files) from them. The page shows the design of them, and how they cover what the person said, see [Trace](#trace).
+[files](#openspec-files) from them. The page shows them, see
+[Correcting the requirements](#correcting-the-requirements), their design, and how they cover what the person said, see [Trace](#trace).
 
 ```go
 package plan
@@ -347,6 +355,7 @@ type Requirement struct {
 	Critical  bool       `json:"critical"`
 	From      []int      `json:"from"` // numbers of statements
 	Scenarios []Scenario `json:"scenarios"`
+	Edited    bool       `json:"edited,omitempty"` // a person corrected it, so no model words it again
 
 	Change    string `json:"change,omitempty"`    // added, modified, removed, renamed; empty means added
 	Spec      string `json:"spec,omitempty"`      // folder of the capability in openspec/specs; empty means the epic
@@ -637,7 +646,8 @@ their requirements in `existing`, and says in `change` what happens to one of th
   name are refused too. Problems of requirements that were there before refuse nothing.
 - **After the second answer** each requirement without a problem is used, and `plan.Complete` makes a plain one for every criterion that is
   left. `Write` returns a complete specification also with an error.
-- **A second run** changes only criteria that are missing or plain. All others keep their words and their number. The new requirement gets a
+- **A second run** changes only criteria that are missing or plain. A requirement with the mark `edited` stays as it is, also with a plain
+  scenario, and the model is not asked for its criteria. All others keep their words and their number. The new requirement gets a
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
 - **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
   confirmed decision in `from`.
@@ -655,6 +665,20 @@ The button "Write the specification" below the plan runs the list `steps` of `we
 code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements", then
 "technical design". After a problem in one of the first two the next step still runs; an error in the requirements ends the list. A later part is
 one more entry in the list.
+
+## Correcting the requirements
+
+Below the plan `web/requirements.mjs` shows the requirements of each epic: number, name, text, kind, whether it is critical, the scenarios with
+their steps, the statements in `from` and the criteria in `of`. What `plan.CheckSpec` finds stands beside the requirement or the scenario
+with that number, and what concerns none of them above the list.
+
+- **Edits.** A person changes names, texts and steps, and adds and takes out steps. `PUT /spec` stores them, also with problems. The page sets
+  `edited` on each requirement that it changed, and the server keeps a mark that is stored, also if a call leaves it out. Blank steps of such a requirement
+  are not sent. A `modified` requirement with another name becomes `renamed`; the name of a `removed` one cannot be changed.
+- **Taking out** a requirement needs a reason. The page first names the criteria that no other requirement carries. After saving,
+  `plan.ReplaceSpec` gives each of them a plain scenario in a requirement with a new number, and the next run of the model words it. The reason and the criteria
+  stay in `taken_out` of the session.
+- **Unsaved edits** stay until they are saved or dropped. If the stored requirements changed meanwhile, saving is refused.
 
 ## Writing the design
 
@@ -1124,7 +1148,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |
 | `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
-| `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
+| `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |

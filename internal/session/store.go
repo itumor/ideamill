@@ -126,6 +126,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Start:          start,
 		DesignCode:     map[string]DesignCode{},
 		Checks:         map[string]Check{},
+		TakenOut:       map[string]TakenOut{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err

@@ -83,7 +83,8 @@ type refusal struct{ reasons []string }
 func (r *refusal) Error() string { return strings.Join(r.reasons, "\n") }
 
 // Write returns the specification of the present plan of the session. It asks the model once for each epic that has a
-// criterion without a scenario or with only a plain one. All other requirements keep their words and their numbers.
+// criterion without a scenario or with only a plain one. All other requirements keep their words and their numbers, and
+// so does one that a person edited, also with a plain scenario.
 // What the model does not word in two answers gets a plain requirement.
 //
 // The specification is complete also when there is an error, which says what the model failed to do. Write changes
@@ -137,13 +138,13 @@ type writer struct {
 	existing   []session.Capability // what the repo has already
 }
 
-// open returns the criteria of the epic that no scenario carries, or only a plain one.
+// open returns the criteria of the epic that no scenario carries, or only a plain one that no person edited.
 func (w *writer) open(epic string) []plan.Criterion {
 	done := map[plan.Criterion]bool{}
 	for _, r := range w.spec.Requirements {
 		for _, s := range r.Scenarios {
 			for _, c := range s.Of {
-				done[c] = done[c] || !s.Plain
+				done[c] = done[c] || !s.Plain || r.Edited
 			}
 		}
 	}
@@ -355,10 +356,14 @@ func (w *writer) isCritical(r plan.Requirement) bool {
 }
 
 // without returns a copy of the specification in which no plain scenario carries one of the criteria. Plain scenarios
-// and requirements that carried nothing else are gone.
+// and requirements that carried nothing else are gone. What a person edited stays as it is.
 func without(spec plan.Spec, criteria []plan.Criterion) plan.Spec {
 	kept := []plan.Requirement{}
 	for _, r := range spec.Requirements {
+		if r.Edited {
+			kept = append(kept, r)
+			continue
+		}
 		scenarios := []plan.Scenario{}
 		for _, s := range r.Scenarios {
 			if s.Plain {
