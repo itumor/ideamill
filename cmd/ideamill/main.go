@@ -119,6 +119,7 @@ func readConfig(command string, args []string, getenv func(string) string, out i
 	setting(&cfg.GitLabCA, "gitlab-ca", "IDEAMILL_GITLAB_CA", "", "`file` in the format PEM with a private certificate of the GitLab server")
 	setting(&cfg.JiraURL, "jira-url", "IDEAMILL_JIRA_URL", "", "`address` of the Jira server, such as https://example.atlassian.net; empty means no Jira")
 	setting(&cfg.JiraCA, "jira-ca", "IDEAMILL_JIRA_CA", "", "`file` in the format PEM with a private certificate of the Jira server")
+	setting(&cfg.Rubric, "rubric", "IDEAMILL_RUBRIC", "", "JSON `file` with the points for the quality of a specification; empty means the one that is built in")
 	const remoteEnv = "IDEAMILL_WHISPER_REMOTE"
 	remote := false
 	if v := getenv(remoteEnv); v != "" {

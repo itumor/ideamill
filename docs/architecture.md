@@ -15,6 +15,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
+                                 |-- quality    score of the whole specification with reasons, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -32,7 +33,8 @@ browser (web/) --HTTP, JSON--> internal/server
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
-`lessons` imports it to compare the scores of tickets.
+`lessons` imports it to compare the scores of tickets. `quality` imports `readiness`, `trace` and `openspec`, because it makes findings from what
+they say.
 
 ## Stages of a session
 
@@ -722,6 +724,65 @@ model, stores nothing and blocks nothing. Without a plan or its specification bo
 
 The page shows below the plan how many statements are covered, and the gaps. It asks again when something changed that the trace is made from.
 
+## Quality of a specification
+
+```go
+package quality
+
+func Load(path string) (Rubric, error) // the embedded rubric for an empty path
+func Check(input Input, rubric Rubric, findings []Finding) Report
+
+type Input struct{ Session *session.Session } // its present plan with the specification of that plan
+
+type Finding struct { // JSON: small letters
+	Category, Severity string
+	Place              string // S1, R1, R1.1, the key of a ticket, a file, or a part such as Brief
+	Evidence           string // what stands there
+	Wrong, Write       string // what is wrong, and what to write instead
+	Lost               int    // set by Check
+}
+
+type Report struct { // JSON: small letters
+	Score, Threshold int
+	Categories       []Category // name, points, of, counted
+	Findings         []Finding  // the worst first
+	Failed           []string   // what is wrong according to each mandatory check that failed: the blockers
+}
+```
+
+`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model, stores nothing and blocks nothing. `findings` are further
+ones beside those that Go makes; their `Lost` is ignored, so no number of a model counts. The score of a single ticket is that of
+`readiness` and stays apart.
+
+- **Every lost point has a finding.** The worst findings take their points first, and a category never goes below 0. A finding that comes when
+  nothing is left has `lost` 0. All `lost` together are 100 minus the score.
+- **The repo.** Without a repo the category `repository` is not counted, and the points of the others are scaled to whole numbers that add up to
+  100; what a finding costs is not scaled. A repo that is named and was not read counts with 0 points. This includes every project on GitLab
+  and in Jira.
+- **The rubric** is `internal/quality/rubric.json`, or the file of `--rubric`. `points` has the points of each category, together 100, and one
+  that is left out has none. `deductions` has a whole number or `"all"` for each severity: `blocker` `"all"`, `major` 4, `minor` 1.
+  `threshold` is 90; the page only says whether the score reaches it.
+
+| Category | Points | Findings from Go |
+|---|---|---|
+| `intent` | 15 | no outcome (blocker), problem, users, needs or success criterion; one that cannot be measured; an open question of the interview |
+| `scope` | 10 | nothing in scope (blocker) or out of scope; no dependencies or impact; an open point |
+| `repository` | 10 | the repo (blocker) or its code was not read; the design says something about a file that was read, or about the current state, without evidence that exists |
+| `design` | 15 | no design (blocker); what `plan.CheckDesign` finds, such as a missing topic; no alternatives |
+| `specification` | 20 | no valid files of OpenSpec (blocker); what `plan.CheckSpec` finds; a plain scenario; the gaps `not_specified` and `double` |
+| `acceptance` | 15 | no scenario at all (blocker); a vague criterion; the gap `not_tested` |
+| `tasks` | 10 | no ticket (blocker); a ticket below 85; an open question of a ticket; the gap `not_built` |
+| `trace` | 5 | no requirement (blocker); the gaps `without_source`, `unknown` and `not_published` |
+
+- **An assumption** costs points until it is confirmed, in the category where it is used: that of the part of the proposal that it stands for,
+  else `specification` if a requirement names it, else `design`. Unknown is minor and refuted is major; a critical one is one step worse. One
+  without an entry in `checks` is minor too, because nobody confirmed it.
+- **A topic that is not needed** and has a reason neither earns nor costs.
+- **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point is not counted again in the
+  tickets that repeat it, and a refuted assumption not again as the question that it became.
+
+The page shows score, categories and findings below the coverage, in the order of the server.
+
 ## New repo
 
 ```go
@@ -1126,6 +1187,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed}` for the saved plan and its specification, computed at each call: how good the whole is, and for each lost point why and what to write instead. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
@@ -1177,7 +1239,8 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`),
-`--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`).
+`--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`),
+`--rubric` (empty, `IDEAMILL_RUBRIC`).
 Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `IDEAMILL_JIRA_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
@@ -1192,8 +1255,12 @@ Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so th
 `--gitlab-ca` is a PEM file with the private certificate of that server, trusted beside those of the system. `serve` does not start with an
 address or a file that it cannot use. `--jira-url` and `--jira-ca` are the same for the Jira server, but an empty address means that there is none.
 
+`--rubric` is a JSON file with the points for the quality of a specification, see [above](#quality-of-a-specification); empty means the
+embedded one. It is read once at the start. `serve` does not start if the points do not add up to 100, and names the sum. It also refuses
+an unknown category or severity, a negative number, and a file in which the threshold or a deduction is missing.
+
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It does not check GitLab and Jira. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab, Jira and the rubric. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 
