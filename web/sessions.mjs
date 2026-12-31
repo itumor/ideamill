@@ -23,16 +23,29 @@ export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { 
 export const sendNotes = (id, name, content) =>
   request("POST", `${path(id)}/notes${name ? `?${new URLSearchParams({ name })}` : ""}`, { headers: { "Content-Type": "text/plain" }, body: content });
 
+// transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
+export function transcribe(wav, signal) {
+  const form = new FormData();
+  form.append("file", new Blob([wav], { type: "audio/wav" }), "recording.wav");
+  return call("POST", "api/transcribe", form, signal);
+}
+
 const path = (id) => `api/sessions/${encodeURIComponent(id)}`;
 
 // The program serves the page as "/" and redirects "/index.html" to it. A page with that name
 // comes from another file server, or from the disk, and has no calls behind it.
 const isBareFile = () => location.pathname.endsWith("/index.html");
 
-// call sends body as JSON.
-function call(method, url, body) {
-  if (body === undefined) return request(method, url);
-  return request(method, url, { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// call sends body as JSON, or as it is when it is a form. signal gives up.
+function call(method, url, body, signal) {
+  const more = signal ? { signal } : {};
+  if (body instanceof FormData) {
+    more.body = body; // the browser writes the header, which names the border of the parts
+  } else if (body !== undefined) {
+    more.headers = { "Content-Type": "application/json" };
+    more.body = JSON.stringify(body);
+  }
+  return request(method, url, more);
 }
 
 // request returns the answer. The message of its error is a sentence for the person.

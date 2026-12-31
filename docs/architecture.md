@@ -7,7 +7,8 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
                                  |-- notes      file or pasted text -> plain text
                                  |-- interview  one round of questions        --> llm
-                                 |-- plan       brief -> epics and tickets     --> llm
+                                 |-- plan       types, check and order of a plan, no model
+                                 |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -16,6 +17,7 @@ browser (web/) --HTTP, JSON--> internal/server
 ```
 
 `internal/server` may import the other packages. The others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+`plan/make` also imports `readiness`, because it sends weak tickets back to the model.
 
 ## Stages of a session
 
@@ -44,6 +46,16 @@ type Session struct {
 	Questions []Question `json:"questions"`       // the open ones of the newest round
 	Brief     Brief     `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
+	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
+	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
+}
+
+type Issue struct {
+	Repo    string `json:"repo"`
+	Number  int    `json:"number"` // 0 while nobody knows whether the issue was created
+	ID      int64  `json:"id"`     // links need it; it is not the number
+	Hash    string `json:"sha256"` // of the title and body that Ideamill wrote last
+	Sending string `json:"sending_sha256,omitempty"` // of a text that is being written; stored before it is sent
 }
 
 type Message struct {
@@ -113,6 +125,13 @@ type Ticket struct {
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`.
 
+`internal/plan/make` makes the plan: `Plan(ctx, provider, brief)` returns a `Result` with the plan, the `problems` that `plan.Check` still
+finds and the tickets that score below 85 (`low`). It asks the model once for milestones and epics, once for the tickets of each
+epic, and once for a look at the whole (`after`, doubles, gaps). Then `problems` and `low` go back to the model, two repairs at most.
+What is left after them is part of the result and no error. The look at the whole and the repairs return only changed tickets and
+the keys of removed ones. Milestones and epics are therefore checked before the first ticket is made: a milestone without an epic and
+more epics than items of the scope are refused. A small idea has one milestone, because every epic needs one.
+
 ## Models
 
 ```go
@@ -134,7 +153,7 @@ Providers: `claude` (the program Claude Code on this machine, see [reference](re
 `openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
 `anthropic` calls the Messages API with one forced tool whose `input_schema` is the schema. At status 429 and 529 it waits, at most
 one minute each time, and sends the request again at most three times. One question with all its tries has a limit of 5 minutes.
-`--llm` accepts `claude` and `fake` so far and refuses every other name at the start. With `fake`, `--model` is the path of the file:
+`--llm` accepts `claude`, `anthropic`, `openai` and `fake` and refuses every other name at the start. With `fake`, `--model` is the path of the file:
 a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
@@ -143,6 +162,39 @@ that settles them. An answer without that question, or with a new decision that 
 names in `who` who said it; the name must occur in the words of the person, and Ideamill writes it into `why`.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
+
+## Publishing
+
+```go
+package tracker
+
+func Publish(ctx context.Context, client Client, s Session, dryRun bool) (Result, error)
+
+type Session struct {
+	Store *session.Store
+	ID    string
+}
+```
+
+`Client` is the part of `*github.Client` that publishing needs. `Publish` works in this order: labels, epics, tickets in the waves of
+`plan.Order`, sub-issues, "blocked by", and at the end the stage `published`.
+
+- **Refused before any call**, unless the stage is `approved` or `published` and the hash of the present plan is in `approvals`. Also
+  refused when stored issues belong to another repo, or while the same session is being published. If the plan or the repo changes
+  while `Publish` runs, the stage stays as it is and `ErrChanged` comes back.
+- **Exactly once.** Every issue ends with the line `<!-- ideamill:<session>:<key> -->`. The stored number is used first, then that last
+  line in issues that the owner of the token wrote. A number is on the disk before the next call. The lock of the session is not held
+  during a call. Existing links are read before links are added. After an error, call `Publish` again: it goes on where it stopped.
+- **Texts of people stay.** An issue is updated only if its title and body still have the hash `sha256` or `sending_sha256`, line
+  endings aside. It is read again right before the update. Other issues are named in the result as edited.
+- **Nothing is taken away.** Closed issues get no new text and no links. Issues that left the plan are named. An issue that is gone from
+  the repo is named and not created again. Links are added and never removed. A link that GitHub refuses with 422, or a ticket that is
+  below another epic of the plan, is named as not linked.
+- **Labels** are `ideamill-epic` and `ideamill-ticket`. `factory` and `after:KEY` belong to the release, which is a second approval.
+- **Dry run.** It reads from GitHub, returns the same lists and writes neither to GitHub nor to the session. New issues have the
+  number 0, and what GitHub would refuse is not known yet.
+- **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
+  references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
 
 ## HTTP
 
@@ -176,7 +228,8 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`). Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
-`--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`; without them `serve` does not start and names what is missing.
+`--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
+what is missing.
 
 `--llm-url` is the address of the server for `--llm openai`, such as `http://localhost:11434/v1` for Ollama. Empty means
 `https://api.openai.com/v1`. `OPENAI_API_KEY` belongs to the scheme, host and port of this address and goes nowhere else: redirects are

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.mjs"></script>
   <script type="module" src="words.mjs"></script>
+  <script type="module" src="voice.mjs"></script>
 </head>
 <body>
   <header>
@@ -54,10 +55,24 @@
           <p id="failure" role="alert"></p>
           <p id="unsent" class="said" hidden></p>
           <button id="try-again" type="button" hidden>Try again</button>
+          <div class="voice" role="group" aria-label="Speak">
+            <button id="speak" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM6 11v1a6 6 0 0 0 12 0v-1M12 18v3M8 21h8"></path></svg>
+              <span id="speak-words">Tap or hold to speak</span>
+            </button>
+            <meter id="speak-level" aria-label="Level of the sound" min="0" max="1" value="0" hidden></meter>
+            <p id="speak-news" role="status"></p>
+            <p id="speak-problem" role="alert"></p>
+            <p class="empty">The space bar works too, outside a text field.</p>
+            <div class="choice">
+              <input id="speak-send" type="checkbox" checked>
+              <label for="speak-send">Send what I said after 2 seconds</label>
+            </div>
+          </div>
           <form id="message-form" aria-label="Message">
             <label id="message-label" for="message">Your message</label>
             <textarea id="message" rows="4" required></textarea>
-            <button type="submit">Send</button>
+            <button id="send" type="submit">Send</button>
           </form>
           <form id="notes-form" aria-labelledby="notes-title">
             <h4 id="notes-title">Or start from notes or the transcript of a meeting</h4>

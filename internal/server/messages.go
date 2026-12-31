@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -31,10 +32,35 @@ func init() {
 }
 
 // newProvider returns the model that --llm names. An empty name means claude.
+// Keys come straight from the environment, so that no Config holds one.
 func newProvider(cfg Config) (llm.Provider, error) {
+	return providerFrom(cfg, os.Getenv)
+}
+
+// CheckProvider returns the error with which Run would refuse the choice of the
+// model. The key of anthropic is read with getenv.
+func CheckProvider(cfg Config, getenv func(string) string) error {
+	_, err := providerFrom(cfg, getenv)
+	return err
+}
+
+// providerFrom is the only place that decides whether a choice is usable.
+func providerFrom(cfg Config, getenv func(string) string) (llm.Provider, error) {
 	switch cfg.LLM {
 	case "", "claude":
 		return &llm.Claude{Model: cfg.Model, Timeout: modelTimeout}, nil
+	case "anthropic":
+		p, err := llm.NewAnthropic(getenv(llm.AnthropicKeyVariable), cfg.Model)
+		if err != nil {
+			return nil, err // not p: a nil *llm.Anthropic in a Provider is not nil
+		}
+		return p, nil
+	case "openai":
+		p, err := llm.NewOpenAI(cfg.LLMURL, cfg.Model)
+		if err != nil {
+			return nil, fmt.Errorf("check --llm openai: %w", err)
+		}
+		return p, nil
 	case "fake":
 		if cfg.Model == "" {
 			return nil, errors.New("check --model: with --llm fake it is the path of the file with the answers")
@@ -45,7 +71,7 @@ func newProvider(cfg Config) (llm.Provider, error) {
 		}
 		return p, nil
 	}
-	return nil, fmt.Errorf("check --llm: use claude or fake, not %q", cfg.LLM)
+	return nil, fmt.Errorf("check --llm: use claude, anthropic, openai or fake, not %q", cfg.LLM)
 }
 
 // sendMessage takes what the person typed and runs one round.
@@ -85,7 +111,7 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 		return
 	}
 	if s.provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, or to fake with a file in --model.")
+		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
 		return
 	}
 

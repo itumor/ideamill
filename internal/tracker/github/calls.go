@@ -23,6 +23,12 @@ const (
 // IssueID is the field "id" of an issue. Links between issues need it. It is not the number that people see.
 type IssueID int64
 
+// User is an account on GitHub. The id stays when the login changes.
+type User struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+}
+
 // Issue is an issue, or a pull request where PullRequest is set.
 type Issue struct {
 	ID          IssueID      `json:"id"`
@@ -32,6 +38,7 @@ type Issue struct {
 	State       string       `json:"state"`        // open or closed
 	StateReason string       `json:"state_reason"` // such as completed or not_planned
 	URL         string       `json:"html_url"`
+	User        User         `json:"user"` // the author; empty when the account is gone
 	Labels      []Label      `json:"labels"`
 	Created     time.Time    `json:"created_at"`
 	Updated     time.Time    `json:"updated_at"`
@@ -89,6 +96,39 @@ type TreeEntry struct {
 	Path string `json:"path"`
 	Type string `json:"type"` // blob is a file, tree a folder, commit a submodule
 	Size int64  `json:"size"`
+}
+
+// Viewer returns the owner of the token.
+func (c *Client) Viewer(ctx context.Context) (User, error) {
+	r := request{what: "read the owner of the token", method: http.MethodGet, path: "/user"}
+	var user User
+	if err := c.do(ctx, r, &user); err != nil {
+		return User{}, err
+	}
+	if user.ID == 0 {
+		return User{}, c.fail(r.what, 0, "the answer of GitHub has no id")
+	}
+	return user, nil
+}
+
+// GetIssue returns one issue as it is now. An issue that was moved to another repo is an error.
+func (c *Client) GetIssue(ctx context.Context, repo string, number int) (Issue, error) {
+	r := request{what: fmt.Sprintf("read issue %d of %s", number, repo), method: http.MethodGet}
+	below, err := issuePath(number, "")
+	if err == nil {
+		r.path, err = repoPath(repo, below)
+	}
+	if err != nil {
+		return Issue{}, c.fail(r.what, 0, err.Error())
+	}
+	var issue Issue
+	if err := c.do(ctx, r, &issue); err != nil {
+		return Issue{}, err
+	}
+	if issue.ID == 0 || issue.Number != number {
+		return Issue{}, c.fail(r.what, 0, "GitHub answered with another issue; it may have been moved")
+	}
+	return issue, nil
 }
 
 // ListIssues returns all issues of the repo, open and closed, without pull requests. A repo is written owner/name.
