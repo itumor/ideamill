@@ -38,12 +38,23 @@ func (e *SpecError) Error() string {
 // are those of the session. The result has passed CheckSpecFiles. A problem that a person can
 // correct in the specification is a *SpecError.
 func SpecFiles(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement) ([]File, error) {
-	return SpecFilesWithChecks(sessionID, brief, p, spec, statements, nil)
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, nil, nil)
+}
+
+// SpecFilesWithProposal is SpecFiles with the entries of Session.Proposal in proposal.md and
+// design.md. Without an entry the files are those of SpecFiles.
+func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry) ([]File, error) {
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, more, nil)
 }
 
 // SpecFilesWithChecks is SpecFiles, and design.md says of each assumption with an entry in checks what the code says
 // about it and where. checks are those of the session, by the number of the statement.
 func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, checks map[string]session.Check) ([]File, error) {
+	return SpecFilesWithProposalAndChecks(sessionID, brief, p, spec, statements, nil, checks)
+}
+
+// SpecFilesWithProposalAndChecks is SpecFiles with what both SpecFilesWithProposal and SpecFilesWithChecks add.
+func SpecFilesWithProposalAndChecks(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, checks map[string]session.Check) ([]File, error) {
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
@@ -67,8 +78,8 @@ func SpecFilesWithChecks(sessionID string, brief session.Brief, p plan.Plan, spe
 
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
-		{folder + "proposal.md", proposal(brief, p, capabilities)},
-		{folder + "design.md", designWith(withStates(brief, statements, checks), p, capabilities, len(requirements))},
+		{folder + "proposal.md", proposal(brief, p, capabilities, more)},
+		{folder + "design.md", designWith(withStates(brief, statements, checks), p, capabilities, len(requirements), more)},
 		{folder + "tasks.md", tasks(waves, groupNotes(waves, spec))},
 		{folder + "traceability.md", traceability(spec, requirements, statements)},
 	}
@@ -209,8 +220,8 @@ func sentence(text string) string {
 	return text + "."
 }
 
-func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int) string {
-	d := design(brief, p)
+func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries) string {
+	d := design(brief, p, more)
 	if requirements > manyRequirements {
 		d.line(fmt.Sprintf("This change has %d requirements. More than %d in one change are hard to review, so think about splitting it.", requirements, manyRequirements))
 	}

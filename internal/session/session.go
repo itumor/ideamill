@@ -86,6 +86,10 @@ type Session struct {
 	// Quotes the map is never nil once a session was created, written or read.
 	Feedback map[string]Feedback `json:"feedback"`
 
+	// Proposal has what a specification needs beside the brief, by the part, which is one of ProposalParts.
+	// Like Quotes the map is never nil once a session was created, written or read.
+	Proposal map[string][]ProposalEntry `json:"proposal"`
+
 	// Start has the proposal of the backlog that this session began with, by the id of the proposal: one at most,
 	// and none in a session that a person began. Like Quotes the map is never nil once a session was created,
 	// written or read.
@@ -265,7 +269,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, start and checks into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start and checks into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -300,6 +304,9 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}
 	}
+	if s.Proposal == nil {
+		s.Proposal = map[string][]ProposalEntry{}
+	}
 	if s.Start == nil {
 		s.Start = map[string]Start{}
 	}
@@ -310,7 +317,7 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, start and checks into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start and checks into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -342,6 +349,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}
+	}
+	if s.Proposal == nil {
+		s.Proposal = map[string][]ProposalEntry{}
 	}
 	if s.Start == nil {
 		s.Start = map[string]Start{}
