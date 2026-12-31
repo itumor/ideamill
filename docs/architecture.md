@@ -16,6 +16,8 @@ browser (web/) --HTTP, JSON--> internal/server
                                  `-- improve    results -> proposals           --> llm
 ```
 
+`internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
+
 `internal/server` may import the other packages. The others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `plan/make` also imports `readiness`, because it sends weak tickets back to the model.
 
@@ -268,6 +270,11 @@ what is missing.
 not followed and no proxy is used. With a key, plain `http` is only allowed to `localhost` or a loopback IP. A local server needs no key.
 The page says that the words for the model stay on this machine only for `fake`, and for `openai` at `localhost` or a loopback IP. An
 Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so the page names that host.
+
+`ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
+one needs something. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
+their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.

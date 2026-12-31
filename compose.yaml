@@ -1,0 +1,47 @@
+# Start with "docker compose up". See docs/container.md.
+name: ideamill
+
+services:
+  ideamill:
+    build: .
+    environment:
+      # All addresses inside the container. Only "ports" decides who reaches it.
+      IDEAMILL_LISTEN: 0.0.0.0:8480
+      IDEAMILL_DATA: /data
+      IDEAMILL_WHISPER: http://127.0.0.1:8178
+      # The container has no Claude Code: use anthropic, or openai for a local model.
+      IDEAMILL_LLM: ${IDEAMILL_LLM:-anthropic}
+      # Without a value: passed through from your environment, and not set if it is not set there.
+      IDEAMILL_LLM_URL:
+      IDEAMILL_MODEL:
+      ANTHROPIC_API_KEY:
+      OPENAI_API_KEY:
+      IDEAMILL_GITHUB_TOKEN:
+    ports:
+      - "127.0.0.1:8480:8480"
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # for a model on this machine
+    volumes:
+      - data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  speech:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM ghcr.io/ggml-org/whisper.cpp:main
+        ADD --checksum=sha256:60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe --chmod=0444 https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin /ggml-base.bin
+    entrypoint: ["whisper-server"]
+    command: ["-m", "/ggml-base.bin", "-l", "auto", "--host", "127.0.0.1", "--port", "8178"]
+    # Shares 127.0.0.1 with ideamill, so recordings never cross a network and no port is open.
+    network_mode: "service:ideamill"
+    init: true
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
