@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/itumor/ideamill/internal/llm"
@@ -62,6 +63,17 @@ func serveConfig(args []string, getenv func(string) string, out io.Writer) (serv
 	setting(&cfg.LLM, "llm", "IDEAMILL_LLM", "claude", "`name` of the model provider")
 	setting(&cfg.Model, "model", "IDEAMILL_MODEL", "", "`name` of the model")
 	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
+	const remoteEnv = "IDEAMILL_WHISPER_REMOTE"
+	remote := false
+	if v := getenv(remoteEnv); v != "" {
+		var err error
+		if remote, err = strconv.ParseBool(v); err != nil {
+			err = fmt.Errorf("set %s to true or false, not %q", remoteEnv, v)
+			fmt.Fprintln(out, err)
+			return server.Config{}, err
+		}
+	}
+	fs.BoolVar(&cfg.WhisperRemote, "whisper-remote", remote, "allow a whisper.cpp server outside this machine ("+remoteEnv+")")
 	if err := fs.Parse(args); err != nil {
 		return server.Config{}, err
 	}
