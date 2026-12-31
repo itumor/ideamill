@@ -9,13 +9,14 @@ import (
 )
 
 // openSpecFiles returns the OpenSpec files of the present plan, which must be there. They are
-// written from its specification if it has one.
+// written from its specification if it has one. The specifications that the repo has decide what is a change of them.
 func openSpecFiles(v *session.Session) ([]openspec.File, error) {
+	existing := v.Code[v.Repo].Specs
 	spec, ok := v.Specs[planHash(v)]
 	if !ok {
-		return openspec.Files(v.ID, v.Brief, *v.Plan)
+		return openspec.FilesWithExisting(v.ID, v.Brief, *v.Plan, existing)
 	}
-	return openspec.SpecFilesWithDesignAndChecks(v.ID, v.Brief, *v.Plan, plan.Complete(*v.Plan, spec), v.Statements, v.Proposal, v.Checks, v.DesignCode[planHash(v)])
+	return openspec.SpecFilesWithDesignAndExisting(v.ID, v.Brief, *v.Plan, plan.Complete(*v.Plan, spec), v.Statements, v.Proposal, v.Checks, v.DesignCode[planHash(v)], existing)
 }
 
 // specSentence returns the sentence for a specification that cannot become valid files, or ""

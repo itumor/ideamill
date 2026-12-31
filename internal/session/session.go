@@ -182,6 +182,34 @@ type Code struct {
 	Files    []CodeFile `json:"files"`    // the ones that were read
 	LeftOut  []CodeFile `json:"left_out"` // the ones that the model named and that were not read
 	Evidence []Evidence `json:"evidence"`
+
+	// Specs is what openspec/specs/ of the repo says at the same commit, also the names of those that were not read.
+	// It is missing if there is nothing.
+	Specs []Capability `json:"specs,omitempty"`
+}
+
+// Capability is one openspec/specs/<name>/spec.md of the repo.
+type Capability struct {
+	Name         string                `json:"name"`             // of the folder
+	Unread       string                `json:"unread,omitempty"` // why the file was not read; nobody knows what stands in it then
+	Purpose      string                `json:"purpose"`
+	Requirements []ExistingRequirement `json:"requirements"`
+}
+
+// ExistingRequirement is a requirement that the repo has already.
+type ExistingRequirement struct {
+	Name      string             `json:"name"` // exactly as it stands there
+	Text      string             `json:"text"` // without comments, but with those in code
+	Scenarios []ExistingScenario `json:"scenarios"`
+}
+
+// ExistingScenario has its steps, or Text if they are not GIVEN, WHEN and THEN in this order.
+type ExistingScenario struct {
+	Name  string   `json:"name"`
+	Given []string `json:"given"`
+	When  []string `json:"when"`
+	Then  []string `json:"then"`
+	Text  string   `json:"text,omitempty"` // everything below the name
 }
 
 // CodeFile is a file that the model named.

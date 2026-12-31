@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/itumor/ideamill/internal/llm"
+	"github.com/itumor/ideamill/internal/openspec"
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
 )
@@ -54,6 +55,7 @@ type question struct {
 	Statements   []statement        `json:"statements"`
 	Evidence     []session.Evidence `json:"evidence,omitempty"`
 	Requirements []existing         `json:"requirements"`
+	Existing     []offered          `json:"existing,omitempty"` // what the repo has already
 }
 
 type statement struct {
@@ -91,7 +93,7 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (p
 		return plan.Spec{}, errors.New("write the requirements: the session has no plan")
 	}
 	p, old := *sess.Plan, sess.Specs[plan.Hash(*sess.Plan)]
-	w := writer{plan: p, old: old, spec: old, statements: statementsOf(sess)}
+	w := writer{plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess)}
 	evidence := evidenceOf(sess)
 
 	var failed []error
@@ -132,6 +134,7 @@ type writer struct {
 	old        plan.Spec // what is stored
 	spec       plan.Spec // the same with the new requirements, which have no numbers yet
 	statements []statement
+	existing   []session.Capability // what the repo has already
 }
 
 // open returns the criteria of the epic that no scenario carries, or only a plain one.
@@ -173,6 +176,10 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	for _, r := range base.Requirements {
 		q.Requirements = append(q.Requirements, existing{r.Epic, r.Name, r.Text})
 	}
+	system, form := rules, schema
+	if q.Existing = w.offer(epic, q.Tickets, base); len(q.Existing) > 0 {
+		system, form = rules+existingRules, changeSchema
+	}
 	var prompt bytes.Buffer
 	enc := json.NewEncoder(&prompt)
 	enc.SetEscapeHTML(false)
@@ -181,7 +188,7 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	}
 
 	var last []plan.Requirement
-	request := llm.Request{System: rules, Prompt: prompt.String(), Schema: json.RawMessage(schema)}
+	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(form)}
 	_, err := llm.Ask(ctx, provider, request, func(a answer) error {
 		last = w.tidy(a.Requirements, epic.Key)
 		return w.check(base, last, epic.Key, open)
@@ -278,6 +285,10 @@ func (w *writer) problems(base plan.Spec, added []plan.Requirement, open []plan.
 	}
 	for i, r := range added {
 		found[i] = append(found[i], w.ownProblems(r, open)...)
+		if len(w.existing) > 0 && r.Name != "" && !w.isUnread(r) {
+			found[i] = append(found[i], openspec.Problems(w.existing, r)...)
+			found[i] = append(found[i], w.silentChanges(r)...)
+		}
 	}
 	return found, others
 }
@@ -320,6 +331,7 @@ func (w *writer) inPlan(c plan.Criterion) bool {
 func (w *writer) tidy(given []plan.Requirement, epic string) []plan.Requirement {
 	list := []plan.Requirement{}
 	for _, r := range given {
+		name := r.Name
 		r.ID, r.Epic, r.Name, r.Text = "", epic, oneLine(r.Name), oneLine(r.Text)
 		r.Critical = r.Critical || w.isCritical(r)
 		scenarios := []plan.Scenario{}
@@ -329,7 +341,7 @@ func (w *writer) tidy(given []plan.Requirement, epic string) []plan.Requirement 
 			scenarios = append(scenarios, s)
 		}
 		r.Scenarios = scenarios
-		list = append(list, r)
+		list = append(list, w.tidyChange(r, name))
 	}
 	return list
 }
