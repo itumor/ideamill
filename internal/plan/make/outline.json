@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["summary", "milestones", "epics"],
+  "properties": {
+    "summary": { "type": "string" },
+    "milestones": {
+      "type": "array",
+      "description": "In order; exactly one for a small idea",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "title", "goal"],
+        "properties": {
+          "key": { "type": "string", "description": "Small letters, digits, hyphens" },
+          "title": { "type": "string" },
+          "goal": { "type": "string" }
+        }
+      }
+    },
+    "epics": {
+      "type": "array",
+      "description": "In order; exactly one for a small idea",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "title", "goal", "milestone", "covers"],
+        "properties": {
+          "key": { "type": "string", "description": "Small letters, digits, hyphens" },
+          "title": { "type": "string" },
+          "goal": { "type": "string" },
+          "milestone": { "type": "string", "description": "Key of the milestone" },
+          "covers": { "type": "array", "items": { "type": "string" }, "description": "Items of brief.in_scope, word for word" }
+        }
+      }
+    }
+  }
+}
