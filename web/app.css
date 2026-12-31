@@ -563,6 +563,7 @@ fieldset label {
 
 #publish,
 #release,
+#progress,
 #specification {
   max-width: 50rem;
   margin-top: 1.5rem;
@@ -570,20 +571,29 @@ fieldset label {
 
 #publish p,
 #release p,
+#progress p,
 #specification p {
   margin: 0.5rem 0;
 }
 
 #publish p:empty,
 #release p:empty,
+#progress p:empty,
 #specification p:empty {
   margin: 0;
 }
 
 #publish-view ul,
-#release ul {
+#release ul,
+#progress ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
+}
+
+#progress h5 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 #publish-view .double {
@@ -616,6 +626,7 @@ fieldset label {
 #newrepo-problem,
 #publish-problem,
 #release-problem,
+#progress-problem,
 #specification-problem {
   color: var(--problem);
 }
