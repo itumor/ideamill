@@ -1,0 +1,43 @@
+{
+  "brief": {
+    "problem": "Plants in the office dry out, because nobody knows whose turn it is.",
+    "users": "The 12 people of one office",
+    "outcome": "No plant dries out in a month.",
+    "in_scope": ["One reminder each Monday", "A list of the plants"],
+    "out_of_scope": ["An app for phones"],
+    "constraints": ["It runs on the server of the office"],
+    "decisions": [{"what": "Reminders go out by mail.", "why": "Said by Ana: everybody reads mail"}],
+    "assumptions": ["The office has a mail server. Why: Ana mentioned one"],
+    "risks": ["Mails can land in the spam folder", "Open point: Who pays for the plants?"],
+    "terms": [{"name": "Turn", "meaning": "the week in which a person waters"}]
+  },
+  "plan": {
+    "summary": "The office gets a list of plants and a reminder.",
+    "milestones": [{"key": "m1", "title": "First", "goal": "One office uses it"}],
+    "epics": [
+      {"key": "plants", "title": "Plants", "goal": "Everybody sees which plants there are and when each of them got water", "milestone": "m1"},
+      {"key": "remind", "title": "Remind", "goal": "Nobody forgets", "milestone": "m1"},
+      {"key": "docs", "title": "Help", "goal": "New people find their way", "milestone": "m1"}
+    ],
+    "tickets": [
+      {
+        "key": "send", "epic": "remind", "title": "Send the reminder", "goal": "The person whose turn it is gets a mail",
+        "build": ["A job that runs each Monday", "The text of the mail"],
+        "acceptance": ["When it is Monday at 8:00, one mail goes to the person whose turn it is.", "No second mail goes out if the job runs again", "The mail is friendly"],
+        "tests": ["Run the job twice and count the mails"], "not_in": ["Messages in a chat"], "after": ["store"],
+        "risk": "high", "open": ["Who pays for the plants?"], "covers": ["One reminder each Monday"]
+      },
+      {
+        "key": "store", "epic": "plants", "title": "Keep a list of plants", "goal": "A person can add a plant",
+        "build": ["A page with a form and a list"],
+        "acceptance": ["Given an empty list, when a person adds a plant, then the list shows 1 plant", "The list shows <b> as text"],
+        "tests": [], "not_in": [], "after": [], "risk": "low", "open": [], "covers": ["A list of the plants"]
+      },
+      {
+        "key": "help", "epic": "docs", "title": "Write a help page", "goal": "A new person can start alone",
+        "build": ["One page"], "acceptance": ["The page has at most 300 words", "It names a contact"],
+        "tests": [], "not_in": [], "after": ["send"], "risk": "low", "open": [], "covers": []
+      }
+    ]
+  }
+}

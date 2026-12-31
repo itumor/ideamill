@@ -277,6 +277,22 @@ type Session struct {
 - **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
   references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
 
+## OpenSpec files
+
+`openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
+[format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. Nothing is written to the disk or into a repo.
+
+- **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
+- **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
+  becomes a requirement with SHALL and a scenario, in its own words. Go decides this with fixed English rules, not a model.
+  "Y when X" counts only if Y is surely complete without the rest: in "A person can set when the mail is sent" there is no condition.
+- **Nothing is invented.** Every other criterion, also one that makes a requirement of more than 500 characters, stands with the key of its
+  ticket in `design.md` below Risks / Trade-offs. So does an epic without any requirement, which gets no `spec.md`. A plan without any
+  requirement is `ErrNoRequirement`.
+- **`openspec.Check`** holds the rules of the format, also those of `--strict`, and the names that a file can have. It runs on every result
+  before it is returned. If the program `openspec` is installed, a test also runs its `validate`.
+- **Texts of models** become one line that starts no heading, list or HTML: a `<` before a letter becomes `&lt;`.
+
 ## HTTP
 
 JSON in and out. An error is `{"error": "one sentence that says what to do"}` with a fitting status. Bodies are limited to 1 MB, audio to 25 MB.
@@ -297,6 +313,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
+| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/release` | give published, ready tickets to the factory |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
