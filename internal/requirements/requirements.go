@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ import (
 //go:embed requirements.md
 var rules string
 
-const schema = `{"type": "object", "additionalProperties": false, "required": ["requirements"], "properties": {
+const schema = `{"type": "object", "additionalProperties": false, "required": ["requirements", "sizes"], "properties": {
 "requirements": {"type": "array", "items": {
 "type": "object", "additionalProperties": false, "required": ["name", "kind", "text", "critical", "from", "scenarios"], "properties": {
 "name": {"type": "string"},
@@ -40,7 +41,11 @@ const schema = `{"type": "object", "additionalProperties": false, "required": ["
 "type": "object", "additionalProperties": false, "required": ["ticket", "text"], "properties": {
 "ticket": {"type": "string"},
 "text": {"type": "string", "description": "The criterion, word for word"}}}},
-"test": {"type": "string"}}}}}}}}}`
+"test": {"type": "string"}}}}}}},
+"sizes": {"type": "array", "description": "One entry for each ticket of the epic", "items": {
+"type": "object", "additionalProperties": false, "required": ["ticket", "size"], "properties": {
+"ticket": {"type": "string", "description": "The key of the ticket"},
+"size": {"type": "string", "enum": ["small", "medium", "large"]}}}}}}`
 
 var kinds = []string{"functional", "quality", "security", "privacy", "compatibility", "operation"}
 
@@ -77,6 +82,29 @@ type answer struct {
 	Requirements []plan.Requirement `json:"requirements"`
 }
 
+// sizedAnswer is an answer with the sizes of the tickets. They stay raw, because no size refuses an answer.
+type sizedAnswer struct {
+	answer
+	Sizes json.RawMessage `json:"sizes"`
+}
+
+// sizesOf returns the sizes of these tickets, without what is no size and without other tickets.
+func (a sizedAnswer) sizesOf(tickets []plan.Ticket) map[string]string {
+	var entries []json.RawMessage
+	if json.Unmarshal(a.Sizes, &entries) != nil {
+		return nil
+	}
+	sizes := map[string]string{}
+	for _, entry := range entries {
+		var one struct{ Ticket, Size string }
+		if json.Unmarshal(entry, &one) == nil && plan.IsSize(one.Size) &&
+			slices.ContainsFunc(tickets, func(t plan.Ticket) bool { return t.Key == one.Ticket }) {
+			sizes[one.Ticket] = one.Size
+		}
+	}
+	return sizes
+}
+
 // refusal is why an answer goes back to the model.
 type refusal struct{ reasons []string }
 
@@ -84,7 +112,7 @@ func (r *refusal) Error() string { return strings.Join(r.reasons, "\n") }
 
 // Write returns the specification of the present plan of the session. It asks the model once for each epic that has a
 // criterion without a scenario or with only a plain one. All other requirements keep their words and their numbers.
-// What the model does not word in two answers gets a plain requirement.
+// What the model does not word in two answers gets a plain requirement. The same answers give the sizes of the tickets.
 //
 // The specification is complete also when there is an error, which says what the model failed to do. Write changes
 // neither the plan nor the session.
@@ -188,12 +216,22 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	}
 
 	var last []plan.Requirement
+	var sizes map[string]string
 	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(form)}
-	_, err := llm.Ask(ctx, provider, request, func(a answer) error {
+	_, err := llm.Ask(ctx, provider, request, func(a sizedAnswer) error {
+		sizes = a.sizesOf(q.Tickets)
 		last = w.tidy(a.Requirements, epic.Key)
 		return w.check(base, last, epic.Key, open)
 	})
 	w.spec = w.withUsable(last, open)
+	if len(sizes) > 0 {
+		all := maps.Clone(w.spec.Sizes) // the map belongs to the session
+		if all == nil {
+			all = map[string]string{}
+		}
+		maps.Copy(all, sizes)
+		w.spec.Sizes = all
+	}
 	var refused *refusal
 	if errors.As(err, &refused) {
 		return nil // the model did answer; what it left out gets a plain requirement

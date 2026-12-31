@@ -105,6 +105,7 @@ type publisher struct {
 	plan    plan.Plan
 	hash    string
 	waves   [][]plan.Ticket
+	spec    *specified               // nil if the plan has no specification
 	stored  map[string]session.Issue // session.Issues, kept up to date
 
 	found   map[string]*found // by key; only issues that exist, or that a dry run would create
@@ -140,8 +141,7 @@ func (p *publisher) publish(ctx context.Context) error {
 		return err
 	}
 	for _, e := range p.plan.Epics {
-		body := p.kind.epicBody(p.session.ID, e, p.plan.Milestones)
-		if err := p.issue(ctx, e.Key, p.kind.title(e.Title), body, p.kind.labelEpic); err != nil {
+		if err := p.issue(ctx, e.Key, p.kind.title(e.Title), p.epicBody(e), p.kind.labelEpic); err != nil {
 			return err
 		}
 	}
@@ -175,6 +175,7 @@ func (p *publisher) load() error {
 	}
 	p.session, p.plan, p.hash = sess, *sess.Plan, plan.Hash(*sess.Plan)
 	p.kind = kindOf(sess.Repo)
+	p.spec = specifiedIn(sess, p.hash)
 	if err := approved(sess, p.hash); err != nil {
 		return err
 	}
@@ -221,7 +222,7 @@ func (p *publisher) check() error {
 		return nil
 	}
 	for _, e := range p.plan.Epics {
-		if err := check("epic", e.Key, e.Title, p.kind.epicBody(p.session.ID, e, p.plan.Milestones)); err != nil {
+		if err := check("epic", e.Key, e.Title, p.epicBody(e)); err != nil {
 			return err
 		}
 	}

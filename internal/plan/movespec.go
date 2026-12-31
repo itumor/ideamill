@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -17,7 +18,8 @@ var ErrSpecNumber = errors.New("a number of the specification is too high")
 
 // MoveSpec returns the specification for a plan that was changed. References to criteria that the
 // plan does not have go away, then requirements without any criterion, and Complete adds what is
-// new. Numbers stay, and so does the design, with the depth that the changed plan needs. It changes neither the plan nor the specification that it gets.
+// new. Numbers stay, and so does the design, with the depth that the changed plan needs, and the sizes of the tickets that
+// are still there. It changes neither the plan nor the specification that it gets.
 func MoveSpec(plan Plan, spec Spec) Spec {
 	criteria := map[Criterion]bool{}
 	for _, t := range plan.Tickets {
@@ -38,7 +40,9 @@ func MoveSpec(plan Plan, spec Spec) Spec {
 		}
 		return !sourced
 	})
-	return settle(plan, Complete(plan, moved))
+	moved = settle(plan, Complete(plan, moved))
+	keepSizes(plan, moved.Sizes)
+	return moved
 }
 
 // ReplaceSpec returns the specification that a person wrote in place of old, completed for the
@@ -74,7 +78,9 @@ func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec,
 			return Spec{}, err
 		}
 	}
-	return settle(plan, Complete(plan, next)), nil
+	next = settle(plan, Complete(plan, next))
+	keepSizes(plan, next.Sizes)
+	return next, nil
 }
 
 // numberScenarios gives a new number to each scenario of r that cannot keep its own. given is the
@@ -158,5 +164,13 @@ func copySpec(spec Spec) Spec {
 		}
 	}
 	spec.Design = copyDesign(spec.Design)
+	spec.Sizes = maps.Clone(spec.Sizes)
 	return spec
+}
+
+// keepSizes takes out what is no size, and the sizes of tickets that the plan does not have.
+func keepSizes(plan Plan, sizes map[string]string) {
+	maps.DeleteFunc(sizes, func(key, size string) bool {
+		return !IsSize(size) || !slices.ContainsFunc(plan.Tickets, func(t Ticket) bool { return t.Key == key })
+	})
 }

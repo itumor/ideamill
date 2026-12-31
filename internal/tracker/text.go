@@ -58,6 +58,11 @@ func keyOf(sessionID string, i issue.Issue) string {
 
 // epicBody is the text of an epic.
 func (k *kind) epicBody(sessionID string, e plan.Epic, milestones []plan.Milestone) string {
+	return k.epicStart(e, milestones) + marker(sessionID, e.Key)
+}
+
+// epicStart is what every epic begins with.
+func (k *kind) epicStart(e plan.Epic, milestones []plan.Milestone) string {
 	var b strings.Builder
 	k.paragraph(&b, "Goal", e.Goal)
 	for _, m := range milestones {
@@ -66,7 +71,6 @@ func (k *kind) epicBody(sessionID string, e plan.Epic, milestones []plan.Milesto
 			break
 		}
 	}
-	b.WriteString(marker(sessionID, e.Key))
 	return b.String()
 }
 
