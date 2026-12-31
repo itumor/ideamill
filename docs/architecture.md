@@ -15,6 +15,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
+                                 |-- quality    score of the whole specification with reasons, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -32,7 +33,8 @@ browser (web/) --HTTP, JSON--> internal/server
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
-`lessons` imports it to compare the scores of tickets.
+`lessons` imports it to compare the scores of tickets. `quality` imports `readiness`, `trace` and `openspec`, because it makes findings from what
+they say.
 
 ## Stages of a session
 
@@ -344,6 +346,8 @@ type Spec struct {
 	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
 	Requirements []Requirement `json:"requirements"`
 	Design       *Design       `json:"design,omitempty"` // see "Writing the design"; without one it is left out of the JSON and of the hash
+
+	Sizes map[string]string `json:"sizes,omitempty"` // key of a ticket -> small, medium, large; left out like Design if there is none
 }
 
 type Requirement struct {
@@ -413,13 +417,14 @@ type DesignSkip struct{ Topic, Why string } // JSON: topic, why; a topic that do
   for a plan that is made anew, and drops the entry of the old plan. References to criteria that are gone go away, then requirements
   without any criterion, and `Complete` adds what is new. So a criterion that is reworded and stood alone gets a requirement with a new number;
   all others keep theirs. A scenario that loses its last criterion stays while its requirement has another one, and `CheckSpec` reports it.
-  The design stays and gets the depth that the changed plan needs.
+  The design stays and gets the depth that the changed plan needs. So do the sizes of the tickets that are still there.
 - **`plan.ReplaceSpec(plan, old, next, lastScenarios)`** takes over what a person edited. `last` never falls below a number that was given.
   A requirement or a scenario gets a new number if its own is missing, wrong or doubled, or belonged to one that is gone; the scenarios of a
   requirement with a new number follow it. A number above 1,000,000 is refused, unless one that high was given already.
 - **`plan.LastScenarios(known, spec)`** adds the scenarios of a specification to the highest numbers known so far. The server keeps the result in
   `last_scenarios` of the session, because a specification does not know the scenarios that were taken out.
 - **`plan.HashSpec(spec)`** is the `spec_sha256`.
+- **`spec.RequirementsOf(ticket)`** returns the requirements that a ticket builds: those with a scenario that carries one of its criteria.
 - **`plan.Split`** is the rule that takes a criterion apart into one condition and one result. `internal/openspec` uses the same one.
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
@@ -651,6 +656,8 @@ their requirements in `existing`, and says in `change` what happens to one of th
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
 - **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
   confirmed decision in `from`.
+- **Sizes** of all tickets of the epic come with the same answer and stand in `sizes`. A size that is missing or unknown refuses nothing, and
+  the ticket keeps the one that it had. An epic without an open criterion is not asked, so its sizes stay.
 - **Evidence and specifications of a private repo** go to the model only while `allowed` is set for it.
 - **Existing requirements** are in the same one question for the epic, those that share the most words with it first, at most 60,000 bytes.
   One that a requirement of the plan changes already is not offered again. `existing.md` and the fields for a change join the rules and the schema only then.
@@ -746,6 +753,65 @@ model, stores nothing and blocks nothing. Without a plan or its specification bo
 
 The page shows below the plan how many statements are covered, and the gaps. It asks again when something changed that the trace is made from.
 
+## Quality of a specification
+
+```go
+package quality
+
+func Load(path string) (Rubric, error) // the embedded rubric for an empty path
+func Check(input Input, rubric Rubric, findings []Finding) Report
+
+type Input struct{ Session *session.Session } // its present plan with the specification of that plan
+
+type Finding struct { // JSON: small letters
+	Category, Severity string
+	Place              string // S1, R1, R1.1, the key of a ticket, a file, or a part such as Brief
+	Evidence           string // what stands there
+	Wrong, Write       string // what is wrong, and what to write instead
+	Lost               int    // set by Check
+}
+
+type Report struct { // JSON: small letters
+	Score, Threshold int
+	Categories       []Category // name, points, of, counted
+	Findings         []Finding  // the worst first
+	Failed           []string   // what is wrong according to each mandatory check that failed: the blockers
+}
+```
+
+`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model, stores nothing and blocks nothing. `findings` are further
+ones beside those that Go makes; their `Lost` is ignored, so no number of a model counts. The score of a single ticket is that of
+`readiness` and stays apart.
+
+- **Every lost point has a finding.** The worst findings take their points first, and a category never goes below 0. A finding that comes when
+  nothing is left has `lost` 0. All `lost` together are 100 minus the score.
+- **The repo.** Without a repo the category `repository` is not counted, and the points of the others are scaled to whole numbers that add up to
+  100; what a finding costs is not scaled. A repo that is named and was not read counts with 0 points. This includes every project on GitLab
+  and in Jira.
+- **The rubric** is `internal/quality/rubric.json`, or the file of `--rubric`. `points` has the points of each category, together 100, and one
+  that is left out has none. `deductions` has a whole number or `"all"` for each severity: `blocker` `"all"`, `major` 4, `minor` 1.
+  `threshold` is 90; the page only says whether the score reaches it.
+
+| Category | Points | Findings from Go |
+|---|---|---|
+| `intent` | 15 | no outcome (blocker), problem, users, needs or success criterion; one that cannot be measured; an open question of the interview |
+| `scope` | 10 | nothing in scope (blocker) or out of scope; no dependencies or impact; an open point |
+| `repository` | 10 | the repo (blocker) or its code was not read; the design says something about a file that was read, or about the current state, without evidence that exists |
+| `design` | 15 | no design (blocker); what `plan.CheckDesign` finds, such as a missing topic; no alternatives |
+| `specification` | 20 | no valid files of OpenSpec (blocker); what `plan.CheckSpec` finds; a plain scenario; the gaps `not_specified` and `double` |
+| `acceptance` | 15 | no scenario at all (blocker); a vague criterion; the gap `not_tested` |
+| `tasks` | 10 | no ticket (blocker); a ticket below 85; an open question of a ticket; the gap `not_built` |
+| `trace` | 5 | no requirement (blocker); the gaps `without_source`, `unknown` and `not_published` |
+
+- **An assumption** costs points until it is confirmed, in the category where it is used: that of the part of the proposal that it stands for,
+  else `specification` if a requirement names it, else `design`. Unknown is minor and refuted is major; a critical one is one step worse. One
+  without an entry in `checks` is minor too, because nobody confirmed it.
+- **A topic that is not needed** and has a reason neither earns nor costs.
+- **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point is not counted again in the
+  tickets that repeat it, and a refuted assumption not again as the question that it became.
+
+The page shows score, categories and findings below the coverage, in the order of the server.
+
 ## New repo
 
 ```go
@@ -812,6 +878,33 @@ imports nothing of Ideamill. `Publish` works in this order: labels, epics, ticke
 - **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
   references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
 
+### The text of an issue
+
+Every ticket has Goal, What to build, Done when, Tests, Not in this ticket, Waits for, Looks like and Assumptions, each only if it has content;
+an epic has Goal and Milestone. Without a specification that is all, and Assumptions has every assumption of the brief. If the plan has an
+entry in `specs`, `internal/tracker/alone.go` writes the issue so that somebody who sees only the issue can build it:
+
+| Part | Content |
+|---|---|
+| Requirements | Number, name, text and scenarios of `RequirementsOf` the ticket, and what happens to one that the repo has already. Scenarios that only other tickets carry are named by number |
+| Context | The current state of the design, and the evidence with file, line and commit: what the texts of this issue name or what is about the ticket, and the proofs for its assumptions |
+| Guidance | The decisions and the parts of the design that concern the ticket; the proposed architecture stands in every ticket |
+| Security | Its requirements of the kind `security` or `privacy`, and what the design says about it |
+| Assumptions | Only those that its requirements name in `from`, with the state from `checks`: confirmed, refuted, unknown or not checked |
+| Open questions | `open` of the ticket |
+| Definition of done | The same for all: all criteria hold, the named tests pass, documents that became wrong are corrected, nothing outside the scope changed |
+
+- **What concerns a ticket** is found by words, without a model: a text belongs to the ticket with which it shares the most words that not all
+  tickets have, to those that come at least half as near, and to every ticket if it fits none.
+- **Only code of the repo that is published to** is shown. If the design was written with the code of another repo, its evidence and its
+  current state are left out.
+- **The commit** is the one of `design_code`. A proof stores none, so the issue has the SHA-256 of the file instead, unless the evidence of the
+  design has the same place.
+- **Too long.** If a text is longer than the tracker allows, Guidance is left out, then Context too, and the part "Left out" says so. Nothing else
+  is ever cut: if that is not enough, `Publish` refuses the plan before any call.
+- **Epics** name number and name of their requirements, and under "Not in this epic" what `out_of_scope` of the brief says and what all
+  tickets of the epic leave out.
+
 ### GitLab
 
 `tracker/gitlab` uses the [REST API v4](reference/gitlab-api.md) of GitLab.com or of a server of one's own. No call was tried on a real server yet.
@@ -860,7 +953,8 @@ func Key(repo string, number int) string // KEY of an issue, see reference/proof
 ```
 
 The release is the second approval: without it no ticket gets a label that starts a factory. `ReleaseRequest` has the hash of the plan,
-the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`. Epics are never released.
+the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`, with the sizes of the specification, as
+the page shows it. Epics are never released.
 
 - **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
   repo is the one shown and on GitHub, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
@@ -1150,6 +1244,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed}` for the saved plan and its specification, computed at each call: how good the whole is, and for each lost point why and what to write instead. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
@@ -1173,8 +1268,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 `spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.
 
 In the answer of `readiness`, `problems` is what `plan.Check` finds: `{key, text}`. Each of them is an error that blocks the approval, but
-not saving. `scores` has `{key, score, result, problems}` of `readiness.Check` for each ticket, in the order of the plan; these problems
-are only warnings. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
+not saving. `scores` has `{key, score, result, problems}` of `readiness.CheckSized` for each ticket, in the order of the plan; these problems
+are only warnings. `CheckSized` is `readiness.Check`, and a ticket of the size `large` also loses the points for `build`, with a text that says
+how to split it, so it is not `ready` and cannot be released. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
 draws and approves the plan of this answer. `approve` checks both hashes and the errors again under the lock of the session.
 
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
@@ -1201,7 +1297,8 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`),
-`--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`).
+`--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`),
+`--rubric` (empty, `IDEAMILL_RUBRIC`).
 Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `IDEAMILL_JIRA_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
@@ -1216,8 +1313,12 @@ Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so th
 `--gitlab-ca` is a PEM file with the private certificate of that server, trusted beside those of the system. `serve` does not start with an
 address or a file that it cannot use. `--jira-url` and `--jira-ca` are the same for the Jira server, but an empty address means that there is none.
 
+`--rubric` is a JSON file with the points for the quality of a specification, see [above](#quality-of-a-specification); empty means the
+embedded one. It is read once at the start. `serve` does not start if the points do not add up to 100, and names the sum. It also refuses
+an unknown category or severity, a negative number, and a file in which the threshold or a deduction is missing.
+
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It does not check GitLab and Jira. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab, Jira and the rubric. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 

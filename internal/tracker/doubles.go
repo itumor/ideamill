@@ -92,7 +92,18 @@ func (p *publisher) body(t plan.Ticket) string {
 	if choice, old := p.choice(t); choice == session.ChoiceLink {
 		like = append(like, p.kind.ref(p.session.Repo, old.Number))
 	}
+	if p.spec != nil {
+		return p.kind.aloneBody(p.spec, t, p.waits(t), like)
+	}
 	return p.kind.ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions, like...)
+}
+
+// epicBody is the text of the issue of an epic.
+func (p *publisher) epicBody(e plan.Epic) string {
+	if p.spec != nil {
+		return p.kind.aloneEpicBody(p.spec, e)
+	}
+	return p.kind.epicBody(p.session.ID, e, p.plan.Milestones)
 }
 
 // text holds the words of a title, and those of the title and the goal.

@@ -63,6 +63,9 @@ export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
 // readTrace returns {plan_sha256, spec_sha256, links, gaps, needed, covered}: how the statements lead to tickets and tests, and
 // what is missing on the way. 404 if the plan has no specification.
 export const readTrace = (id) => call("GET", `${path(id)}/trace`);
+// readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed}: the points of the specification
+// and why it lost some, the worst reason first. 404 if the plan has no specification.
+export const readQuality = (id) => call("GET", `${path(id)}/quality`);
 // approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
 export const approvePlan = (id, hash, specHash) =>
   call("POST", `${path(id)}/approve`, { plan_sha256: hash, ...(specHash ? { spec_sha256: specHash } : {}) });

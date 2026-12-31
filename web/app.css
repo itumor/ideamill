@@ -660,6 +660,7 @@ fieldset label {
 #writespec,
 #trace,
 #requirements,
+#quality,
 #design,
 #publish,
 #release,
@@ -674,6 +675,7 @@ fieldset label {
 #writespec p,
 #trace p,
 #requirements p,
+#quality p,
 #design p,
 #publish p,
 #release p,
@@ -687,6 +689,7 @@ fieldset label {
 #writespec p:empty,
 #trace p:empty,
 #requirements p:empty,
+#quality p:empty,
 #design p:empty,
 #publish p:empty,
 #release p:empty,
@@ -719,21 +722,26 @@ fieldset label {
 
 #trace-gaps,
 #requirements ul,
+#quality ul,
+#quality ol,
 #design ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
 }
 
-#trace-gaps li {
+#trace-gaps li,
+#quality-findings li {
   margin: 0.5rem 0;
   overflow-wrap: anywhere;
 }
 
-#trace-gaps p {
+#trace-gaps p,
+#quality-findings p {
   margin: 0;
 }
 
-#trace-gaps .critical {
+#trace-gaps .critical,
+#quality-findings .blocker {
   color: var(--problem);
   font-weight: 600;
 }
@@ -866,6 +874,7 @@ fieldset label {
 #code-problem,
 #writespec-problem,
 #trace-problem,
+#quality-problem,
 #newrepo-problem,
 #publish-problem,
 #release-problem,
