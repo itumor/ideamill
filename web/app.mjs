@@ -12,6 +12,7 @@ import { startPublish } from "./publish.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startSpecification } from "./specification.mjs";
+import { startTrace } from "./trace.mjs";
 import { startWriteSpec } from "./writespec.mjs";
 import { active, backlogHash, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
@@ -37,6 +38,7 @@ const release = startRelease(show);
 const progress = startProgress();
 const feedback = startFeedback(show);
 const specification = startSpecification(show);
+const trace = startTrace();
 const backlog = startBacklog(async (id) => {
   if (inBacklog) location.hash = sessionHash(id); // or the person went on to something else
   await refreshList();
@@ -70,6 +72,7 @@ function show(session) {
   progress.show(session);
   feedback.show(session);
   specification.show(session);
+  trace.show(session);
   markCurrent();
 }
 

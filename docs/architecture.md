@@ -14,6 +14,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- requirements  criteria of a plan -> requirements with scenarios --> llm
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
+                                 |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -297,8 +298,8 @@ type Ticket struct {
 ```
 
 The requirements of a plan have types of their own, beside `plan.Plan`. They are stored in `specs` of the session.
-`internal/requirements` lets a model word them, see [below](#writing-the-requirements). The page shows only the design of them.
-The OpenSpec files are written from them, see [below](#openspec-files).
+`internal/requirements` lets a model word them, see [below](#writing-the-requirements), and `internal/openspec` writes
+[files](#openspec-files) from them. The page shows the design of them, and how they cover what the person said, see [Trace](#trace).
 
 ```go
 package plan
@@ -634,6 +635,35 @@ already, if any, and is asked once.
 - **Edits stay.** The page runs the step only if there is no design, if it has a problem, or if it was written or edited for an older plan. The model
   is told to keep the words of the old design that still fit. A person edits the texts on the page; `PUT /spec` stores them, also with problems.
 
+## Trace
+
+```go
+package trace
+
+func Of(sess *session.Session) Trace // links, gaps, needed, covered
+```
+
+`Of` in `internal/trace` follows each statement: `from` of a requirement, its scenarios, `of` and `test` of a scenario, and the issue of the ticket. It asks no
+model, stores nothing and blocks nothing. Without a plan or its specification both lists are empty.
+
+- **A link** has `statement`, `requirement`, `scenario`, `ticket`, `test` and `issue`, and is one path as far as it goes; what is missing is
+  empty. A requirement without a known statement and a ticket that no scenario names have links of their own.
+- **`needed`** counts the confirmed statements in the brief that need a requirement: the outcome, the scope, the constraints and the
+  decisions. **`covered`** counts those that lead to a ticket and a test on one path.
+- **A gap** has `kind`, `numbers`, `text`, which says what to do, and `critical`: it touches a critical requirement, the outcome or a decision.
+
+| Kind | Means |
+|---|---|
+| `not_specified` | a statement that needs a requirement has none |
+| `not_built` | a requirement leads to no ticket of the plan. Its missing criteria and tickets are no further gaps |
+| `not_tested` | a scenario has an empty `test`, as every plain one has |
+| `without_source` | a requirement with an empty `from`, a scenario without a criterion, or a ticket or criterion that no scenario carries. `plan.CheckSpec` does not mind an empty `from` |
+| `unknown` | a requirement names a statement that is missing or gone, a scenario a missing ticket or criterion, or an issue belongs to a key that the plan does not have |
+| `double` | requirements have the same words apart from capital letters and spaces, or carry the same criterion |
+| `not_published` | a ticket has no issue; only in the stage `published`, and not if a person left the ticket to an old issue |
+
+The page shows below the plan how many statements are covered, and the gaps. It asks again when something changed that the trace is made from.
+
 ## New repo
 
 ```go
@@ -967,6 +997,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
+| `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible. See above |
