@@ -19,6 +19,13 @@ export const changeSession = (id, change) => call("PATCH", path(id), change);
 // sendMessage runs one round of the interview, which can take minutes, and returns the session.
 export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
 
+// transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
+export function transcribe(wav, signal) {
+  const form = new FormData();
+  form.append("file", new Blob([wav], { type: "audio/wav" }), "recording.wav");
+  return call("POST", "api/transcribe", form, signal);
+}
+
 const path = (id) => `api/sessions/${encodeURIComponent(id)}`;
 
 // The program serves the page as "/" and redirects "/index.html" to it. A page with that name
@@ -26,10 +33,13 @@ const path = (id) => `api/sessions/${encodeURIComponent(id)}`;
 const isBareFile = () => location.pathname.endsWith("/index.html");
 
 // call returns the answer. The message of its error is a sentence for the person.
-async function call(method, url, body) {
+async function call(method, url, body, signal) {
   if (isBareFile()) throw new Error("Start Ideamill and open the address that it prints: this page is only a file.");
   const options = { method };
-  if (body !== undefined) {
+  if (signal) options.signal = signal;
+  if (body instanceof FormData) {
+    options.body = body; // the browser writes the header, which names the border of the parts
+  } else if (body !== undefined) {
     options.headers = { "Content-Type": "application/json" };
     options.body = JSON.stringify(body);
   }
