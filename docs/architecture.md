@@ -5,6 +5,7 @@ One Go program with the web page inside. It runs on the machine of the person wh
 ```text
 browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
+                                 |-- notes      file or pasted text -> plain text
                                  |-- interview  one round of questions        --> llm
                                  |-- plan       brief -> epics and tickets     --> llm
                                  |-- readiness  score of a ticket, no model
@@ -72,7 +73,7 @@ type Brief struct {
 	Terms       []Term     `json:"terms"`
 }
 
-type Decision struct{ What, Why string }  // JSON: what, why
+type Decision struct{ What, Why string }  // JSON: what, why; why starts with "Said by NAME: " if notes tell who said it
 type Term struct{ Name, Meaning string }  // JSON: name, meaning
 ```
 
@@ -137,6 +138,10 @@ one minute each time, and sends the request again at most three times. One quest
 a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
+Two statements that contradict each other come back in `contradictions`: two word-for-word quotes and the title of the question
+that settles them. An answer without that question, or with a new decision that rests on one of the quotes, breaks a rule. A decision
+names in `who` who said it; the name must occur in the words of the person, and Ideamill writes it into `why`.
+
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 
 ## HTTP
@@ -150,6 +155,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
+| `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | make the plan from the brief, or change it with `{instruction}` |
 | `PUT /api/sessions/{id}/plan` | save what the person edited |
@@ -160,6 +166,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
+
+Notes may be UTF-8, UTF-16 with a byte order mark, or Windows-1252. Of `name` only the ending counts. The file is never written to the
+disk; the session keeps its text as a message of the person.
 
 ## Settings
 

@@ -1,6 +1,7 @@
 // The interview in the page: the chat, a card for each open question, and the brief.
 // Every button writes a normal message. It repeats the text that it accepts, because a
 // decision needs a word-for-word quote of the person.
+import { startNotes } from "./notes.mjs";
 import { sendMessage } from "./sessions.mjs";
 
 export const answerTo = (question, text) => `${question.title}: ${text}`;
@@ -33,7 +34,8 @@ export function startInterview(changed) {
   const drawn = {}; // what each area shows, to leave it alone while nothing changes
 
   function talkOf(id) {
-    // message is the one on its way or failed: {text, composed, question, own}
+    // message is the one on its way or failed: {text, composed, question, own}, or
+    // {notes, deliver} for the form of notes.mjs: its name, and the call that sends it
     if (!talks.has(id)) talks.set(id, { draft: "", message: null, working: false, problem: "" });
     return talks.get(id);
   }
@@ -48,7 +50,7 @@ export function startInterview(changed) {
     drawState();
     let session;
     try {
-      session = await sendMessage(id, message.text);
+      session = await (message.notes ? message.deliver(id) : sendMessage(id, message.text));
     } catch (error) {
       Object.assign(talk, { working: false, problem: error.message });
       if (shown?.id === id) drawState();
@@ -68,11 +70,12 @@ export function startInterview(changed) {
       // The control that was used may be gone, and the focus with it.
       if (inside && !inCards(document.activeElement)) $("chat-title").focus({ preventScroll: true });
     }
+    if (message.notes) notes.forget(id);
     talk.message = null;
     if (shown?.id === id) drawState();
   }
 
-  const inCards = (element) => ["questions", "brief", "accept-all"].some((area) => !$(area).hidden && $(area).contains(element));
+  const inCards = (element) => ["questions", "brief", "accept-all", "notes-form"].some((area) => !$(area).hidden && $(area).contains(element));
 
   function announce(session) {
     const answer = session.messages.at(-1);
@@ -103,10 +106,12 @@ export function startInterview(changed) {
       $("news").textContent = "";
     }
     shown = session;
+    notes.show(session?.id ?? null);
     if (!session) return;
     const { messages = [], questions = [], brief = {} } = session;
     $("message-label").textContent = messages.length ? "Your message" : "What do you want to build?";
     draw("messages", messages, drawMessage);
+    $("notes-form").hidden = messages.length > 0;
     if (JSON.stringify(questions) !== drawn.questions) {
       // Cards that go away hand over what was typed into them.
       $("message").value = joined($("message").value, unsent(talkOf(session.id).message));
@@ -132,10 +137,10 @@ export function startInterview(changed) {
     $("working").textContent = working ? "Ideamill is working on an answer. This can take a few minutes." : "";
     $("failure").textContent = problem;
     // A composed message still stands in its field.
-    $("unsent").textContent = message && !message.composed ? `Your message: ${message.text}` : "";
+    $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}` : `Your message: ${message.text}`;
     $("unsent").hidden = !message || message.composed;
     $("try-again").hidden = problem === "";
-    const senders = [$("accept-all"), ...[$("message-form"), $("questions"), $("brief")].flatMap(sendButtons)];
+    const senders = [$("accept-all"), ...[$("message-form"), $("notes-form"), $("questions"), $("brief")].flatMap(sendButtons)];
     for (const button of senders) {
       if (working) button.setAttribute("aria-disabled", "true");
       else button.removeAttribute("aria-disabled");
@@ -204,6 +209,8 @@ export function startInterview(changed) {
     return item;
   }
 
+  const notes = startNotes(send);
+
   $("message-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const text = $("message").value.trim();
@@ -215,7 +222,11 @@ export function startInterview(changed) {
     const { message } = talkOf(shown.id);
     // This button goes away now, so the focus moves on.
     $(message.composed ? "message" : "chat-title").focus();
-    // The person may have changed the text in the field after the failure.
+    // The person may have changed the notes or the text in the field after the failure.
+    if (message.notes && !$("notes-form").hidden) {
+      notes.start();
+      return;
+    }
     send(message.composed ? { ...message, text: $("message").value.trim() || message.text } : message);
   });
 

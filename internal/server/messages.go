@@ -48,8 +48,7 @@ func newProvider(cfg Config) (llm.Provider, error) {
 	return nil, fmt.Errorf("check --llm: use claude or fake, not %q", cfg.LLM)
 }
 
-// sendMessage runs one round of the interview. The model works outside of the lock
-// of the Store, so that the session can be read and renamed meanwhile.
+// sendMessage takes what the person typed and runs one round.
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
@@ -61,6 +60,13 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Write a message first: this one is empty.")
 		return
 	}
+	s.runRound(w, r, in.Text)
+}
+
+// runRound runs one round of the interview with text and answers with the session. The
+// model works outside of the lock of the Store, so that the session can be read and
+// renamed meanwhile.
+func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 	store, err := s.sessions()
 	if err != nil {
 		writeSessionError(w, err)
@@ -88,7 +94,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// A round takes longer than the end of the program waits.
 	defer context.AfterFunc(s.life, cancel)()
-	result, err := interview.Round(ctx, s.provider, sess, in.Text)
+	result, err := interview.Round(ctx, s.provider, sess, text)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("session %s: %v", id, err)
