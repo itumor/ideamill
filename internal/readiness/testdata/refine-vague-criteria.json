@@ -1,0 +1,18 @@
+{
+  "score": 70,
+  "keys": [],
+  "ticket": {
+    "key": "dark-colours",
+    "epic": "page",
+    "title": "Dark colours",
+    "goal": "A person can read the page at night.",
+    "build": ["Dark colours for all parts of the page"],
+    "acceptance": ["The dark page works well.", "Switching is fast."],
+    "tests": ["A test that both sets have the same names"],
+    "not_in": [],
+    "after": [],
+    "risk": "low",
+    "open": [],
+    "covers": ["Dark colours"]
+  }
+}

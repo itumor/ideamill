@@ -1,0 +1,18 @@
+{
+  "score": 60,
+  "keys": [],
+  "ticket": {
+    "key": "reminders",
+    "epic": "chat",
+    "title": "Reminders",
+    "goal": "The person on the list gets a reminder each Monday.",
+    "build": ["A job that sends the message"],
+    "acceptance": ["The message names the person and the plant.", "It handles holidays, weekends etc."],
+    "tests": [],
+    "not_in": [],
+    "after": [],
+    "risk": "",
+    "open": ["Which chat does the team use?"],
+    "covers": ["Reminder in the chat"]
+  }
+}
