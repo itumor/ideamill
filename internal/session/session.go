@@ -32,7 +32,12 @@ type Session struct {
 	Messages  []Message  `json:"messages"`
 	Questions []Question `json:"questions"` // the open ones of the newest round
 	Brief     Brief      `json:"brief"`
-	Plan      *plan.Plan `json:"plan,omitempty"`
+
+	// Statements has the entries of the brief by their ID, also those that are gone. The Store
+	// compares it with the brief at each write, see NumberStatements.
+	Statements map[string]Statement `json:"statements"`
+
+	Plan *plan.Plan `json:"plan,omitempty"`
 
 	// HandEdited has the keys of the tickets that a person edited by hand since the plan was made.
 	// An instruction changes such a ticket only if it names it.

@@ -130,9 +130,11 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 	}
 	before := sess // what the model saw
 	sess, err = store.Update(id, func(v *session.Session) error {
+		message := len(v.Messages) // the index of what the person said
 		v.Messages = append(v.Messages, result.Messages...)
 		v.Questions = result.Questions
 		v.Brief = result.Brief
+		v.NumberStatements(message, result.Replaced)
 		v.Quotes = result.Quotes
 		storeFacts(v, before, result.Facts)
 		return nil
