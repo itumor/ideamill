@@ -571,6 +571,7 @@ fieldset label {
 }
 
 #code,
+#writespec,
 #publish,
 #release,
 #progress,
@@ -581,6 +582,7 @@ fieldset label {
 }
 
 #code p,
+#writespec p,
 #publish p,
 #release p,
 #progress p,
@@ -590,6 +592,7 @@ fieldset label {
 }
 
 #code p:empty,
+#writespec p:empty,
 #publish p:empty,
 #release p:empty,
 #progress p:empty,
@@ -685,6 +688,7 @@ fieldset label {
 }
 
 #code-problem,
+#writespec-problem,
 #newrepo-problem,
 #publish-problem,
 #release-problem,

@@ -10,6 +10,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
+                                 |-- requirements  criteria of a plan -> requirements with scenarios --> llm
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
@@ -247,7 +248,8 @@ type Ticket struct {
 ```
 
 The requirements of a plan have types of their own, beside `plan.Plan`. They are stored in `specs` of the session.
-The page does not show them yet, and no files are written from them.
+`internal/requirements` lets a model word them, see [below](#writing-the-requirements). The page does not show them yet, and no files are
+written from them.
 
 ```go
 package plan
@@ -436,8 +438,8 @@ func Collect(ctx context.Context, provider llm.Provider, reader Reader, sess *se
 ```
 
 A step of its own after the plan. It asks the model twice, each time with the brief, the plan and the facts as data: first which files
-matter, chosen from `names` of the repo and each with a reason, then what the files that were read prove. The plan and the prompts of the
-other steps do not use the evidence yet.
+matter, chosen from `names` of the repo and each with a reason, then what the files that were read prove. The requirements use the
+evidence, see below; the plan does not.
 
 - **Limits.** `Reader.ReadCode` in `tracker/github` reads at most 12 files and 120,000 bytes, and no file above 40,000 bytes. The first ones
   that the model named win. All are read at the commit that is the newest of the default branch at that moment.
@@ -451,6 +453,33 @@ other steps do not use the evidence yet.
   reading, and computes the line; if the quote stands there more than once, it is the first place.
 - **An error of GitHub or of the model** stores nothing, so the plan and the old evidence stay. A result is also dropped if the plan or the
   repo of the session changed meanwhile.
+
+## Writing the requirements
+
+```go
+package requirements
+
+func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, error)
+```
+
+A step of its own after the plan. The model words the acceptance criteria as requirements with scenarios. It is asked once for each epic
+that has a criterion without a scenario or with only a plain one, and gets the tickets of the epic, these criteria, the statements with
+their numbers, the evidence and the names and texts of the requirements that exist, all as data.
+
+- **Nothing is lost, nothing is invented.** An answer goes back once with the reasons of `plan.CheckSpec` if it leaves out a criterion or
+  names one that does not exist. A criterion that was not asked for, a statement that does not exist or is gone, an unknown kind and a missing
+  name are refused too. Problems of requirements that were there before refuse nothing.
+- **After the second answer** each requirement without a problem is used, and `plan.Complete` makes a plain one for every criterion that is
+  left. `Write` returns a complete specification also with an error.
+- **A second run** changes only criteria that are missing or plain. All others keep their words and their number. The new requirement gets a
+  new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
+- **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
+  confirmed decision in `from`.
+- **Evidence of a private repo** goes to the model only while `allowed` is set for it.
+
+The button "Write the specification" below the plan runs the list `steps` of `web/writespec.mjs` and says which step runs: first "read the
+code", unless there is nothing to read or it was read already, then "requirements". Without the code the second step still runs. A later
+part is one more entry in the list.
 
 ## New repo
 
@@ -750,6 +779,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` finds; they do not block the approval. 404 without a plan or if the plan has no specification |
+| `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
