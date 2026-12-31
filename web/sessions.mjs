@@ -1,4 +1,4 @@
-// The calls for sessions and the address of a session. Nothing here touches the page.
+// The calls of the page and the address of a session. Nothing here touches the page.
 
 // sessionID returns the id in a hash such as "#/s/0123456789abcdef", or null.
 // The server decides whether the id is a good one.
@@ -14,6 +14,7 @@ export const active = (sessions) => sessions.filter((s) => !s.archived);
 export const listSessions = () => call("GET", "api/sessions");
 export const createSession = (title) => call("POST", "api/sessions", { title });
 export const readSession = (id) => call("GET", path(id));
+export const readHealth = () => call("GET", "api/health");
 export const changeSession = (id, change) => call("PATCH", path(id), change);
 
 const path = (id) => `api/sessions/${encodeURIComponent(id)}`;

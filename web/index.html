@@ -7,10 +7,12 @@
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.mjs"></script>
+  <script type="module" src="words.mjs"></script>
 </head>
 <body>
   <header>
     <h1>Ideamill</h1>
+    <p id="words" class="empty" role="status"></p>
   </header>
   <nav aria-labelledby="sessions-title">
     <button id="new-idea" type="button" aria-expanded="false" aria-controls="new-form">New idea</button>
