@@ -133,6 +133,7 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 		v.Messages = append(v.Messages, result.Messages...)
 		v.Questions = result.Questions
 		v.Brief = result.Brief
+		v.Quotes = result.Quotes
 		storeFacts(v, before, result.Facts)
 		return nil
 	})

@@ -40,7 +40,8 @@ type instructed struct {
 	Changes []plan.Change `json:"changes"`
 }
 
-// Instruct asks the model which tickets the instruction changes. It returns the proposals and stores nothing. An answer
+// Instruct asks the model which tickets the instruction changes. The model also gets what was read of the repo of the
+// session and what the person said for each decision. It returns the proposals and stores nothing. An answer
 // that does not fit the plan, that brings new problems into it, or that touches a ticket which the person edited by
 // hand and did not name goes back once with the reason.
 func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session, instruction string) ([]plan.Change, error) {
@@ -48,13 +49,14 @@ func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session,
 		return nil, errors.New("change plan: the session has no plan")
 	}
 	used := slices.Sorted(maps.Keys(sess.Issues))
-	answer, err := ask(ctx, provider, instructPrompt, instructSchema, struct {
-		Brief       session.Brief `json:"brief"`
-		Plan        plan.Plan     `json:"plan"`
-		HandEdited  []string      `json:"hand_edited"`
-		UsedKeys    []string      `json:"used_keys"`
-		Instruction string        `json:"instruction"`
-	}{sess.Brief, *sess.Plan, append([]string{}, slices.Sorted(maps.Keys(sess.HandEdited))...), append([]string{}, used...), instruction},
+	k := knownOf(sess, sess.Brief)
+	answer, err := ask(ctx, provider, k.rules+instructPrompt, instructSchema, struct {
+		known
+		Plan        plan.Plan `json:"plan"`
+		HandEdited  []string  `json:"hand_edited"`
+		UsedKeys    []string  `json:"used_keys"`
+		Instruction string    `json:"instruction"`
+	}{k, *sess.Plan, append([]string{}, slices.Sorted(maps.Keys(sess.HandEdited))...), append([]string{}, used...), instruction},
 		func(a instructed) error { return checkInstructed(sess, used, instruction, a.Changes) })
 	if err != nil {
 		return nil, fmt.Errorf("change plan: %w", err)

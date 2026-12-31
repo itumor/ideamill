@@ -54,7 +54,14 @@ type Session struct {
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
+	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
+}
+
+// Quote is what the person said for a decision.
+type Quote struct {
+	Said string `json:"said"` // word for word
+	Who  string `json:"who"`  // who said it; empty if nobody was named
 }
 
 // Double is the choice for a ticket that looks like an old issue.
@@ -158,15 +165,26 @@ type Ticket struct {
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
 the scope and the open points. `plan.Check` wants each open point word for word in `open` of at least one ticket.
 
-`internal/plan/make` makes the plan: `Plan(ctx, provider, brief)` returns a `Result` with the plan, the `problems` that `plan.Check` still
+`internal/plan/make` makes the plan: `PlanFor(ctx, provider, sess)` returns a `Result` with the plan, the `problems` that `plan.Check` still
 finds and the tickets that score below 85 (`low`). It asks the model once for milestones and epics, once for the tickets of each
 epic, and once for a look at the whole (`after`, doubles, gaps). Then `problems` and `low` go back to the model, two repairs at most.
 What is left after them is part of the result and no error. The look at the whole and the repairs return only changed tickets and
 the keys of removed ones. Milestones and epics are therefore checked before the first ticket is made: a milestone without an epic and
 more epics than items of the scope are refused. A small idea has one milestone, because every epic needs one.
+`Plan(ctx, provider, brief)` does the same for a brief alone.
 
 `plan/make` also changes a plan by an instruction: `Instruct(ctx, provider, session, instruction)` asks the model once and returns
 `[]plan.Change`, which nobody stored yet.
+
+Every step of both, also the repairs, gets what is known beside the brief:
+
+- **The repo**, if the present repo of the session was read: `repo` in the data has the name, the languages, the facts with their file,
+  the text of `AGENTS.md` or else `CLAUDE.md`, number and title of open issues, and the names of files. It has at most 60,000 bytes,
+  counted as JSON without indentation. Facts come first, then the rules, and the names last. `left_out` names the parts that are not
+  complete. Only when the facts leave too little room for the rules is the text of the rules cut, and `left_out` says that too.
+- **The words of the person**, if there are any: each decision has `said` and `who` from `quotes` of the session.
+- `repo.md` and `said.md` explain these parts and join the rules only when the part is there. What the repo says about building counts
+  as a constraint, and a question that it answers is no open question. Its text stands only in the data, never in the rules.
 
 ```go
 package plan
@@ -216,7 +234,8 @@ An answer that does not parse or breaks a rule is sent back once with the reason
 
 Two statements that contradict each other come back in `contradictions`: two word-for-word quotes and the title of the question
 that settles them. An answer without that question, or with a new decision that rests on one of the quotes, breaks a rule. A decision
-names in `who` who said it; the name must occur in the words of the person, and Ideamill writes it into `why`.
+names in `who` who said it; the name must occur in the words of the person, and Ideamill writes it into `why`. The checked quote and the
+name go into `quotes` of the session, and a decision keeps its quote in later rounds.
 
 ### Modes
 
