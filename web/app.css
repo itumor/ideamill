@@ -127,6 +127,7 @@ nav h2 {
 
 button,
 input,
+select,
 textarea {
   padding: 0.375rem 0.75rem;
   border: 1px solid var(--edge);
@@ -143,6 +144,10 @@ button {
 input,
 textarea {
   width: 100%;
+}
+
+select {
+  max-width: 100%;
 }
 
 label {
@@ -192,10 +197,12 @@ h4 {
 }
 
 #rename-form,
+#mode-choice,
 #repo {
   max-width: 50rem;
 }
 
+#mode-choice,
 #repo {
   margin-top: 1.5rem;
 }

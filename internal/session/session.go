@@ -2,6 +2,7 @@
 package session
 
 import (
+	"strings"
 	"time"
 
 	"github.com/itumor/ideamill/internal/plan"
@@ -97,6 +98,11 @@ type Question struct {
 	Recommended string `json:"recommended"` // worded so that "yes" accepts it
 }
 
+// OpenPointMark starts an entry of Brief.Risks that is an open point: something that only a
+// person can decide and that nobody has decided yet. Only the interview writes it. The page
+// knows it too.
+const OpenPointMark = "Open point: "
+
 // Brief is what is settled so far. Every round returns the whole brief.
 type Brief struct {
 	Problem     string     `json:"problem"`
@@ -107,8 +113,19 @@ type Brief struct {
 	Constraints []string   `json:"constraints"`
 	Decisions   []Decision `json:"decisions"`
 	Assumptions []string   `json:"assumptions"` // filled in by Ideamill, not said by the person
-	Risks       []string   `json:"risks"`
+	Risks       []string   `json:"risks"`       // the open points too, see OpenPoints
 	Terms       []Term     `json:"terms"`
+}
+
+// OpenPoints returns the open points among the risks, without the mark.
+func (b Brief) OpenPoints() []string {
+	points := []string{}
+	for _, risk := range b.Risks {
+		if point, ok := strings.CutPrefix(risk, OpenPointMark); ok {
+			points = append(points, point)
+		}
+	}
+	return points
 }
 
 // Decision is something that was decided, with the reason.

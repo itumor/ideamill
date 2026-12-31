@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "brief"],
+  "required": ["say", "against", "verdict", "reason", "exists", "questions", "contradictions", "facts", "reasons", "open_points", "settled", "brief"],
   "properties": {
     "say": { "type": "string", "description": "The answer to the person, without the questions" },
     "against": { "type": "string", "description": "The strongest argument against the idea; required in the first answer" },
@@ -10,7 +10,7 @@
     "exists": { "type": "string", "description": "What does the job already; required for drop" },
     "questions": {
       "type": "array",
-      "description": "At most 4",
+      "description": "At most 4 in the mode guided, at most 2 in assisted, none in autonomous",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -32,7 +32,7 @@
         "properties": {
           "first": { "type": "string", "description": "Word-for-word quote of one statement" },
           "second": { "type": "string", "description": "Word-for-word quote of the other statement" },
-          "question": { "type": "string", "description": "The title of the question in questions that settles it" }
+          "question": { "type": "string", "description": "The title of the question in questions that settles it; in the mode autonomous the entry of open_points" }
         }
       }
     },
@@ -46,6 +46,38 @@
         "properties": {
           "what": { "type": "string", "description": "The fact in one sentence" },
           "file": { "type": "string", "description": "The path in repo.files of the file that says it" }
+        }
+      }
+    },
+    "reasons": {
+      "type": "array",
+      "description": "One entry for each new entry of brief.assumptions; empty in the mode guided",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assumption", "why", "topic"],
+        "properties": {
+          "assumption": { "type": "string", "description": "The entry of brief.assumptions, word for word" },
+          "why": { "type": "string", "description": "Why you decided it so, in one sentence" },
+          "topic": { "type": "string", "enum": ["none", "money", "law", "personal data", "access"], "description": "What it is about; none if it is none of the others" }
+        }
+      }
+    },
+    "open_points": {
+      "type": "array",
+      "description": "Only in the mode autonomous: what only a person can decide, each as a question; otherwise empty",
+      "items": { "type": "string" }
+    },
+    "settled": {
+      "type": "array",
+      "description": "Open points of the brief that new_message answers; mostly empty",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["point", "said"],
+        "properties": {
+          "point": { "type": "string", "description": "The open point, word for word" },
+          "said": { "type": "string", "description": "Word-for-word quote of new_message that answers it" }
         }
       }
     },

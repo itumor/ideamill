@@ -12,7 +12,7 @@ export const sessionHash = (id) => `#/s/${id}`;
 export const active = (sessions) => sessions.filter((s) => !s.archived);
 
 export const listSessions = () => call("GET", "api/sessions");
-export const createSession = (title) => call("POST", "api/sessions", { title });
+export const createSession = (title, mode) => call("POST", "api/sessions", { title, mode });
 export const readSession = (id) => call("GET", path(id));
 export const readHealth = () => call("GET", "api/health");
 export const changeSession = (id, change) => call("PATCH", path(id), change);

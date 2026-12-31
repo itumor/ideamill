@@ -268,7 +268,7 @@ func (c changes) apply(old []plan.Ticket) []plan.Ticket {
 // judge collects everything that is wrong with the plan.
 func judge(made plan.Plan, brief session.Brief) *Result {
 	result := &Result{Plan: made, Problems: []plan.Problem{}, Low: []Low{}}
-	result.Problems = append(result.Problems, plan.Check(made, plan.Input{InScope: brief.InScope})...)
+	result.Problems = append(result.Problems, plan.Check(made, plan.Input{InScope: brief.InScope, OpenPoints: brief.OpenPoints()})...)
 	for _, t := range made.Tickets {
 		if r := readiness.Check(t, made.Tickets); r.Score < minScore {
 			result.Low = append(result.Low, Low{Key: t.Key, Score: r.Score, Problems: r.Problems})

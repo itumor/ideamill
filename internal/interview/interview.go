@@ -26,9 +26,46 @@ const (
 	VerdictDrop    = "drop"    // better not
 )
 
+// Modes of a session: how much Ideamill decides itself. An empty mode is guided.
 const (
-	maxQuestions = 4
+	modeGuided     = "guided"     // asks everything that matters
+	modeAssisted   = "assisted"   // decides small things
+	modeAutonomous = "autonomous" // asks nothing
+)
 
+// questionLimits is how many questions one round may ask in each mode.
+var questionLimits = map[string]int{modeGuided: 4, modeAssisted: 2, modeAutonomous: 0}
+
+// topicNone is the topic of an assumption that Ideamill may make itself.
+const topicNone = "none"
+
+// personTopics are the topics that only a person can decide. schema.json and prompt.md name them too.
+var personTopics = []string{"money", "law", "personal data", "access"}
+
+// personWords is the second net below the topic that the model names: whole words that show
+// that an assumption is about one of personTopics. It is short on purpose. A word too many
+// costs one question or one open point, and a missing one is left to the topic.
+var personWords = []string{
+	// money
+	"money", "budget", "budgets", "price", "prices", "pricing", "pay", "pays", "paid", "payment", "payments",
+	"cost", "costs", "fee", "fees", "invoice", "invoices", "salary", "salaries", "subscription", "subscriptions",
+	"euro", "euros", "eur", "dollar", "dollars", "usd",
+	"geld", "preis", "preise", "kosten", "kostet", "zahlt", "bezahlt",
+	// law
+	"law", "laws", "legal", "legally", "liable", "liability", "license", "licenses", "licence", "licences",
+	"contract", "contracts", "copyright", "compliance", "gdpr", "tax", "taxes",
+	"gesetz", "gesetze", "rechtlich", "vertrag", "lizenz", "haftung", "dsgvo",
+	// personal data
+	"personal data", "personal information", "privacy", "consent", "health data", "date of birth",
+	"email address", "email addresses", "phone number", "phone numbers",
+	"personenbezogene daten", "datenschutz", "einwilligung",
+	// access
+	"access", "permission", "permissions", "visible to", "may see", "who can see",
+	"everyone can see", "everybody can see", "anyone can see", "anybody can see",
+	"zugriff", "darf sehen", "dürfen sehen",
+}
+
+const (
 	rolePerson   = "person"
 	roleIdeamill = "ideamill"
 
@@ -40,6 +77,9 @@ const (
 	// saidBy starts the reason of a decision when the notes tell who said it. The
 	// session has no field for the name, so a later round reads it from here.
 	saidBy = "Said by "
+
+	// whyMark stands between an assumption and its reason, which the session keeps in one text.
+	whyMark = " Why: "
 
 	maxName = 100 // bytes
 )
@@ -73,6 +113,23 @@ type answer struct {
 
 	Contradictions []contradiction `json:"contradictions"`
 	Facts          []session.Fact  `json:"facts"`
+
+	Reasons    []reason  `json:"reasons"`
+	OpenPoints []string  `json:"open_points"` // what only a person can decide; for autonomous
+	Settled    []settled `json:"settled"`
+}
+
+// reason says why Ideamill made an assumption.
+type reason struct {
+	Assumption string `json:"assumption"` // as in brief.assumptions
+	Why        string `json:"why"`
+	Topic      string `json:"topic"` // topicNone or one of personTopics
+}
+
+// settled takes an open point of an earlier round away.
+type settled struct {
+	Point string `json:"point"`
+	Said  string `json:"said"` // quote of the new message
 }
 
 type question struct {
@@ -85,7 +142,7 @@ type question struct {
 type contradiction struct {
 	First    string `json:"first"`    // quote of the person
 	Second   string `json:"second"`   // quote of the person
-	Question string `json:"question"` // title of the question that settles it
+	Question string `json:"question"` // title of the question that settles it; in autonomous an open point
 }
 
 // brief is a session.Brief whose decisions carry a proof.
@@ -106,6 +163,10 @@ type decision struct {
 //
 // A drop is advice and ends nothing. It leaves a risk in the brief, and when the person
 // goes on after it, no later round says drop again or loses that risk.
+//
+// The mode of sess counts for this round only. In autonomous nothing is asked, and what only a
+// person can decide is in the OpenPoints of the brief. They stay there, in every mode, until the
+// person settles them.
 func Round(ctx context.Context, provider llm.Provider, sess *session.Session, text string) (*Result, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -173,6 +234,7 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Text string `json:"text"`
 	}
 	data := struct {
+		Mode          string             `json:"mode"`
 		Title         string             `json:"title"`
 		Messages      []message          `json:"messages"`
 		OpenQuestions []session.Question `json:"open_questions"`
@@ -180,6 +242,7 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Repo          *repoData          `json:"repo,omitempty"`
 		NewMessage    string             `json:"new_message"`
 	}{
+		Mode:          modeOf(sess),
 		Title:         sess.Title,
 		Messages:      []message{},
 		OpenQuestions: sess.Questions,
@@ -200,6 +263,14 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 	return out.String(), nil
 }
 
+// modeOf returns the mode that counts now.
+func modeOf(sess *session.Session) string {
+	if _, ok := questionLimits[sess.Mode]; ok {
+		return sess.Mode
+	}
+	return modeGuided
+}
+
 // check returns every broken rule at once, because the model gets only one more try.
 func check(sess *session.Session, text string, a answer) error {
 	var broken []error
@@ -213,8 +284,11 @@ func check(sess *session.Session, text string, a answer) error {
 		refuse("against is empty: the first answer must name the strongest argument against the idea")
 	}
 
-	if n := len(a.Questions); n > maxQuestions {
-		refuse("there are %d questions, at most %d are allowed", n, maxQuestions)
+	mode := modeOf(sess)
+	if n, limit := len(a.Questions), questionLimits[mode]; mode == modeAutonomous && n > 0 {
+		refuse("there are %d questions, but the mode autonomous asks nothing: make an assumption with its reason, or write into open_points what only a person can decide", n)
+	} else if n > limit {
+		refuse("there are %d questions, at most %d are allowed in the mode %s", n, limit, mode)
 	}
 	for i, q := range a.Questions {
 		if blank(q.Title) || blank(q.Text) {
@@ -227,7 +301,9 @@ func check(sess *session.Session, text string, a answer) error {
 
 	switch a.Verdict {
 	case VerdictAsk, VerdictSmaller:
-		if len(a.Questions) == 0 {
+		if mode == modeAutonomous {
+			refuse("the verdict %s is not allowed in the mode autonomous: finish the brief and answer ready or drop", a.Verdict)
+		} else if len(a.Questions) == 0 {
 			refuse("the verdict %s needs at least one question", a.Verdict)
 		}
 	case VerdictReady, VerdictDrop:
@@ -237,15 +313,15 @@ func check(sess *session.Session, text string, a answer) error {
 	default:
 		refuse("the verdict %q is not one of ask, ready, smaller, drop", a.Verdict)
 	}
-	if a.Verdict == VerdictReady {
+	if a.Verdict == VerdictReady || a.Verdict == VerdictDrop && mode == modeAutonomous {
 		if blank(a.Brief.Problem) {
-			refuse("the verdict is ready but brief.problem is empty")
+			refuse("the verdict is %s but brief.problem is empty", a.Verdict)
 		}
 		if blank(a.Brief.Outcome) {
-			refuse("the verdict is ready but brief.outcome is empty")
+			refuse("the verdict is %s but brief.outcome is empty", a.Verdict)
 		}
 		if len(filled(a.Brief.InScope)) == 0 {
-			refuse("the verdict is ready but brief.in_scope is empty")
+			refuse("the verdict is %s but brief.in_scope is empty", a.Verdict)
 		}
 	}
 	if (a.Verdict == VerdictSmaller || a.Verdict == VerdictDrop) && blank(a.Reason) {
@@ -256,15 +332,24 @@ func check(sess *session.Session, text string, a answer) error {
 			refuse("the verdict drop needs exists: what does the job already, or that you know of nothing")
 		}
 		if slices.ContainsFunc(sess.Brief.Risks, isAdvice) {
-			refuse("you advised to drop the idea before and the person went on: go on with ask, smaller or ready")
+			next := "ask, smaller or ready"
+			if mode == modeAutonomous {
+				next = "ready"
+			}
+			refuse("you advised to drop the idea before and the person went on: go on with %s", next)
 		}
 	}
 
+	points := openPoints(sess, a)
 	for i, c := range a.Contradictions {
 		if !personSaid(sess, text, c.First) || !personSaid(sess, text, c.Second) || bare(c.First) == bare(c.Second) {
 			refuse("contradiction %d needs two different word-for-word quotes of the person in first and second", i+1)
 		}
-		if !slices.ContainsFunc(a.Questions, func(q question) bool { return !blank(q.Title) && plain(q.Title) == plain(c.Question) }) {
+		if mode == modeAutonomous {
+			if !hasPoint(points, c.Question) {
+				refuse("contradiction %d names %q in question, which is not in open_points: write there which statement the person has to choose", i+1, c.Question)
+			}
+		} else if !slices.ContainsFunc(a.Questions, func(q question) bool { return !blank(q.Title) && plain(q.Title) == plain(c.Question) }) {
 			refuse("contradiction %d has no question with the title %q: ask the person which statement counts", i+1, c.Question)
 		}
 	}
@@ -295,7 +380,191 @@ func check(sess *session.Session, text string, a answer) error {
 			refuse("decision %d (%q) has a who that the person did not name: take the name from the notes, or leave who empty", i+1, d.What)
 		}
 	}
+	broken = append(broken, checkAssumptions(sess, a)...)
+	broken = append(broken, checkOpenPoints(sess, text, a, points)...)
 	return errors.Join(broken...)
+}
+
+// checkAssumptions returns what is wrong with the decisions that Ideamill made itself.
+func checkAssumptions(sess *session.Session, a answer) []error {
+	mode := modeOf(sess)
+	if mode == modeGuided {
+		return nil
+	}
+	var broken []error
+	refuse := func(format string, args ...any) { broken = append(broken, fmt.Errorf(format, args...)) }
+
+	for i, r := range a.Reasons {
+		if r.Topic != topicNone && !slices.Contains(personTopics, r.Topic) {
+			refuse("reason %d has the topic %q, which is not one of %s, %s", i+1, r.Topic, topicNone, strings.Join(personTopics, ", "))
+		}
+	}
+	for i, text := range filled(a.Brief.Assumptions) {
+		_, known := knownAssumption(sess, text)
+		if !known && reasonFor(a, text) == "" {
+			refuse("assumption %d (%q) has no reason: add an entry to reasons with the same text in assumption and with why", i+1, text)
+		}
+		// An assumption of an earlier round may be from guided, which has no such rule. Only
+		// autonomous can always correct it, because the number of its open points has no limit.
+		if known && mode != modeAutonomous {
+			continue
+		}
+		if !forPerson(a, text) {
+			continue
+		}
+		if mode == modeAutonomous {
+			refuse("assumption %d (%q) is about money, law, personal data or access, which only a person can decide: move it to open_points", i+1, text)
+		} else {
+			refuse("assumption %d (%q) is about money, law, personal data or access, which only a person can decide: leave it out and ask a question", i+1, text)
+		}
+	}
+	return broken
+}
+
+// checkOpenPoints returns what is wrong with points, which are the open ones after this round.
+func checkOpenPoints(sess *session.Session, text string, a answer, points []string) []error {
+	var broken []error
+	refuse := func(format string, args ...any) { broken = append(broken, fmt.Errorf(format, args...)) }
+
+	old := sess.Brief.OpenPoints()
+	if modeOf(sess) != modeAutonomous {
+		for _, p := range points {
+			if !hasPoint(old, p) {
+				refuse("the open point %q is new, but only the mode autonomous leaves points open: ask a question", p)
+			}
+		}
+	} else {
+		for _, risk := range filled(a.Brief.Risks) {
+			if p, marked := cutMark(risk, session.OpenPointMark); marked && !hasPoint(old, p) && !hasPoint(points, p) {
+				refuse("the risk %q is an open point: write it into open_points", risk)
+			}
+		}
+	}
+
+	for i, s := range a.Settled {
+		if !hasPoint(old, s.Point) {
+			refuse("settled %d names %q, which is not an open point of the brief: copy the point word for word", i+1, s.Point)
+		}
+		if !containsWords(plain(text), bare(s.Said)) {
+			refuse("settled %d (%q) has no word-for-word quote of new_message in said: only the person can settle an open point", i+1, s.Point)
+		}
+		if hasPoint(a.OpenPoints, s.Point) {
+			refuse("the open point %q is in settled and in open_points: it can be in one of them only", s.Point)
+		}
+		if slices.ContainsFunc(a.Contradictions, func(c contradiction) bool { return overlap(s.Said, c.First) || overlap(s.Said, c.Second) }) {
+			refuse("settled %d (%q) rests on a statement that another one contradicts: leave the point open", i+1, s.Point)
+		}
+	}
+
+	for _, p := range points {
+		stands := func(text string) bool { return containsWords(plain(text), barePoint(p)) }
+		if slices.ContainsFunc(a.Brief.Decisions, func(d decision) bool { return stands(d.What) }) {
+			refuse("the open point %q is also a decision: leave the decision out, or name the point in settled if new_message answers it", p)
+		}
+		if slices.ContainsFunc(a.Brief.Assumptions, stands) {
+			refuse("the open point %q is also an assumption: leave the assumption out", p)
+		}
+	}
+	return broken
+}
+
+// openPoints returns the points that are open after this round: the old ones that nobody settled, then the new ones.
+func openPoints(sess *session.Session, a answer) []string {
+	points := []string{}
+	for _, old := range sess.Brief.OpenPoints() {
+		if !slices.ContainsFunc(a.Settled, func(s settled) bool { return samePoint(s.Point, old) }) {
+			points = append(points, old)
+		}
+	}
+	for _, p := range a.OpenPoints {
+		p, _ = cutMark(strings.Join(strings.Fields(p), " "), session.OpenPointMark)
+		if barePoint(p) != "" && !hasPoint(points, p) {
+			points = append(points, p)
+		}
+	}
+	return points
+}
+
+func hasPoint(points []string, point string) bool {
+	return slices.ContainsFunc(points, func(p string) bool { return samePoint(p, point) })
+}
+
+func samePoint(a, b string) bool { return barePoint(a) == barePoint(b) }
+
+// barePoint is an open point without the mark and the signs around it.
+func barePoint(point string) string {
+	point, _ = cutMark(point, session.OpenPointMark)
+	return strings.Trim(plain(point), `"'.…?! `)
+}
+
+// cutMark takes mark away from the start of risk, however often, in any case and also without
+// the space at its end. It reports whether the mark was there.
+func cutMark(risk, mark string) (rest string, found bool) {
+	mark = strings.TrimSpace(mark)
+	rest = strings.TrimSpace(risk)
+	for len(rest) >= len(mark) && strings.EqualFold(rest[:len(mark)], mark) {
+		rest, found = strings.TrimSpace(rest[len(mark):]), true
+	}
+	return rest, found
+}
+
+// forPerson reports whether an assumption is about something that only a person can decide:
+// because the model says so, or because of its words.
+func forPerson(a answer, assumption string) bool {
+	if slices.ContainsFunc(a.Reasons, func(r reason) bool {
+		return sameAssumption(r.Assumption, assumption) && slices.Contains(personTopics, r.Topic)
+	}) {
+		return true
+	}
+	what := plain(withoutWhy(assumption))
+	return strings.ContainsAny(what, "€$£") ||
+		slices.ContainsFunc(personWords, func(word string) bool { return containsWords(what, word) })
+}
+
+// reasonFor returns the reason that the answer gives for an assumption, in one line, or "".
+func reasonFor(a answer, assumption string) string {
+	for _, r := range a.Reasons {
+		if sameAssumption(r.Assumption, assumption) && !blank(r.Why) {
+			return strings.Join(strings.Fields(r.Why), " ")
+		}
+	}
+	return ""
+}
+
+// knownAssumption returns the text that the session has for an assumption.
+func knownAssumption(sess *session.Session, assumption string) (string, bool) {
+	for _, old := range sess.Brief.Assumptions {
+		if sameAssumption(old, assumption) {
+			return old, true
+		}
+	}
+	return "", false
+}
+
+// sameAssumption compares without the reasons.
+func sameAssumption(a, b string) bool { return bare(withoutWhy(a)) == bare(withoutWhy(b)) }
+
+func withoutWhy(assumption string) string {
+	what, _, _ := strings.Cut(assumption, whyMark)
+	return what
+}
+
+// newAssumption returns the text for the session, with the reason. An assumption of an earlier
+// round keeps the reason that it had.
+func newAssumption(sess *session.Session, a answer, text string) string {
+	old, known := knownAssumption(sess, text)
+	if known && strings.Contains(old, whyMark) {
+		return old
+	}
+	why := reasonFor(a, text)
+	if modeOf(sess) == modeGuided || why == "" {
+		return text
+	}
+	what := strings.TrimSpace(withoutWhy(text))
+	if !strings.HasSuffix(what, ".") && !strings.HasSuffix(what, "!") && !strings.HasSuffix(what, "?") {
+		what += "."
+	}
+	return what + whyMark + why
 }
 
 // personSaid reports whether quote stands in something that the person said. Case,
@@ -368,20 +637,25 @@ func newFacts(facts []session.Fact) []session.Fact {
 	return out
 }
 
-// newBrief takes the brief of the answer and looks after the risk that a drop leaves.
+// newBrief takes the brief of the answer and looks after what only Go writes: the reasons of
+// the assumptions, the risk that a drop leaves, and the open points.
 func newBrief(sess *session.Session, a answer) session.Brief {
 	b := a.Brief.Brief
 	b.InScope = filled(b.InScope)
 	b.OutOfScope = filled(b.OutOfScope)
 	b.Constraints = filled(b.Constraints)
 	b.Assumptions = filled(b.Assumptions)
+	for i, text := range b.Assumptions {
+		b.Assumptions[i] = newAssumption(sess, a, text)
+	}
 	b.Terms = append([]session.Term{}, b.Terms...)
 	b.Decisions = make([]session.Decision, 0, len(a.Brief.Decisions))
 	for _, d := range a.Brief.Decisions {
 		b.Decisions = append(b.Decisions, session.Decision{What: d.What, Why: reasonOf(sess, d)})
 	}
 
-	// Only this function writes the marker, so what the model says cannot forge a drop.
+	// Only this function writes the two marks, so what the model says cannot forge a drop or
+	// an open point.
 	b.Risks = []string{}
 	for _, old := range sess.Brief.Risks {
 		if isAdvice(old) {
@@ -391,13 +665,19 @@ func newBrief(sess *session.Session, a answer) session.Brief {
 	if a.Verdict == VerdictDrop {
 		b.Risks = append(b.Risks, advisedAgainst+strings.TrimSpace(a.Reason))
 	}
+	old, points := sess.Brief.OpenPoints(), openPoints(sess, a)
+	for _, p := range points {
+		b.Risks = append(b.Risks, session.OpenPointMark+p)
+	}
 	for _, risk := range filled(a.Brief.Risks) {
 		if slices.Contains(b.Risks, risk) {
 			continue
 		}
-		if risk = strings.TrimSpace(strings.TrimPrefix(risk, strings.TrimSpace(advisedAgainst))); risk != "" {
-			b.Risks = append(b.Risks, risk)
+		text, wasPoint := cutMarks(risk)
+		if text == "" || hasPoint(points, text) || wasPoint && hasPoint(old, text) {
+			continue // it is there already, or it was settled in this round
 		}
+		b.Risks = append(b.Risks, text)
 	}
 	return b
 }
@@ -434,6 +714,21 @@ func cutName(why string) (who, rest string) {
 // cleanName accepts "Anna:" as it stands in a transcript.
 func cleanName(who string) string {
 	return strings.TrimSpace(strings.TrimSuffix(strings.Join(strings.Fields(who), " "), ":"))
+}
+
+// cutMarks takes both marks away from the start of a risk, in any order. It reports whether
+// that of an open point was there.
+func cutMarks(risk string) (rest string, wasPoint bool) {
+	rest = risk
+	for {
+		var advice, point bool
+		rest, advice = cutMark(rest, advisedAgainst)
+		rest, point = cutMark(rest, session.OpenPointMark)
+		wasPoint = wasPoint || point
+		if !advice && !point {
+			return rest, wasPoint
+		}
+	}
 }
 
 func isAdvice(risk string) bool { return strings.HasPrefix(risk, advisedAgainst) }

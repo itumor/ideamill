@@ -48,5 +48,8 @@ by the person.
 
 - Each ticket that rests on an entry of `brief.assumptions` repeats it as an item of `build` that starts with
   "Assumption: ", followed by the entry word for word. It counts as one of the 7 items.
+- An entry of `brief.risks` that starts with "Open point: " is something that only a person can decide and has not
+  decided yet. Copy it word for word, without that start, into `open` of every ticket that depends on the answer. Each
+  one stands in at least one ticket. Never decide it, and write no assumption about it.
 - What the brief leaves undecided and what changes this ticket becomes a question in `open`. Do not answer it yourself
   and do not hide it in another field.
