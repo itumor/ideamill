@@ -13,7 +13,8 @@ voice or text -> interview -> brief -> roadmap, epics, tickets -> your approval 
                      +------------------------ what worked, what did not <-----------------------------+
 ```
 
-> **Status:** planned, not built yet. Proofmill builds it from the [issues](https://github.com/itumor/ideamill/issues) of this repo.
+> **Status:** the interview by typing or speaking works. Making, approving and publishing the plan in the page is being built.
+> Proofmill builds it from the [issues](https://github.com/itumor/ideamill/issues) of this repo.
 
 ## Start
 

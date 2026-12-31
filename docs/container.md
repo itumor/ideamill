@@ -32,6 +32,15 @@ The settings can also stand in a file `.env` beside `compose.yaml`. Git and the 
 Open <http://localhost:8480>. Use `localhost`, not `127.0.0.1`: Ideamill refuses names that it does not know, and inside the container it
 does not know that address.
 
+## On a computer with an ARM processor
+
+The image of whisper.cpp exists for `linux/amd64` only, so `compose.yaml` names that platform for the speech server. Docker Desktop runs
+it through emulation on ARM, such as on a Mac with an Apple chip, and speech is slower there because of that. Ideamill itself is built
+for the processor of your machine.
+
+The faster way on a Mac is `whisper-server` from Homebrew together with `ideamill serve`, both without Docker. The
+[page about whisper.cpp](reference/whisper.md) shows how to start the speech server.
+
 ## Check the parts
 
 `ideamill doctor` checks model, speech, GitHub and the data folder and says for each what to do. It ends with 1 if one needs
@@ -65,15 +74,15 @@ Sessions are in the volume `data`. They are still there after `docker compose do
 
 ## Not tried without a network
 
-This setup was written without a network and without Docker. Try these before you rely on it:
+This setup was written without a network and without Docker. On 2026-12-31 these parts were tried on a Mac with an Apple chip and
+worked: the address of the speech model and its SHA-256, the existence of the tags `golang:1.26-alpine` and
+`ghcr.io/ggml-org/whisper.cpp:main`, a new volume that user 65532 can write to, a session that is still there in a new container, and
+building the image of Ideamill with `golang:1.27-bookworm` as its base. Try the rest before you rely on it:
 
-- Building the image of Ideamill, including the base image `golang:1.26-alpine` and its CA certificates.
-- Building the image of the speech server: the tag `ghcr.io/ggml-org/whisper.cpp:main` is from memory.
-- The address of the speech model: the commit `5359861c739e955e79d9a303bcbc70fb988958b1` is from memory.
-- The checksum of the speech model: the SHA-256 `60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe` is from memory.
+- Building the image of Ideamill with the base image that the `Dockerfile` names, `golang:1.26-alpine`, and its CA certificates.
+- Building the image of the speech server, and running it through emulation on ARM.
 - The program `whisper-server` being in the `PATH` of that image, and its start without root and with a read-only file system.
 - `docker compose up` itself: both services together, the page at <http://localhost:8480>, and speech over the shared network.
-- That a new volume belongs to user 65532, and that sessions survive `docker compose down` and `up`.
 - `host.docker.internal` for a local model.
 - `doctor` against the real services: Anthropic with `GET /v1/models/{model}`, which is from memory, OpenAI or Ollama with
   `GET /v1/models`, and GitHub with `GET /user`. The tests use stand-ins.
