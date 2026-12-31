@@ -29,6 +29,22 @@ type Session struct {
 	Questions []Question `json:"questions"` // the open ones of the newest round
 	Brief     Brief      `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
+
+	// Files of older versions have neither of these, so both can be nil.
+	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
+	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
+}
+
+// Issue is where an epic or a ticket was published.
+type Issue struct {
+	Repo   string `json:"repo"`   // owner/name
+	Number int    `json:"number"` // 0 while nobody knows whether the issue was created
+	ID     int64  `json:"id"`     // links need it; it is not the number
+	// Hash is the SHA-256 of the title and body that Ideamill wrote last. Another text on GitHub was edited by a person.
+	Hash string `json:"sha256"`
+	// Sending is the hash of a text that is being written. It is stored before the text is sent and
+	// becomes Hash when GitHub answers. If the answer is lost, GitHub can hold either of the two.
+	Sending string `json:"sending_sha256,omitempty"`
 }
 
 // Message is one thing that was said.
