@@ -15,6 +15,8 @@ export const listSessions = () => call("GET", "api/sessions");
 export const createSession = (title) => call("POST", "api/sessions", { title });
 export const readSession = (id) => call("GET", path(id));
 export const changeSession = (id, change) => call("PATCH", path(id), change);
+// sendMessage runs one round of the interview, which can take minutes, and returns the session.
+export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
 
 const path = (id) => `api/sessions/${encodeURIComponent(id)}`;
 

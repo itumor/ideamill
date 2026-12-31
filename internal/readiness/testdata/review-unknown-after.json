@@ -1,0 +1,21 @@
+{
+  "score": 90,
+  "keys": ["session-store"],
+  "ticket": {
+    "key": "search-sessions",
+    "epic": "sessions",
+    "title": "Search the sessions",
+    "goal": "A person finds an old session by a word of its title.",
+    "build": ["A search field above the list"],
+    "acceptance": [
+      "Typing `plant` shows only sessions with that word in the title.",
+      "An empty field shows all sessions."
+    ],
+    "tests": ["A test of the filter with capital and small letters"],
+    "not_in": ["Search in messages"],
+    "after": ["session-store", "session-index"],
+    "risk": "low",
+    "open": [],
+    "covers": ["Find old sessions"]
+  }
+}

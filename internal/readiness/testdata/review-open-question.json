@@ -1,0 +1,21 @@
+{
+  "score": 95,
+  "keys": ["session-store"],
+  "ticket": {
+    "key": "export-session",
+    "epic": "sessions",
+    "title": "Export a session",
+    "goal": "A person can save a session as one Markdown file.",
+    "build": ["A button in the page", "An endpoint that returns the file"],
+    "acceptance": [
+      "The file has the title, the brief and all messages in order.",
+      "An unknown session gives status 404."
+    ],
+    "tests": ["An `httptest` test for a full session and for an unknown one"],
+    "not_in": ["Import of a file"],
+    "after": ["session-store"],
+    "risk": "low",
+    "open": ["Does the file show the times of the messages?"],
+    "covers": ["Export a session"]
+  }
+}

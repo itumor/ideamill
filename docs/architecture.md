@@ -133,6 +133,8 @@ Providers: `claude` (the program Claude Code on this machine, see [reference](re
 `openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
 `anthropic` calls the Messages API with one forced tool whose `input_schema` is the schema. At status 429 and 529 it waits, at most
 one minute each time, and sends the request again at most three times. One question with all its tries has a limit of 5 minutes.
+`--llm` accepts `claude` and `fake` so far and refuses every other name at the start. With `fake`, `--model` is the path of the file:
+a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
@@ -147,7 +149,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool}`; `speech` is true when the whisper.cpp server answers |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
-| `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session |
+| `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | make the plan from the brief, or change it with `{instruction}` |
 | `PUT /api/sessions/{id}/plan` | save what the person edited |

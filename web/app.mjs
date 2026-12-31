@@ -1,5 +1,6 @@
 // Connects the page with the calls of sessions.mjs. The address names the open session,
 // so a reload and the back button need no other memory.
+import { startInterview } from "./interview.mjs";
 import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -8,6 +9,9 @@ let current = null; // the session that the page shows
 let opening = 0; // counts openings, so that a slow old answer does not win
 let listing = 0; // the same for the list
 let busy = false; // a change is on its way
+
+// The interview has its own waiting, because the model needs minutes and a rename does not.
+const interview = startInterview(show);
 
 // show puts a session into the main area, or the welcome text for null.
 function show(session) {
@@ -23,6 +27,7 @@ function show(session) {
     $("archive").textContent = session.archived ? "Bring back" : "Archive";
     if (!typing) $("rename-name").value = session.title;
   }
+  interview.show(session);
   markCurrent();
 }
 
