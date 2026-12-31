@@ -100,8 +100,8 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (p
 	for _, r := range spec.Requirements {
 		q.Requirements = append(q.Requirements, requirement{r.ID, r.Kind, r.Text, r.Critical})
 	}
-	// The old design can repeat what the code says, so it follows the rule for the evidence.
-	if spec.Design != nil && !closed(sess) {
+	// The old design can repeat what the code says, of the present repo and of the one that it was written from.
+	if spec.Design != nil && !closed(sess) && !restsOnClosed(sess, hash) {
 		q.Design = withoutNumbers(*spec.Design)
 	}
 	var prompt bytes.Buffer
@@ -211,6 +211,17 @@ func filled(list []string) []string {
 func closed(sess *session.Session) bool {
 	code := sess.Code[sess.Repo]
 	return code.Private && !code.Allowed
+}
+
+// restsOnClosed reports whether the design of the plan with that hash was written from code that the model may not have
+// now. Nobody can tell whether a repo without an entry in Code is private, so it counts as closed.
+func restsOnClosed(sess *session.Session, hash string) bool {
+	repo := sess.DesignCode[hash].Repo
+	if repo == "" {
+		return false // it rests on no code
+	}
+	code, known := sess.Code[repo]
+	return !known || code.Private && !code.Allowed
 }
 
 // codeOf returns what the model may get of the code of the present repo.
