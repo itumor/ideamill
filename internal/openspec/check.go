@@ -34,6 +34,13 @@ var headings = map[string][]string{
 // Check checks the files of one change against the rules of docs/reference/openspec-format.md,
 // also those of --strict. The error names everything that is wrong.
 func Check(files []File) error {
+	return checkChange(files, fileName, func(f File, add report) int { return checkSpec(f, plainRules, add) })
+}
+
+// checkChange checks what holds for every change. names says how a file can be called, with the
+// groups of fileName, spec checks a spec.md and returns the number of its requirements, and each
+// of more checks something else after that.
+func checkChange(files []File, names *regexp.Regexp, spec func(File, report) int, more ...func(report)) error {
 	var problems []error
 	add := func(name, format string, args ...any) {
 		problems = append(problems, fmt.Errorf("%s: %s", name, fmt.Sprintf(format, args...)))
@@ -43,7 +50,7 @@ func Check(files []File) error {
 	var specs, listed []string
 	requirements := 0
 	for _, f := range files {
-		parts := fileName.FindStringSubmatch(f.Name)
+		parts := names.FindStringSubmatch(f.Name)
 		if parts == nil {
 			add(fmt.Sprintf("%q", f.Name), "this is not the name of a file of a change")
 			continue
@@ -59,7 +66,9 @@ func Check(files []File) error {
 		}
 		texts[f.Name] = f.Text
 		if kind := parts[2]; kind != "" {
-			checkHeadings(f, headings[kind], add)
+			if want := headings[kind]; want != nil {
+				checkHeadings(f, want, add)
+			}
 			switch kind {
 			case "proposal":
 				listed = checkCapabilities(f, add)
@@ -69,7 +78,7 @@ func Check(files []File) error {
 			continue
 		}
 		specs = append(specs, parts[3])
-		requirements += checkSpec(f, add)
+		requirements += spec(f, add)
 	}
 	for _, kind := range []string{"proposal", "design", "tasks"} {
 		if _, ok := texts[folder+kind+".md"]; !ok {
@@ -83,6 +92,9 @@ func Check(files []File) error {
 	}
 	if requirements == 0 {
 		add("specs", "the change has no requirement")
+	}
+	for _, check := range more {
+		check(add)
 	}
 	return errors.Join(problems...)
 }
@@ -141,8 +153,23 @@ func checkTasks(f File, add report) {
 	}
 }
 
+// specRules is what differs between a plan with and without a specification.
+type specRules struct {
+	text  func(f File, name, text string, add report) string // returns the text that counts
+	steps func(f File, name, body string, add report)        // checks the steps of a scenario
+}
+
+var plainRules = specRules{
+	text: func(_ File, _, text string, _ report) string { return text },
+	steps: func(f File, name, body string, add report) {
+		if !whenStep.MatchString(body) || !thenStep.MatchString(body) {
+			add(f.Name, "a scenario of %q has no WHEN and THEN", name)
+		}
+	},
+}
+
 // checkSpec returns the number of requirements.
-func checkSpec(f File, add report) int {
+func checkSpec(f File, rules specRules, add report) int {
 	if !strings.HasPrefix(f.Text, "# Spec Delta\n") {
 		add(f.Name, "the first line is not %q", "# Spec Delta")
 	}
@@ -171,7 +198,7 @@ func checkSpec(f File, add report) int {
 			names[key] = true
 		}
 		text, _, _ := strings.Cut("\n"+r.body, "\n#### ")
-		text = strings.TrimSpace(text)
+		text = rules.text(f, name, strings.TrimSpace(text), add)
 		switch n := length(text); {
 		case n == 0:
 			add(f.Name, "the requirement %q is empty", name)
@@ -189,9 +216,7 @@ func checkSpec(f File, add report) int {
 			if title, ok := strings.CutPrefix(s.title, "Scenario:"); !ok || strings.TrimSpace(title) == "" {
 				add(f.Name, "%q does not name a scenario", s.title)
 			}
-			if !whenStep.MatchString(s.body) || !thenStep.MatchString(s.body) {
-				add(f.Name, "a scenario of %q has no WHEN and THEN", name)
-			}
+			rules.steps(f, name, s.body, add)
 		}
 	}
 	return len(found)

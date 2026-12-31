@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/itumor/ideamill/internal/plan"
@@ -31,7 +32,16 @@ type capability struct {
 	requirements []requirement
 }
 
-type requirement struct{ name, text, when, then string }
+// requirement has no id if the plan has no specification.
+type requirement struct {
+	id, name, text string
+	scenarios      []scenario
+}
+
+type scenario struct {
+	name              string
+	given, when, then []string
+}
 
 // leftOut is a criterion that is no requirement.
 type leftOut struct{ ticket, text string }
@@ -51,14 +61,14 @@ func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
 		{folder + "proposal.md", proposal(brief, p, capabilities)},
-		{folder + "design.md", design(brief, p, capabilities, others)},
-		{folder + "tasks.md", tasks(waves)},
+		{folder + "design.md", designWithout(brief, p, capabilities, others)},
+		{folder + "tasks.md", tasks(waves, nil)},
 	}
 	found := false
 	for _, c := range capabilities {
 		if len(c.requirements) > 0 {
 			found = true
-			files = append(files, File{folder + "specs/" + c.epic.Key + "/spec.md", spec(c)})
+			files = append(files, File{folder + "specs/" + c.epic.Key + "/spec.md", specOf(c)})
 		}
 	}
 	if !found {
@@ -74,7 +84,7 @@ func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
 func Zip(w io.Writer, files []File) error {
 	z := zip.NewWriter(w)
 	for _, f := range files {
-		if !fileName.MatchString(f.Name) {
+		if !fileName.MatchString(f.Name) && !specFileName.MatchString(f.Name) {
 			return fmt.Errorf("pack the OpenSpec files: %q is not the name of a file of a change", f.Name)
 		}
 		part, err := z.Create(f.Name)
@@ -123,7 +133,9 @@ func sortCriteria(p plan.Plan) ([]capability, []leftOut, error) {
 				name = fmt.Sprintf("%s (%d)", title, n)
 			}
 			names[nameKey(t.Epic, name)] = true
-			c.requirements = append(c.requirements, requirement{name, text, inline(when), inline(then)})
+			c.requirements = append(c.requirements, requirement{name: name, text: text, scenarios: []scenario{
+				{name: inline(when), when: []string{inline(when)}, then: []string{inline(then)}},
+			}})
 		}
 	}
 	return capabilities, others, nil
@@ -169,7 +181,8 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability) strin
 	return d.String()
 }
 
-func design(brief session.Brief, p plan.Plan, capabilities []capability, others []leftOut) string {
+// design returns what both kinds of a plan say. Its last part is Risks / Trade-offs.
+func design(brief session.Brief, p plan.Plan) document {
 	d := document{}
 	d.line("# Design")
 	d.line("## Context")
@@ -210,6 +223,12 @@ func design(brief session.Brief, p plan.Plan, capabilities []capability, others 
 		risks = append(risks, prefixed("Open question of `"+t.Key+"`: ", t.Open)...)
 	}
 	d.listOr(risks, "The brief names none.")
+	return d
+}
+
+// designWithout is the design.md of a plan without a specification. It names what is no requirement.
+func designWithout(brief session.Brief, p plan.Plan, capabilities []capability, others []leftOut) string {
+	d := design(brief, p)
 	if len(others) > 0 {
 		d.line("These acceptance criteria are not requirements in the specification, because they do not state one condition and one result, or are too long:")
 		var items []string
@@ -218,28 +237,34 @@ func design(brief session.Brief, p plan.Plan, capabilities []capability, others 
 		}
 		d.list(items)
 	}
-	var without []string
-	for _, c := range capabilities {
-		if len(c.requirements) == 0 {
-			without = append(without, "`"+c.epic.Key+"`: "+inline(first(oneLine(c.epic.Title), c.epic.Key)))
-		}
-	}
-	if len(without) > 0 {
+	if without := withoutSpec(capabilities); len(without) > 0 {
 		d.line("These epics have no spec.md, because none of their criteria is a requirement:")
 		d.list(without)
 	}
 	return d.String()
 }
 
-// tasks has a group for each ticket. A ticket comes after the ones that it waits for.
-func tasks(waves [][]plan.Ticket) string {
+// withoutSpec names the epics without a requirement.
+func withoutSpec(capabilities []capability) []string {
+	var without []string
+	for _, c := range capabilities {
+		if len(c.requirements) == 0 {
+			without = append(without, "`"+c.epic.Key+"`: "+inline(first(oneLine(c.epic.Title), c.epic.Key)))
+		}
+	}
+	return without
+}
+
+// tasks has a group for each ticket. A ticket comes after the ones that it waits for. notes has
+// what stands at the end of the heading of a ticket, by its key.
+func tasks(waves [][]plan.Ticket, notes map[string]string) string {
 	d := document{}
 	d.line("# Tasks")
 	n := 0
 	for _, wave := range waves {
 		for _, t := range wave {
 			n++
-			d.line(fmt.Sprintf("## %d. %s (%s)", n, first(inline(t.Title), "Ticket"), t.Key))
+			d.line(fmt.Sprintf("## %d. %s (%s)%s", n, first(inline(t.Title), "Ticket"), t.Key, notes[t.Key]))
 			items := append(prefixed("", t.Build), prefixed("Test: ", t.Tests)...)
 			if len(items) == 0 {
 				items = []string{first(inline(t.Goal), "Build the ticket "+t.Key)}
@@ -253,7 +278,7 @@ func tasks(waves [][]plan.Ticket) string {
 	return d.String()
 }
 
-func spec(c capability) string {
+func specOf(c capability) string {
 	d := document{}
 	d.line("# Spec Delta")
 	d.line("## Purpose")
@@ -262,10 +287,25 @@ func spec(c capability) string {
 	for _, r := range c.requirements {
 		d.line("### Requirement: " + r.name)
 		d.line(r.text)
-		d.line("#### Scenario: " + r.when)
-		d.list([]string{"**WHEN** " + r.when, "**THEN** " + r.then})
+		if r.id != "" {
+			d.line("<!-- " + r.id + " -->")
+		}
+		for _, s := range r.scenarios {
+			d.line("#### Scenario: " + s.name)
+			d.list(slices.Concat(steps("GIVEN", s.given), steps("WHEN", s.when), steps("THEN", s.then)))
+		}
 	}
 	return d.String()
+}
+
+// steps marks the first text with its kind and each further one with AND.
+func steps(kind string, texts []string) []string {
+	var out []string
+	for _, text := range texts {
+		out = append(out, "**"+kind+"** "+text)
+		kind = "AND"
+	}
+	return out
 }
 
 func purpose(e plan.Epic) string {

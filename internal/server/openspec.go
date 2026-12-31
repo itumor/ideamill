@@ -36,9 +36,13 @@ func (s *Server) getOpenSpec(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "Correct the errors of the plan first, then download the files.")
 		return
 	}
-	files, err := openspec.Files(sess.ID, sess.Brief, *sess.Plan)
+	files, err := openSpecFiles(sess)
 	if errors.Is(err, openspec.ErrNoRequirement) {
 		writeError(w, http.StatusUnprocessableEntity, `Word at least one acceptance criterion as "When X, Y", such as "When the list is empty, the page says so": OpenSpec needs a condition and a result.`)
+		return
+	}
+	if sentence := specSentence(err, "download the files"); sentence != "" {
+		writeError(w, http.StatusUnprocessableEntity, sentence)
 		return
 	}
 	// The archive is made in memory, so that an error can still be answered as one.
