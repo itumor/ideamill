@@ -243,6 +243,7 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 	data := struct {
 		Mode          string             `json:"mode"`
 		Title         string             `json:"title"`
+		Start         *session.Start     `json:"start,omitempty"`
 		Messages      []message          `json:"messages"`
 		OpenQuestions []session.Question `json:"open_questions"`
 		Brief         session.Brief      `json:"brief"`
@@ -256,6 +257,9 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Brief:         sess.Brief,
 		Repo:          repoOf(sess),
 		NewMessage:    text,
+	}
+	if _, start, ok := sess.StartedFrom(); ok {
+		data.Start = &start
 	}
 	for _, m := range sess.Messages {
 		data.Messages = append(data.Messages, message{m.Role, m.Text})
