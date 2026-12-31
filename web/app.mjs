@@ -2,6 +2,7 @@
 // so a reload and the back button need no other memory.
 import { startInterview } from "./interview.mjs";
 import { startPlan } from "./plan.mjs";
+import { startPublish } from "./publish.mjs";
 import { startRepo } from "./repo.mjs";
 import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
@@ -17,6 +18,7 @@ const modes = new Map(); // id of a session -> the mode that is on its way to th
 const interview = startInterview(show);
 const repo = startRepo(show);
 const plan = startPlan(show);
+const publish = startPublish(show);
 
 // show puts a session into the main area, or the welcome text for null.
 function show(session) {
@@ -36,6 +38,7 @@ function show(session) {
   repo.show(session);
   interview.show(session);
   plan.show(session);
+  publish.show(session);
   markCurrent();
 }
 

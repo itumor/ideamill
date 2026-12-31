@@ -5,7 +5,7 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 
 | Call | Body or note |
 |---|---|
-| `GET` without more | the repo, with `default_branch`. 404 also for a private repo that the caller may not see |
+| `GET` without more | the repo, with `default_branch` and `private`; `private: false` means that everybody can read it. 404 also for a private repo that the caller may not see |
 | `GET /languages` | `{"Go": 1234}`: bytes for each language, `{}` for an empty repo |
 | `GET /user` | the owner of the token, with `id` and `login`. The whole path, without the start above |
 | `GET /issues?state=all&per_page=100&page=N` | also returns pull requests: skip items with the field `pull_request`. `state=open` gives only the open ones, the newest first. 410 when issues are turned off |
