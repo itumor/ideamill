@@ -5,6 +5,7 @@ import { startPlan } from "./plan.mjs";
 import { startPublish } from "./publish.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
+import { startSpecification } from "./specification.mjs";
 import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +22,7 @@ const repo = startRepo(show);
 const plan = startPlan(show);
 const publish = startPublish(show);
 const release = startRelease(show);
+const specification = startSpecification(show);
 
 // show puts a session into the main area, or the welcome text for null.
 function show(session) {
@@ -42,6 +44,7 @@ function show(session) {
   plan.show(session);
   publish.show(session);
   release.show(session);
+  specification.show(session);
   markCurrent();
 }
 

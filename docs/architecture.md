@@ -57,6 +57,14 @@ type Session struct {
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
 	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
+	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
+}
+
+// Specification is the pull request with the OpenSpec files.
+type Specification struct {
+	Number  int    `json:"number"` // 0 while nobody knows whether it was opened
+	Commit  string `json:"commit"` // the last one that Ideamill put on the branch
+	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
 }
 
 // Statement is an entry of the brief with a lasting number, see "Statements" below.
@@ -366,7 +374,7 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
 ## OpenSpec files
 
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
-[format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. Nothing is written to the disk or into a repo.
+[format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. The package writes nothing to the disk or into a repo.
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
@@ -378,6 +386,29 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
 - **`openspec.Check`** holds the rules of the format, also those of `--strict`, and the names that a file can have. It runs on every result
   before it is returned. If the program `openspec` is installed, a test also runs its `validate`.
 - **Texts of models** become one line that starts no heading, list or HTML: a `<` before a letter becomes `&lt;`.
+
+## Specification in the repo
+
+```go
+package tracker
+
+func Specify(ctx context.Context, client SpecificationClient, s Session, r SpecificationRequest) (SpecificationResult, error)
+```
+
+After publishing, a person can bring the OpenSpec files into the repo as a pull request. The server makes the files and passes them on;
+`tracker` does not import `openspec`. Ideamill merges nothing and archives no change.
+
+- **Refused before any call** unless exactly this plan is approved and published in this repo. Publishing, releasing and this exclude each
+  other for a session.
+- **One branch, one folder.** Only the branch `ideamill/<session>` is written, and only files below `openspec/changes/ideamill-<session>/`.
+  Every other path is refused before any call, and a default branch with the name of the own branch before any write.
+- **One commit** on top of the default branch, made with the tree of the default branch as `base_tree`. A second click replaces that commit.
+  Files that the default branch already has in the folder are never deleted.
+- **One pull request.** The stored number is used first, then a search for an open one from the branch. A new one is opened only if the old
+  one was merged or closed. If the default branch has exactly these files already, nothing is opened.
+- **Work of people stays.** If the tip of the branch is not `commit` or `sending_commit` of the session, the call is refused; this is read
+  again right before the write. The hidden last line of the text has a hash of title and text: if they were changed, only the files are updated.
+- **The text** links the epics by number and has no closing words.
 
 ## HTTP
 
@@ -402,6 +433,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to GitHub without an approval of that hash, if the session has another plan, another repo or none, or while it is being published; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
