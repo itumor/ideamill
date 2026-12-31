@@ -10,6 +10,7 @@ let current = null; // the session that the page shows
 let opening = 0; // counts openings, so that a slow old answer does not win
 let listing = 0; // the same for the list
 let busy = false; // a change is on its way
+const modes = new Map(); // id of a session -> the mode that is on its way to the server
 
 // The interview has its own waiting, because the model needs minutes and a rename does not.
 const interview = startInterview(show);
@@ -28,11 +29,15 @@ function show(session) {
     $("session-archived").hidden = !session.archived;
     $("archive").textContent = session.archived ? "Bring back" : "Archive";
     if (!typing) $("rename-name").value = session.title;
+    $("mode").value = modeOf(session);
   }
   repo.show(session);
   interview.show(session);
   markCurrent();
 }
+
+// modeOf returns the mode that the person chose last, also before the server has it.
+const modeOf = (session) => modes.get(session.id) ?? (session.mode || "guided");
 
 function markCurrent() {
   for (const item of $("sessions").children) {
@@ -119,6 +124,7 @@ function showNewForm(open) {
   if (open) $("new-name").focus();
   else {
     $("new-name").value = "";
+    $("new-mode").value = "guided";
     $("new-idea").focus();
   }
 }
@@ -134,6 +140,32 @@ async function changeCurrent(change, done) {
   }
 }
 
+// saveMode sends the chosen mode. With the arrow keys a list can change faster than the server
+// answers, so the newest choice goes out after the one that is on its way.
+async function saveMode() {
+  const { id } = current;
+  const running = modes.has(id);
+  modes.set(id, $("mode").value);
+  if (running) return;
+  say("");
+  try {
+    let session;
+    let sent;
+    do {
+      sent = modes.get(id);
+      session = await changeSession(id, { mode: sent });
+    } while (modes.get(id) !== sent);
+    modes.delete(id);
+    if (current?.id !== id) return;
+    show(session);
+    say("", `The next answer follows the mode ${sent}.`);
+  } catch (error) {
+    modes.delete(id);
+    if (current?.id === id) $("mode").value = modeOf(current); // what the server still has
+    say(error.message);
+  }
+}
+
 $("new-idea").addEventListener("click", () => showNewForm($("new-form").hidden));
 $("new-cancel").addEventListener("click", () => showNewForm(false));
 $("new-form").addEventListener("keydown", (event) => {
@@ -142,7 +174,7 @@ $("new-form").addEventListener("keydown", (event) => {
 $("new-form").addEventListener("submit", (event) => {
   event.preventDefault();
   attempt(async () => {
-    const session = await createSession($("new-name").value);
+    const session = await createSession($("new-name").value, $("new-mode").value);
     showNewForm(false);
     location.hash = sessionHash(session.id); // opens it
   });
@@ -151,6 +183,7 @@ $("rename-form").addEventListener("submit", (event) => {
   event.preventDefault();
   attempt(() => changeCurrent({ title: $("rename-name").value }, "The new name is saved."));
 });
+$("mode").addEventListener("change", saveMode);
 $("archive").addEventListener("click", () => {
   const archived = !current.archived;
   attempt(() => changeCurrent({ archived }, archived ? "The session is archived." : "The session is back in the list."));

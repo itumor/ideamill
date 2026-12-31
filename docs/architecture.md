@@ -98,8 +98,8 @@ type Brief struct {
 	OutOfScope  []string   `json:"out_of_scope"`
 	Constraints []string   `json:"constraints"`
 	Decisions   []Decision `json:"decisions"`
-	Assumptions []string   `json:"assumptions"` // filled in by Ideamill, not said by the person
-	Risks       []string   `json:"risks"`
+	Assumptions []string   `json:"assumptions"` // filled in by Ideamill, not said by the person; " Why: " and the reason at the end
+	Risks       []string   `json:"risks"`       // "Open point: ..." is what only a person can decide
 	Terms       []Term     `json:"terms"`
 }
 
@@ -141,7 +141,8 @@ type Ticket struct {
 }
 ```
 
-`session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`.
+`session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
+the scope and the open points. `plan.Check` wants each open point word for word in `open` of at least one ticket.
 
 `internal/plan/make` makes the plan: `Plan(ctx, provider, brief)` returns a `Result` with the plan, the `problems` that `plan.Check` still
 finds and the tickets that score below 85 (`low`). It asks the model once for milestones and epics, once for the tickets of each
@@ -178,6 +179,26 @@ An answer that does not parse or breaks a rule is sent back once with the reason
 Two statements that contradict each other come back in `contradictions`: two word-for-word quotes and the title of the question
 that settles them. An answer without that question, or with a new decision that rests on one of the quotes, breaks a rule. A decision
 names in `who` who said it; the name must occur in the words of the person, and Ideamill writes it into `why`.
+
+### Modes
+
+`session.Mode` says how much Ideamill decides itself. It is read anew for every round, so a change counts from the next answer on.
+The model gets it as data in `mode`, and `interview` checks the rules in Go. An answer that breaks one is refused as above.
+
+| Mode | Questions in a round | What Ideamill decides itself |
+|---|---|---|
+| `guided`, also an empty mode | at most 4 | what it notes as an assumption; no reason needed |
+| `assisted` | at most 2 | small things, each a new assumption with an entry in `reasons` |
+| `autonomous` | none; only `ready` and `drop`, with problem, outcome and scope | everything else, in the same way |
+
+- **Reasons.** `reasons` has `assumption`, `why` and `topic`. Go adds the reason to the text of the assumption, after " Why: ".
+- **What only a person decides** is money, law, personal data and access. In `assisted` and `autonomous` an assumption about them is
+  refused, because of its `topic` or of a short list of words in Go. `assisted` asks instead, `autonomous` writes it into `open_points`.
+  The list is a second net: it has English and some German words, and cannot find everything.
+- **Open points** are stored in `brief.risks` with "Open point: " in front, which only Go writes. `Brief.OpenPoints()` returns them.
+  One that is also a decision or an assumption is refused. Each stays, in every mode, until an entry in `settled` quotes the new
+  message of the person. In `autonomous` a contradiction names an open point instead of a question.
+- No mode publishes without an approval.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 

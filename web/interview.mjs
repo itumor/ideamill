@@ -249,8 +249,13 @@ function sendButtons(element) {
   });
 }
 
+// openPointMark starts a risk that is an open point. internal/session writes it.
+const openPointMark = "Open point: ";
+
 // briefParts lists what the brief shows, in order. A part has a text or items.
 export function briefParts(brief) {
+  const isOpen = (risk) => risk.startsWith(openPointMark);
+  const open = brief.risks?.filter(isOpen).map((risk) => risk.slice(openPointMark.length)) ?? [];
   return [
     { title: "Problem", text: brief.problem },
     { title: "Users", text: brief.users },
@@ -259,6 +264,7 @@ export function briefParts(brief) {
     { title: "Not in scope", items: brief.out_of_scope },
     { title: "Decisions", items: brief.decisions?.map(({ what, why }) => (why ? `${what}\nWhy: ${why}` : what)) },
     { title: "Assumptions", items: brief.assumptions, assumptions: true },
-    { title: "Risks", items: brief.risks },
+    ...(open.length ? [{ title: "Open points", items: open }] : []),
+    { title: "Risks", items: brief.risks?.filter((risk) => !isOpen(risk)) },
   ];
 }

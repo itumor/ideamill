@@ -10,7 +10,8 @@ const minAcceptance = 2
 
 // Input holds the parts of the brief that a plan is checked against.
 type Input struct {
-	InScope []string // brief.in_scope
+	InScope    []string // brief.in_scope
+	OpenPoints []string // what only a person can decide; see session.Brief.OpenPoints
 }
 
 // Problem is one reason why a plan does not hold together.
@@ -19,7 +20,7 @@ type Problem struct {
 	Text string `json:"text"`
 }
 
-// Check returns all problems of the plan, always in the same order: keys, epics, tickets, circles, scope.
+// Check returns all problems of the plan, always in the same order: keys, epics, tickets, circles, scope, open points.
 // The plan holds together if there are none.
 func Check(plan Plan, input Input) []Problem {
 	var problems []Problem
@@ -112,6 +113,19 @@ func Check(plan Plan, input Input) []Problem {
 		if !covered[item] {
 			add("", "no ticket covers %q of the scope", item)
 			covered[item] = true // an item that is listed twice is one problem
+		}
+	}
+
+	asked := map[string]bool{}
+	for _, t := range plan.Tickets {
+		for _, question := range t.Open {
+			asked[question] = true
+		}
+	}
+	for _, point := range input.OpenPoints {
+		if !asked[point] {
+			add("", "no ticket has the open point %q in open: write it there word for word, in each ticket that depends on it", point)
+			asked[point] = true // the same for a point that is listed twice
 		}
 	}
 	return problems

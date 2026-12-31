@@ -20,6 +20,12 @@
     <form id="new-form" aria-label="New idea" hidden>
       <label for="new-name">Name of the idea</label>
       <input id="new-name" type="text" required maxlength="200" autocomplete="off">
+      <label for="new-mode">How much Ideamill decides itself</label>
+      <select id="new-mode">
+        <option value="guided">Guided: asks everything that matters</option>
+        <option value="assisted">Assisted: decides small things, asks at most 2 questions in a round</option>
+        <option value="autonomous">Autonomous: asks nothing, writes down what it assumes</option>
+      </select>
       <div class="buttons">
         <button type="submit">Create</button>
         <button id="new-cancel" type="button">Cancel</button>
@@ -44,6 +50,15 @@
         <button type="submit">Rename</button>
       </form>
       <button id="archive" type="button">Archive</button>
+      <div id="mode-choice">
+        <label for="mode">How much Ideamill decides itself</label>
+        <select id="mode" aria-describedby="mode-help">
+          <option value="guided">Guided: asks everything that matters</option>
+          <option value="assisted">Assisted: decides small things, asks at most 2 questions in a round</option>
+          <option value="autonomous">Autonomous: asks nothing, writes down what it assumes</option>
+        </select>
+        <p id="mode-help" class="empty">A new choice counts from the next answer on. Nothing is published without your approval.</p>
+      </div>
       <section id="repo" aria-labelledby="repo-title">
         <h3 id="repo-title">Repo</h3>
         <form id="repo-form" aria-labelledby="repo-title">
