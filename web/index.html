@@ -175,6 +175,48 @@
       <section id="publish" aria-labelledby="publish-title" hidden>
         <h3 id="publish-title">Publish</h3>
         <p id="publish-state"></p>
+        <section id="newrepo" aria-labelledby="newrepo-title" hidden>
+          <h4 id="newrepo-title">New repo</h4>
+          <form id="newrepo-form" aria-labelledby="newrepo-title">
+            <label for="newrepo-owner">Owner on GitHub: you or an organisation</label>
+            <input id="newrepo-owner" type="text" required maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <label for="newrepo-name">Name of the new repo</label>
+            <input id="newrepo-name" type="text" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <label for="newrepo-visibility">Who can read it</label>
+            <select id="newrepo-visibility">
+              <option value="private" selected>Private: only people with access</option>
+              <option value="public">Public: everybody</option>
+            </select>
+            <label for="newrepo-license">Licence</label>
+            <select id="newrepo-license">
+              <option value="" selected>No licence</option>
+              <option value="apache-2.0">Apache License 2.0</option>
+              <option value="mit">MIT License</option>
+              <option value="bsd-2-clause">BSD 2-Clause License</option>
+              <option value="bsd-3-clause">BSD 3-Clause License</option>
+              <option value="mpl-2.0">Mozilla Public License 2.0</option>
+              <option value="lgpl-3.0">GNU LGPL 3.0</option>
+              <option value="gpl-3.0">GNU GPL 3.0</option>
+              <option value="agpl-3.0">GNU AGPL 3.0</option>
+              <option value="unlicense">The Unlicense</option>
+            </select>
+            <button id="newrepo-ask" type="submit">Show what will be created</button>
+          </form>
+          <div id="newrepo-confirm" role="group" aria-labelledby="newrepo-title" hidden>
+            <p id="newrepo-question" tabindex="-1"></p>
+            <div class="buttons">
+              <button id="newrepo-create" type="button" aria-describedby="newrepo-question">Create the repo</button>
+              <button id="newrepo-back" type="button">Back</button>
+            </div>
+          </div>
+          <div id="newrepo-begun" hidden>
+            <p id="newrepo-state"></p>
+            <button id="newrepo-go" type="button" aria-describedby="newrepo-state">Go on</button>
+          </div>
+          <p id="newrepo-working" role="status"></p>
+          <p id="newrepo-problem" role="alert"></p>
+        </section>
+        <p id="newrepo-done" role="status"></p>
         <button id="publish-look" type="button">Show what will be created</button>
         <div id="publish-view"></div>
         <p id="publish-public" role="status"></p>

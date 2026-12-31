@@ -1,6 +1,7 @@
 // Publishing in the page: a dry run lists what will be created in the repo of the session, the
 // person confirms, and the issues appear while Ideamill works. After a break it goes on.
 import { doublesOf, drawDoubles, leftOutOf } from "./doubles.mjs";
+import { canCreate, unfinishedOf } from "./newrepo.mjs";
 import { isGitLab, issueAddress, nameOf, trackerOf } from "./plan.mjs";
 import { chooseDouble, publishPlan, readReadiness, readSession } from "./sessions.mjs";
 
@@ -223,7 +224,10 @@ export function startPublish(changed) {
   function stateText(session) {
     const { repo, stage } = session;
     if (!isApproved(session)) return `Approve the plan first. Then you see here what will be created on ${trackerOf(repo)}.`;
-    if (!repo) return "Pick the repo first: write its name into the field under “Repo” and press “Read the repo”.";
+    if (!repo) {
+      if (unfinishedOf(session)) return "The new repo is not finished yet. When it is, you see here what will be published there.";
+      return `Pick the repo first: write its name into the field under “Repo” and press “Read the repo”${canCreate(session) ? ", or create a new repo here" : ""}.`;
+    }
     const found = lookOf(session);
     const { done, total } = progressOf(session, found?.report);
     const there = `${done} of ${count(total, "issue is", "issues are")} in ${repo}.`;

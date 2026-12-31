@@ -2,6 +2,7 @@
 // so a reload and the back button need no other memory.
 import { startCode } from "./code.mjs";
 import { startInterview } from "./interview.mjs";
+import { startNewRepo } from "./newrepo.mjs";
 import { startPlan } from "./plan.mjs";
 import { startProgress } from "./progress.mjs";
 import { startPublish } from "./publish.mjs";
@@ -24,6 +25,7 @@ const repo = startRepo(show);
 const plan = startPlan(show);
 const code = startCode(show);
 const publish = startPublish(show);
+const newRepo = startNewRepo(show);
 const release = startRelease(show);
 const progress = startProgress();
 const specification = startSpecification(show);
@@ -48,6 +50,7 @@ function show(session) {
   plan.show(session);
   code.show(session);
   publish.show(session);
+  newRepo.show(session);
   release.show(session);
   progress.show(session);
   specification.show(session);

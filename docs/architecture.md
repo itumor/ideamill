@@ -59,6 +59,7 @@ type Session struct {
 	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
 	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
+	NewRepos  map[string]NewRepo   `json:"new_repos"` // owner/name -> a new repo that is not finished, one at most; never nil
 	Progress  map[string]Progress  `json:"progress"` // key of an epic or a ticket -> what became of its issue; never nil
 	Code      map[string]Code      `json:"code"`     // owner/name -> what the code says about the plan; only the entry of Repo counts; never nil
 }
@@ -81,6 +82,16 @@ type Evidence struct {
 	Line  int    `json:"line"`  // where the quote starts, computed by Go
 	Quote string `json:"quote"` // word for word
 	Says  string `json:"says"`
+}
+
+// NewRepo is what a person confirmed for a new repo, and how far Ideamill got.
+type NewRepo struct {
+	Private bool   `json:"private"`
+	License string `json:"license,omitempty"` // key of a licence on GitHub, such as mit
+	ID      int64  `json:"id"`                // 0 while nobody knows whether it was created
+	Base    string `json:"base_commit,omitempty"`    // the first commit, made by GitHub
+	Commit  string `json:"commit,omitempty"`         // the one with the files that is surely on the default branch
+	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
 }
 
 // Progress is what became of an issue when Ideamill looked last.
@@ -409,6 +420,30 @@ other steps do not use the evidence yet.
 - **An error of GitHub or of the model** stores nothing, so the plan and the old evidence stay. A result is also dropped if the plan or the
   repo of the session changed meanwhile.
 
+## New repo
+
+```go
+package tracker
+
+func CreateRepo(ctx context.Context, client NewRepoClient, s Session, r NewRepoRequest) (NewRepoResult, error)
+```
+
+For an approved plan of a session without a repo, a person can create one on GitHub: owner, name, private (the default) or public, and a
+licence. The page shows the full name and who can read it, and sends the call only after a confirmation. Then the plan is published as usual.
+
+- **Refused before any call** unless exactly this plan is approved, and if the session has a repo, issues or another new repo that is not
+  finished. A plan in which OpenSpec finds no requirement is refused too. Publishing, releasing and this exclude each other for a session.
+- **The owner.** If it is the owner of the token, the repo becomes theirs. Every other owner is taken for an organisation.
+- **Two commits.** GitHub makes the first one, with the licence. Ideamill adds one on top, never with force: `README.md` from the brief,
+  `docs/roadmap.md` from the plan, and the OpenSpec files, which the server passes on because `tracker` does not import `openspec`.
+- **Created once.** What was confirmed is in `new_repos` before the repo is created, and the `id` of the repo is there before the next call.
+  After an error the same call goes on. When everything is there, the repo becomes `repo` of the session and leaves `new_repos`.
+- **No repo of somebody else.** A name that exists is refused, and nothing changes. If the answer to the creation got lost, a repo with that
+  name is only taken when its description ends with the id of the session. Later the `id` has to be the same.
+- **Work of people stays.** If the default branch has a commit that is neither the first one nor from the session, nothing is written.
+  No text goes into a repo that should be private and is public.
+- Code, CI and settings of the repo are not touched. The calls were not tried on the real GitHub yet.
+
 ## Publishing
 
 ```go
@@ -582,6 +617,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab server, or while it is being published; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 if no criterion has a condition and a result; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
