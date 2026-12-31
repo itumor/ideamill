@@ -73,6 +73,15 @@ type Session struct {
 	// counts. Like Quotes the map is never nil once a session was created, written or read.
 	Code map[string]Code `json:"code"`
 
+	// Specs has the requirements of the plan, by its plan_sha256; only the entry of the present plan
+	// counts. Like Quotes the map is never nil once a session was created, written or read.
+	Specs map[string]plan.Spec `json:"specs"`
+
+	// LastScenarios has the highest number that a scenario of a requirement ever had, by the number of
+	// the requirement, so that none is given again: 2 for R1 after R1.2, also when R1.2 is gone. Like
+	// Quotes the map is never nil once a session was created, written or read.
+	LastScenarios map[string]int `json:"last_scenarios"`
+
 	// Feedback has what a person said about the published result, by its number: F1, F2 and so on. Like
 	// Quotes the map is never nil once a session was created, written or read.
 	Feedback map[string]Feedback `json:"feedback"`
@@ -219,7 +228,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code and feedback into empty maps, in the session too.
+// specifications, new repos, progress, code, specs and feedback into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -245,6 +254,12 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Code == nil {
 		s.Code = map[string]Code{}
 	}
+	if s.Specs == nil {
+		s.Specs = map[string]plan.Spec{}
+	}
+	if s.LastScenarios == nil {
+		s.LastScenarios = map[string]int{}
+	}
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}
 	}
@@ -252,7 +267,7 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code and feedback into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs and feedback into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -275,6 +290,12 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Code == nil {
 		s.Code = map[string]Code{}
+	}
+	if s.Specs == nil {
+		s.Specs = map[string]plan.Spec{}
+	}
+	if s.LastScenarios == nil {
+		s.LastScenarios = map[string]int{}
 	}
 	if s.Feedback == nil {
 		s.Feedback = map[string]Feedback{}

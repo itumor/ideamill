@@ -32,6 +32,8 @@ passes it on.
 `interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` or `published` goes back to `planned`: what
 counts is the hash, so saving an equal plan keeps the approval. The old entry in `approvals` stays, but it holds only together with the
 stage; a plan that is changed back needs a new approval.
+One approval covers the plan and its requirements: if the plan has a specification, a change of that goes back to `planned` in the same way,
+also the first one that is stored. An equal one keeps the approval.
 `archived` is a flag beside the stage. Nothing is deleted.
 
 ## Data
@@ -67,6 +69,8 @@ type Session struct {
 	NewRepos  map[string]NewRepo   `json:"new_repos"` // owner/name -> a new repo that is not finished, one at most; never nil
 	Progress  map[string]Progress  `json:"progress"` // key of an epic or a ticket -> what became of its issue; never nil
 	Code      map[string]Code      `json:"code"`     // owner/name -> what the code says about the plan; only the entry of Repo counts; never nil
+	Specs     map[string]plan.Spec `json:"specs"`    // plan_sha256 -> the requirements of that plan; only the entry of the present plan counts; never nil
+	LastScenarios map[string]int   `json:"last_scenarios"` // R1 -> the highest number that a scenario of it ever had; never nil
 	Feedback  map[string]Feedback  `json:"feedback"` // F1, F2 and so on -> what a person said about the published result; never nil
 }
 
@@ -242,7 +246,8 @@ type Ticket struct {
 }
 ```
 
-The requirements of a plan have types of their own, beside `plan.Plan`. They are not stored, shown or written to files yet.
+The requirements of a plan have types of their own, beside `plan.Plan`. They are stored in `specs` of the session.
+The page does not show them yet, and no files are written from them.
 
 ```go
 package plan
@@ -285,6 +290,16 @@ type Criterion struct{ Ticket, Text string } // JSON: ticket, text; the key of t
   the ticket. It finds criteria without a scenario, scenarios and requirements without a source, unknown epics, tickets and criteria,
   equal names in one epic, missing scenarios and steps, texts that are too long or have neither SHALL nor MUST, and wrong or doubled
   numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem.
+- **`plan.MoveSpec(plan, spec)`** returns the specification for a changed plan. The server calls it whenever the hash of the plan changes, also
+  for a plan that is made anew, and drops the entry of the old plan. References to criteria that are gone go away, then requirements
+  without any criterion, and `Complete` adds what is new. So a criterion that is reworded and stood alone gets a requirement with a new number;
+  all others keep theirs. A scenario that loses its last criterion stays while its requirement has another one, and `CheckSpec` reports it.
+- **`plan.ReplaceSpec(plan, old, next, lastScenarios)`** takes over what a person edited. `last` never falls below a number that was given.
+  A requirement or a scenario gets a new number if its own is missing, wrong or doubled, or belonged to one that is gone; the scenarios of a
+  requirement with a new number follow it. A number above 1,000,000 is refused, unless one that high was given already.
+- **`plan.LastScenarios(known, spec)`** adds the scenarios of a specification to the highest numbers known so far. The server keeps the result in
+  `last_scenarios` of the session, because a specification does not know the scenarios that were taken out.
+- **`plan.HashSpec(spec)`** is the `spec_sha256`.
 - **`plan.Split`** is the rule that takes a criterion apart into one condition and one result. `internal/openspec` uses the same one.
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
@@ -669,8 +684,10 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
-| `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
-| `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
+| `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` finds; they do not block the approval. 404 without a plan or if the plan has no specification |
+| `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
+| `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
+| `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 if no criterion has a condition and a result; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
@@ -682,11 +699,12 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
+`spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.
 
 In the answer of `readiness`, `problems` is what `plan.Check` finds: `{key, text}`. Each of them is an error that blocks the approval, but
 not saving. `scores` has `{key, score, result, problems}` of `readiness.Check` for each ticket, in the order of the plan; these problems
 are only warnings. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
-draws and approves the plan of this answer. `approve` checks hash and errors again under the lock of the session.
+draws and approves the plan of this answer. `approve` checks both hashes and the errors again under the lock of the session.
 
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops

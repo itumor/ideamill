@@ -39,7 +39,9 @@ export const takeOver = (id, hash, changes) => call("POST", `${path(id)}/plan/ch
 export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new URLSearchParams({ plan_sha256: hash })}`, plan);
 // readReadiness returns the saved plan with its hash, errors, scores and waves.
 export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
-export const approvePlan = (id, hash) => call("POST", `${path(id)}/approve`, { plan_sha256: hash });
+// approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
+export const approvePlan = (id, hash, specHash) =>
+  call("POST", `${path(id)}/approve`, { plan_sha256: hash, ...(specHash ? { spec_sha256: specHash } : {}) });
 
 // readOpenSpec returns the saved plan as a Blob: a ZIP archive with OpenSpec files.
 export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {}, (response) => response.blob());

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/itumor/ideamill/internal/plan"
 )
 
 var (
@@ -92,6 +94,8 @@ func (s *Store) Create(title, mode, repo string) (*Session, error) {
 		Specifications: map[string]Specification{},
 		Progress:       map[string]Progress{},
 		Code:           map[string]Code{},
+		Specs:          map[string]plan.Spec{},
+		LastScenarios:  map[string]int{},
 		Feedback:       map[string]Feedback{},
 	}
 	if err := s.write(sess); err != nil {

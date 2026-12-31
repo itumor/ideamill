@@ -39,6 +39,7 @@ func init() {
 type planReport struct {
 	Plan     plan.Plan      `json:"plan"`
 	Hash     string         `json:"plan_sha256"`
+	SpecHash string         `json:"spec_sha256,omitempty"` // of the specification of this plan, if it has one
 	Approved bool           `json:"approved"`
 	Problems []plan.Problem `json:"problems"` // errors: with one of them the plan cannot be approved
 	Scores   []ticketScore  `json:"scores"`   // one for each ticket, in the order of the plan; only warnings
@@ -173,11 +174,12 @@ func (s *Server) getReadiness(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, reportOn(sess))
 }
 
-// approvePlan approves the plan with the hash that the page showed. Hash and errors are
-// checked under the lock of the session, so no change can slip in between.
+// approvePlan approves the plan with the hash that the page showed, together with its
+// specification if it has one. Hashes and errors are checked under the lock of the session, so no change can slip in between.
 func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Hash string `json:"plan_sha256"`
+		Hash     string `json:"plan_sha256"`
+		SpecHash string `json:"spec_sha256"` // needed if the plan has a specification
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -197,6 +199,9 @@ func (s *Server) approvePlan(w http.ResponseWriter, r *http.Request) {
 		}
 		if planHash(v) != in.Hash {
 			return errPlanChanged
+		}
+		if specHash(v) != in.SpecHash {
+			return errSpecChanged
 		}
 		if len(problemsOf(v)) > 0 {
 			return errPlanBroken
@@ -224,6 +229,10 @@ func writePlanError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "Make the plan first: this session has none.")
 	case errors.Is(err, errPlanChanged):
 		writeError(w, http.StatusConflict, "Look at the new plan first: the plan was changed meanwhile.")
+	case errors.Is(err, errNoSpec):
+		writeError(w, http.StatusNotFound, "Store the requirements first: this plan has none.")
+	case errors.Is(err, errSpecChanged):
+		writeError(w, http.StatusConflict, "Look at the new requirements first: they are not the ones that you sent.")
 	case errors.Is(err, errPlanBroken):
 		writeError(w, http.StatusUnprocessableEntity, "Correct the errors of the plan first, then approve it.")
 	default:
@@ -233,9 +242,15 @@ func writePlanError(w http.ResponseWriter, err error) {
 
 // setPlan puts the plan into v. A plan with another hash takes the approval back, also after
 // the plan was published. The old entry in Approvals stays: it holds only together with the stage.
+// The specification moves to the new plan.
 func setPlan(v *session.Session, p plan.Plan) {
 	p = withLists(p)
-	if v.Plan == nil || plan.Hash(p) != planHash(v) || v.Stage == session.StageInterview {
+	old, hash := planHash(v), plan.Hash(p)
+	if spec, ok := v.Specs[old]; ok && hash != old {
+		delete(v.Specs, old)
+		v.Specs[hash] = plan.MoveSpec(p, spec)
+	}
+	if hash != old || v.Stage == session.StageInterview {
 		v.Stage = session.StagePlanned
 	}
 	v.Plan = &p
@@ -257,7 +272,7 @@ func approved(v *session.Session) bool {
 
 func reportOn(v *session.Session) planReport {
 	report := planReport{
-		Plan: *v.Plan, Hash: planHash(v), Approved: approved(v), Problems: problemsOf(v),
+		Plan: *v.Plan, Hash: planHash(v), SpecHash: specHash(v), Approved: approved(v), Problems: problemsOf(v),
 		Scores: []ticketScore{}, Waves: [][]string{},
 	}
 	for _, t := range v.Plan.Tickets {

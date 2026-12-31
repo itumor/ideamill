@@ -14,3 +14,11 @@ func Hash(plan Plan) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
+
+// HashSpec returns the spec_sha256: the SHA-256 of the specification in Go's JSON encoding, as hex
+// digits. A missing list counts as an empty one.
+func HashSpec(spec Spec) string {
+	data, _ := json.Marshal(copySpec(spec)) // only strings, numbers, booleans and lists of them
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
