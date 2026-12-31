@@ -48,6 +48,10 @@ type Session struct {
 	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there; only the entry of Repo counts
 
+	// Quotes has the words of the person on which a decision rests, by Decision.What. A decision of an
+	// older version has none. The map is never nil once a session was created, written or read.
+	Quotes map[string]Quote `json:"quotes"`
+
 	// Doubles has what a person chose for tickets that look like an old issue, by the key of the ticket.
 	// Only choices that still hold are written, see MarshalJSON.
 	Doubles map[string]Double `json:"doubles,omitempty"`
@@ -81,7 +85,8 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 }
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
-// lapsed does not come back, and the page needs no rule of its own.
+// lapsed does not come back, and the page needs no rule of its own. It turns missing quotes into
+// an empty map, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -92,11 +97,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 		}
 	}
 	s.Doubles = holding
+	if s.Quotes == nil {
+		s.Quotes = map[string]Quote{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices into an empty map, as MarshalJSON does.
+// UnmarshalJSON turns missing choices and quotes into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -104,6 +112,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Doubles == nil {
 		s.Doubles = map[string]Double{}
+	}
+	if s.Quotes == nil {
+		s.Quotes = map[string]Quote{}
 	}
 	return nil
 }
@@ -216,6 +227,12 @@ func (b Brief) OpenPoints() []string {
 type Decision struct {
 	What string `json:"what"`
 	Why  string `json:"why"`
+}
+
+// Quote is what the person said for a decision.
+type Quote struct {
+	Said string `json:"said"` // word for word
+	Who  string `json:"who"`  // who said it; empty if nobody was named
 }
 
 // Term is a word with the meaning it has in this session.

@@ -135,6 +135,7 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 		v.Questions = result.Questions
 		v.Brief = result.Brief
 		v.NumberStatements(message, result.Replaced)
+		v.Quotes = result.Quotes
 		storeFacts(v, before, result.Facts)
 		return nil
 	})

@@ -74,8 +74,8 @@ const (
 	// prompt.md names it too.
 	advisedAgainst = "Advised against: "
 
-	// saidBy starts the reason of a decision when the notes tell who said it. The
-	// session has no field for the name, so a later round reads it from here.
+	// saidBy starts the reason of a decision when the notes tell who said it. A later
+	// round reads the name from here, also in sessions without quotes.
 	saidBy = "Said by "
 
 	// whyMark stands between an assumption and its reason, which the session keeps in one text.
@@ -100,6 +100,8 @@ type Result struct {
 	Verdict   string
 	Facts     []session.Fact        // replace the facts of the repo of the session
 	Replaced  []session.Replacement // for Session.NumberStatements
+
+	Quotes map[string]session.Quote // replace the quotes of the session
 }
 
 // answer is what the model returns.
@@ -161,8 +163,8 @@ type decision struct {
 }
 
 // Round answers text, which the person just said, and returns what is new. It neither
-// changes nor stores sess: the caller appends the messages and replaces the questions
-// and the brief.
+// changes nor stores sess: the caller appends the messages and replaces the questions,
+// the brief and the quotes.
 //
 // A drop is advice and ends nothing. It leaves a risk in the brief, and when the person
 // goes on after it, no later round says drop again or loses that risk.
@@ -211,6 +213,7 @@ func Round(ctx context.Context, provider llm.Provider, sess *session.Session, te
 		Verdict:   a.Verdict,
 		Facts:     newFacts(a.Facts),
 		Replaced:  a.Replaced,
+		Quotes:    newQuotes(sess, text, a),
 	}, nil
 }
 
@@ -675,6 +678,25 @@ func newFacts(facts []session.Fact) []session.Fact {
 		out = append(out, session.Fact{What: strings.TrimSpace(f.What), File: f.File})
 	}
 	return out
+}
+
+// newQuotes returns the words of the person for each decision of the answer. A decision of an
+// earlier round keeps its quote, because check does not look at the one that the model gives again.
+// If it has none yet, the new one counts only if the person said it. It never returns nil.
+func newQuotes(sess *session.Session, text string, a answer) map[string]session.Quote {
+	quotes := map[string]session.Quote{}
+	for _, d := range a.Brief.Decisions {
+		said := sess.Quotes[d.What].Said
+		if said == "" && personSaid(sess, text, d.Said) {
+			said = strings.TrimSpace(d.Said)
+		}
+		if said == "" {
+			continue
+		}
+		who, _ := cutName(reasonOf(sess, d)) // the same name as in the reason
+		quotes[d.What] = session.Quote{Said: said, Who: who}
+	}
+	return quotes
 }
 
 // newBrief takes the brief of the answer and looks after what only Go writes: the reasons of

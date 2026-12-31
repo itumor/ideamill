@@ -100,18 +100,26 @@ type shortTicket struct {
 	Covers []string `json:"covers"`
 }
 
-// Plan asks for milestones and epics, then for the tickets of each epic, then for one look at the whole. What
+// Plan is PlanFor for a brief alone, without a repo and without the words of the person.
+func Plan(ctx context.Context, provider llm.Provider, brief session.Brief) (*Result, error) {
+	return PlanFor(ctx, provider, &session.Session{Brief: brief})
+}
+
+// PlanFor makes a plan from the brief of the session, what was read of its repo and what the person said for each
+// decision. It does not change the session.
+//
+// It asks for milestones and epics, then for the tickets of each epic, then for one look at the whole. What
 // plan.Check finds and tickets that score below 85 go back to the model at most twice. What is left after that is no
 // error: it is in the result, for the person to see.
-func Plan(ctx context.Context, provider llm.Provider, brief session.Brief) (*Result, error) {
+func PlanFor(ctx context.Context, provider llm.Provider, sess *session.Session) (*Result, error) {
+	brief := sess.Brief
 	brief.InScope = filled(brief.InScope)
 	if len(brief.InScope) == 0 {
 		return nil, errors.New("make plan: the brief has no scope: finish the interview first")
 	}
 
-	out, err := ask(ctx, provider, outlinePrompt, outlineSchema, struct {
-		Brief session.Brief `json:"brief"`
-	}{brief}, func(o outline) error { return checkOutline(o, brief.InScope) })
+	k := knownOf(sess, brief)
+	out, err := ask(ctx, provider, k.rules+outlinePrompt, outlineSchema, k, func(o outline) error { return checkOutline(o, brief.InScope) })
 	if err != nil {
 		return nil, fmt.Errorf("make plan: milestones and epics: %w", err)
 	}
@@ -121,17 +129,17 @@ func Plan(ctx context.Context, provider llm.Provider, brief session.Brief) (*Res
 	}
 
 	for _, e := range out.Epics {
-		tickets, err := askTickets(ctx, provider, brief, out, made.Tickets, e.Key)
+		tickets, err := askTickets(ctx, provider, k, out, made.Tickets, e.Key)
 		if err != nil {
 			return nil, fmt.Errorf("make plan: tickets of the epic %q: %w", e.Key, err)
 		}
 		made.Tickets = append(made.Tickets, tickets...)
 	}
 
-	change, err := ask[changes](ctx, provider, reviewPrompt+changesPrompt, changesSchema, struct {
-		Brief session.Brief `json:"brief"`
-		Plan  plan.Plan     `json:"plan"`
-	}{brief, made}, nil)
+	change, err := ask[changes](ctx, provider, k.rules+reviewPrompt+changesPrompt, changesSchema, struct {
+		known
+		Plan plan.Plan `json:"plan"`
+	}{k, made}, nil)
 	if err != nil {
 		return nil, fmt.Errorf("make plan: look at the whole: %w", err)
 	}
@@ -139,12 +147,12 @@ func Plan(ctx context.Context, provider llm.Provider, brief session.Brief) (*Res
 
 	result := judge(made, brief)
 	for n := 1; n <= maxRepairs && !result.good(); n++ {
-		change, err := ask[changes](ctx, provider, repairPrompt+changesPrompt, changesSchema, struct {
-			Brief    session.Brief  `json:"brief"`
+		change, err := ask[changes](ctx, provider, k.rules+repairPrompt+changesPrompt, changesSchema, struct {
+			known
 			Plan     plan.Plan      `json:"plan"`
 			Problems []plan.Problem `json:"problems"`
 			Low      []Low          `json:"low"`
-		}{brief, result.Plan, result.Problems, withoutOpen(result.Low)}, nil)
+		}{k, result.Plan, result.Problems, withoutOpen(result.Low)}, nil)
 		if err != nil {
 			return nil, fmt.Errorf("make plan: repair %d: %w", n, err)
 		}
@@ -169,18 +177,18 @@ func ask[T any](ctx context.Context, provider llm.Provider, step, schema string,
 	return llm.Ask(ctx, provider, request, check)
 }
 
-func askTickets(ctx context.Context, provider llm.Provider, brief session.Brief, out outline, before []plan.Ticket, key string) ([]plan.Ticket, error) {
+func askTickets(ctx context.Context, provider llm.Provider, k known, out outline, before []plan.Ticket, key string) ([]plan.Ticket, error) {
 	short := []shortTicket{}
 	for _, t := range before {
 		short = append(short, shortTicket{t.Key, t.Epic, t.Title, t.Goal, t.Covers})
 	}
-	list, err := ask[ticketList](ctx, provider, ticketsPrompt, ticketsSchema, struct {
-		Brief      session.Brief    `json:"brief"`
+	list, err := ask[ticketList](ctx, provider, k.rules+ticketsPrompt, ticketsSchema, struct {
+		known
 		Milestones []plan.Milestone `json:"milestones"`
 		Epics      []epic           `json:"epics"`
 		Tickets    []shortTicket    `json:"tickets"`
 		Epic       string           `json:"epic"`
-	}{brief, out.Milestones, out.Epics, short, key}, nil)
+	}{k, out.Milestones, out.Epics, short, key}, nil)
 	if err != nil {
 		return nil, err
 	}
