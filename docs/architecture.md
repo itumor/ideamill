@@ -50,6 +50,7 @@ type Session struct {
 	Questions []Question `json:"questions"`       // the open ones of the newest round
 	Brief     Brief     `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
+	HandEdited map[string]bool `json:"hand_edited"`  // keys of tickets that a person edited since the plan was made
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
@@ -154,6 +155,30 @@ epic, and once for a look at the whole (`after`, doubles, gaps). Then `problems`
 What is left after them is part of the result and no error. The look at the whole and the repairs return only changed tickets and
 the keys of removed ones. Milestones and epics are therefore checked before the first ticket is made: a milestone without an epic and
 more epics than items of the scope are refused. A small idea has one milestone, because every epic needs one.
+
+`plan/make` also changes a plan by an instruction: `Instruct(ctx, provider, session, instruction)` asks the model once and returns
+`[]plan.Change`, which nobody stored yet.
+
+```go
+package plan
+
+type Change struct {
+	Kind    string   `json:"kind"`    // add, change, take_out, split
+	Key     string   `json:"key"`     // the ticket of the plan; empty for add
+	Tickets []Ticket `json:"tickets"` // the new or changed ticket, the parts of a split, none for take_out
+	Drops   []string `json:"drops"`   // items of brief.in_scope that are not wanted any more, word for word
+	Quote   string   `json:"quote"`   // words of the instruction that name the ticket
+}
+```
+
+- `plan.Apply` makes the new plan. Every ticket without a change keeps its key and its text. The first part of a split keeps the old
+  key, and tickets that waited for it wait for all parts. A ticket that is taken out leaves `after` of the others. An epic or a
+  milestone that becomes empty goes away. An item in `drops` moves from `in_scope` to `out_of_scope` once no ticket covers it.
+- An answer goes back to the model once if it names an unknown key, gives a new ticket a key that the plan or an issue has, or brings
+  a problem of `plan.Check` that the plan did not have. An open point goes away together with the last ticket that asks it:
+  taking that change over removes it from `brief.risks` too.
+- **What a person edited by hand stays.** Saving a plan notes the keys in `hand_edited`; making a new plan empties it. Such a ticket is
+  changed only if `quote` stands word for word in the instruction and shares a word with its key or its title.
 
 ## Models
 
@@ -266,7 +291,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
-| `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. Changing the plan with `{instruction}` comes later (#29) and gets 400 until then |
+| `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
+| `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
+| `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
@@ -280,6 +307,10 @@ In the answer of `readiness`, `problems` is what `plan.Check` finds: `{key, text
 not saving. `scores` has `{key, score, result, problems}` of `readiness.Check` for each ticket, in the order of the plan; these problems
 are only warnings. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
 draws and approves the plan of this answer. `approve` checks hash and errors again under the lock of the session.
+
+The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
+the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
+proposals that belong to another plan than the saved one.
 
 `publish` reads the repo anew each time: `public` is true if GitHub says `private: false`, and an answer without that field is an error. The time
 limit grows with the plan: 5 minutes, and 3 seconds for each label, issue and link. The call ends when the browser goes away. The page shows the

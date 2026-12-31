@@ -1,6 +1,7 @@
 // Speaking instead of typing: the microphone button and the space bar. The words go into the
 // message field, and from there the same way as typed ones. In a conversation Ideamill also
-// reads its answers aloud and opens the microphone by itself.
+// reads its answers aloud and opens the microphone by itself. A second button does the same for
+// an instruction about the plan, which is never sent by itself and is no part of a conversation.
 import { inPieces, meaningOf, startConversation, textToRead, watchSilence } from "./conversation.mjs";
 import { onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
@@ -27,10 +28,15 @@ const news = {
 const nothing = "Nothing was heard. Try again closer to the microphone.";
 
 const $ = (id) => document.getElementById(id);
-const button = $("speak");
-const field = $("message");
+const placeOf = (name, field) => ({
+  button: $(name), words: $(`${name}-words`), level: $(`${name}-level`), news: $(`${name}-news`), problem: $(`${name}-problem`), field: $(field),
+});
+const message = placeOf("speak", "message");
+const instruction = placeOf("instruct-speak", "instruct");
+const { button, field } = message;
 
 let state = "ready";
+let place = message; // where the words of the newest recording go; there is one at a time
 let run = null; // the recording and its way to text: {recording, giveUp, id, edited, questions, byHand, heard}
 let heldSince = null; // when the press began that started the recording
 let spaceDown = false; // the space bar is ours until it comes up
@@ -50,25 +56,32 @@ const conversation = startConversation({
 
 function setState(next) {
   state = next;
-  button.dataset.state = next;
-  $("speak-words").textContent = words[next];
-  if (next === "writing") button.setAttribute("aria-disabled", "true");
-  else button.removeAttribute("aria-disabled");
-  $("speak-level").hidden = next !== "listening";
-  $("speak-level").value = 0;
-  say(news[next]);
+  place.button.dataset.state = next;
+  place.words.textContent = words[next];
+  if (next === "writing") place.button.setAttribute("aria-disabled", "true");
+  else place.button.removeAttribute("aria-disabled");
+  place.level.hidden = next !== "listening";
+  place.level.value = 0;
+  say(news[next], "", place);
 }
 
-function say(text, problem = "") {
-  $("speak-news").textContent = text;
-  $("speak-problem").textContent = problem;
+function say(text, problem = "", at = message) {
+  at.news.textContent = text;
+  at.problem.textContent = problem;
 }
 
-function press() {
-  if (state === "listening") stopByHand();
+const isInstructing = () => run !== null && place === instruction;
+
+function press(at) {
+  if (state !== "ready" && at !== place) say("Finish the other recording first, or press Escape to cancel it.", "", at);
+  else if (state === "listening") stopByHand();
   else if (state === "starting") cancel();
   else if (state === "ready" && !opening && !$("session").hidden) {
-    if (conversation.state() === "off") speak();
+    if (at === instruction) {
+      conversation.tell("leave"); // Ideamill may be reading aloud
+      keepAndSay();
+      speak(instruction);
+    } else if (conversation.state() === "off") speak();
     else conversation.tell("talk");
   }
 }
@@ -78,9 +91,9 @@ function stopByHand() {
   run.recording.stop();
 }
 
-function hold() {
+function hold(at) {
   const before = state;
-  press();
+  press(at);
   heldSince = before === "ready" && state === "starting" ? Date.now() : null;
 }
 
@@ -138,8 +151,9 @@ function hush() {
   say("");
 }
 
-async function speak() {
+async function speak(at = message) {
   keep();
+  place = at;
   const mine = { giveUp: new AbortController(), id: openID(), edited: false, questions: latest?.questions ?? [], byHand: false };
   const silence = watchSilence();
   mine.heard = silence.heard;
@@ -148,7 +162,7 @@ async function speak() {
   mine.recording = record({
     started: () => setState("listening"),
     level: (value) => {
-      $("speak-level").value = value;
+      at.level.value = value;
       // Whoever holds the button ends the recording by letting go.
       if (silence.ended(value, Date.now()) && conversation.state() === "listening" && heldSince === null) mine.recording.stop();
     },
@@ -176,10 +190,10 @@ async function speak() {
   setState("ready");
   if (problem) {
     conversation.tell("leave");
-    say("", problem);
+    say("", problem, at);
   } else if (mine.id !== openID()) conversation.tell("leave");
   else if (conversation.state() === "writing") reply(text, mine);
-  else insert(text, mine.edited);
+  else insert(text, mine.edited, at);
 }
 
 async function writeDown({ samples, sampleRate }, signal) {
@@ -226,13 +240,17 @@ function reply(text, { questions, edited, byHand }) {
 }
 
 // insert puts the words behind what the field holds already.
-function insert(text, edited) {
+function insert(text, edited, at) {
   if (text === "") {
-    say(nothing);
+    say(nothing, "", at);
     return;
   }
-  const draft = field.value;
-  field.value = draft === "" || /\s$/.test(draft) ? draft + text : `${draft} ${text}`;
+  const draft = at.field.value;
+  at.field.value = draft === "" || /\s$/.test(draft) ? draft + text : `${draft} ${text}`;
+  if (at === instruction) {
+    say("Your words are in the field. Press Show the changes when they are right.", "", at);
+    return;
+  }
   // Who typed while speaking may not be done with it.
   if (edited || !$("speak-send").checked) {
     say("Your words are in the field. Press Send when they are right.");
@@ -272,25 +290,27 @@ function usesSpace(element) {
   return element !== button && Boolean(element?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(element?.tagName));
 }
 
-button.addEventListener("pointerdown", (event) => {
-  if (event.button !== 0) return;
-  button.setPointerCapture(event.pointerId); // the finger may slip off
-  hold();
-});
-button.addEventListener("pointerup", letGo);
-button.addEventListener("pointercancel", letGo);
-button.addEventListener("contextmenu", (event) => event.preventDefault()); // a long touch opens it
-// A click of a pointer has a detail and was handled above. The Enter key and screen readers have none.
-button.addEventListener("click", (event) => {
-  if (event.detail === 0) press();
-});
+for (const at of [message, instruction]) {
+  at.button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    at.button.setPointerCapture(event.pointerId); // the finger may slip off
+    hold(at);
+  });
+  at.button.addEventListener("pointerup", letGo);
+  at.button.addEventListener("pointercancel", letGo);
+  at.button.addEventListener("contextmenu", (event) => event.preventDefault()); // a long touch opens it
+  // A click of a pointer has a detail and was handled above. The Enter key and screen readers have none.
+  at.button.addEventListener("click", (event) => {
+    if (event.detail === 0) press(at);
+  });
+}
 
 document.addEventListener("keydown", (event) => {
   if (!event.repeat) conversation.tell("key");
   if (event.key === "Escape") {
     if (run) cancel();
     else keepAndSay();
-  } else if (event.key === "Enter" && event.repeat && document.activeElement === button) {
+  } else if (event.key === "Enter" && event.repeat && [button, instruction.button].includes(document.activeElement)) {
     event.preventDefault(); // a held key would start and stop all the time
   } else if (event.key === " " && spaceDown) {
     event.preventDefault(); // the key repeats while it is held
@@ -298,7 +318,7 @@ document.addEventListener("keydown", (event) => {
     if (usesSpace(document.activeElement) || $("session").hidden) return;
     event.preventDefault(); // no scrolling
     spaceDown = true;
-    hold();
+    hold(message);
   }
 });
 document.addEventListener("keyup", (event) => {
@@ -344,6 +364,7 @@ function setConversation(on) {
     return;
   }
   conversation.tell("on");
+  if (isInstructing()) return;
   // A recording that runs already belongs to the conversation now.
   if (run) conversation.tell("talk");
   if (state === "writing") conversation.tell("heard");
@@ -372,7 +393,7 @@ if (synth) {
     const { checked } = $("conversation-on");
     chooseConversation(checked);
     // Start with what the person is asked now. Without an answer they begin.
-    if (checked && !opening && latest?.id === openID() && latest.text) conversation.tell("answer", latest);
+    if (checked && !opening && !isInstructing() && latest?.id === openID() && latest.text) conversation.tell("answer", latest);
   });
   $("conversation-stop").addEventListener("click", () => {
     $("conversation-on").focus(); // the button goes away
@@ -383,6 +404,7 @@ if (synth) {
 onAnswer((answer) => {
   latest = answer;
   if (!answer?.fresh || answer.id !== openID()) return;
+  if (isInstructing()) return; // nothing is read into the instruction
   // Who used a button instead of speaking hears the answer too, with the microphone closed.
   if (conversation.state() === "listening" && !run?.heard()) cancel();
   conversation.tell("answer", answer);
