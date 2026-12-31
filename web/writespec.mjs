@@ -2,13 +2,16 @@
 // runs. A later part of the specification is one more entry in steps.
 import { designProblems } from "./design.mjs";
 import { isOnGitHub } from "./plan.mjs";
-import { readCode, readReadiness, readSession, readSpec, writeDesign, writeSpec } from "./sessions.mjs";
+import {
+  checkAssumptions, readCode, readReadiness, readSession, readSpec, writeDesign, writeSpec,
+} from "./sessions.mjs";
 
 // A step has a name and run(session, hash), which gets the session as it is stored now and the hash of its plan. run
 // returns {done, problem}, both optional: what the person should know. After a problem the next step still runs; an
 // error that run throws ends the list.
 export const steps = [
   { name: "read the code", run: readTheCode },
+  { name: "assumptions", run: checkTheAssumptions },
   { name: "requirements", run: writeRequirements },
   { name: "technical design", run: writeTheDesign },
 ];
@@ -21,6 +24,20 @@ async function readTheCode({ id, repo, repos, code }) {
     return {};
   } catch (error) {
     return { problem: `${error.message} The specification goes on without the code.` };
+  }
+}
+
+// Like the code, the states of the assumptions are a help, so an error does not end the list.
+async function checkTheAssumptions({ id, statements }, hash) {
+  if (!Object.values(statements ?? {}).some(({ kind, gone }) => kind === "assumption" && !gone)) return {};
+  try {
+    const { checks } = await checkAssumptions(id, hash);
+    const states = Object.values(checks).map(({ state }) => state);
+    if (!states.length) return {};
+    const counts = ["confirmed", "refuted", "unknown"].map((name) => `${states.filter((state) => state === name).length} ${name}`);
+    return { done: `Technical assumptions: ${counts.join(", ")}.` };
+  } catch (error) {
+    return { problem: `${error.message} The specification goes on without checking the assumptions.` };
   }
 }
 

@@ -10,6 +10,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
+                                 |               assumptions of the brief -> confirmed, refuted, unknown --> llm, tracker/github
                                  |-- requirements  criteria of a plan -> requirements with scenarios --> llm
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
@@ -77,6 +78,7 @@ type Session struct {
 	Proposal  map[string][]ProposalEntry `json:"proposal"` // needs, success, depends, impact, alternatives -> its entries; never nil
 	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
 	DesignCode map[string]DesignCode `json:"design_code"` // plan_sha256 -> the code that the design of that plan was written with; never nil
+	Checks    map[string]Check     `json:"checks"`   // S1 -> what the code says about that technical assumption; never nil
 }
 
 // DesignCode is kept because Code gives new numbers at each reading.
@@ -135,6 +137,22 @@ type Evidence struct {
 	Line  int    `json:"line"`  // where the quote starts, computed by Go
 	Quote string `json:"quote"` // word for word
 	Says  string `json:"says"`
+}
+
+// Check is what the code says about a technical assumption.
+type Check struct {
+	State    string  `json:"state"`    // confirmed, refuted, unknown
+	Evidence []Proof `json:"evidence"` // empty if the state is unknown
+	Critical bool    `json:"critical"` // a ticket of high risk or a critical requirement rests on it
+}
+
+type Proof struct {
+	Repo  string `json:"repo"`   // owner/name
+	File  string `json:"file"`
+	Line  int    `json:"line"`   // computed by Go
+	Quote string `json:"quote"`  // word for word
+	Says  string `json:"says"`
+	Hash  string `json:"sha256"` // of the whole text of the file as it was read
 }
 
 // NewRepo is what a person confirmed for a new repo, and how far Ideamill got.
@@ -525,6 +543,35 @@ evidence, see below; the plan does not.
   reading, and computes the line; if the quote stands there more than once, it is the first place.
 - **An error of GitHub or of the model** stores nothing, so the plan and the old evidence stay. A result is also dropped if the plan or the
   repo of the session changed meanwhile.
+- **Checks of assumptions** rest on files too. `evidence.ProofHashes` reads those again in the same step, and a check becomes `unknown` if the
+  SHA-256 of a text is another one or the file is gone.
+
+## Checking the assumptions
+
+```go
+package evidence
+
+func CheckAssumptions(ctx context.Context, provider llm.Provider, reader Reader, sess *session.Session, allowed bool) (map[string]session.Check, error)
+```
+
+A step of its own after reading the code. The model says of each assumption in the brief whether it is technical and whether the code
+confirms or refutes it. One that is not technical, such as one about the market, gets no entry in `checks`.
+
+- **The files** in `code` are read again, and after them those on which the present checks rest, in as many readings as the limits of
+  `ReadCode` need, so that no check lapses for lack of room. The model is asked once. If it names more files out of
+  `names`, the first 6 are read, with the limits of `ReadCode` for that reading, and it is asked once more, for the last time.
+- **Only a quote counts.** Go makes `confirmed` and `refuted` to `unknown` if no quote stands word for word in a file that was read. That is
+  no error and goes back to nobody. An assumption that the model leaves out is `unknown` too.
+- **Without code nothing fails.** If the repo is private and not allowed, is on GitLab or in Jira, or if there is no repo or no names of
+  files, the model gets no code and only sorts the assumptions. All technical ones are `unknown`.
+- **Critical** is an assumption on which a ticket with the risk `high` rests, which the model names and Go checks, or one that is in `from` of a
+  critical requirement or of one with a scenario of such a ticket. Storing requirements later can set it, too, and never takes it back.
+- **A refuted one** becomes one question in `questions` with file and line, or in the mode `autonomous` one open point in `brief.risks`. Both
+  hold what the model says about the code and not the quote. A second run with the same result adds nothing.
+  When a later run or a new reading of the code leaves the assumption `confirmed` or `unknown`, the question or the open point is taken back.
+  The plan stays as it is, also where a ticket repeats the open point.
+- **An entry lapses.** It leaves with its statement, also when that is reworded, and becomes `unknown` when the session gets another repo;
+  the store looks after both at every write.
 
 ## Writing the requirements
 
@@ -550,8 +597,9 @@ their numbers, the evidence and the names and texts of the requirements that exi
 - **Evidence of a private repo** goes to the model only while `allowed` is set for it.
 
 The button "Write the specification" below the plan runs the list `steps` of `web/writespec.mjs` and says which step runs: first "read the
-code", unless there is nothing to read or it was read already, then "requirements", then "technical design". Without the code the other steps
-still run. A later part is one more entry in the list.
+code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements", then
+"technical design". After a problem in one of the first two the next step still runs; an error in the requirements ends the list. A later part is
+one more entry in the list.
 
 ## Writing the design
 
@@ -835,10 +883,12 @@ filters by repo, and shows those that wait for a decision unless the person choo
 [format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. The package writes nothing to the disk or into a repo.
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
-- **With a specification** the server calls `openspec.SpecFilesWithDesign(sessionID, brief, plan, spec, statements, proposal, designCode)` instead,
-  with the result of `plan.Complete`; the download, the pull request and the new repo all do. `SpecFilesWithProposal` is the same without the code of
-  the design, and `SpecFiles` also without a proposal.
-  See below. The next two points are about a plan without a specification.
+- **With a specification** the server calls
+  `openspec.SpecFilesWithDesignAndChecks(sessionID, brief, plan, spec, statements, proposal, checks, designCode)` instead, with the result of
+  `plan.Complete`; the download, the pull request and the new repo all do. `SpecFiles` is the same without a proposal, without checks and
+  without the code of the design; `SpecFilesWithProposal` and `SpecFilesWithChecks` add only one of these, `SpecFilesWithProposalAndChecks` the
+  first two, and `SpecFilesWithDesign` the proposal and the code of the design. See below. The next two points are about a plan without a
+  specification.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
   becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
   "Y when X" counts only if Y is surely complete without the rest: in "A person can set when the mail is sent" there is no condition.
@@ -862,6 +912,7 @@ The files of a plan with a specification:
   decisions, the other parts and the topics that do not apply below Decisions. Migration and rollback stand below `## Migration Plan`, and
   open points of the brief and open questions of tickets below `## Open Questions` instead of Risks; each of the two is there only if it has
   something to say. A link to code names file, line and commit.
+  Behind each assumption with an entry in `checks` stands its state and the place in the code: `State: refuted (critical). Code: shop.go:3: …`.
 - **`traceability.md`** is a table with one row for each scenario: statement, requirement, scenario, ticket and test. The statements are the
   ones in `from` of the requirement; `-` stands for what is not known.
 - **`openspec.CheckSpecFiles`** is the check of these files, with the limits of `Check`. It also wants one number for each requirement,
@@ -909,6 +960,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
+| `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |

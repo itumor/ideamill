@@ -104,6 +104,7 @@ func setSpec(v *session.Session, next plan.Spec) {
 	if next.Design == nil {
 		delete(v.DesignCode, hash)
 	}
+	v.RaiseCritical(*v.Plan, next)
 	v.Stage = session.StagePlanned
 }
 
