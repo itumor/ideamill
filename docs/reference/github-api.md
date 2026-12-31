@@ -8,7 +8,7 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 | `GET` without more | the repo, with `default_branch` and `private`; `private: false` means that everybody can read it. 404 also for a private repo that the caller may not see |
 | `GET /languages` | `{"Go": 1234}`: bytes for each language, `{}` for an empty repo |
 | `GET /user` | the owner of the token, with `id` and `login`. The whole path, without the start above |
-| `GET /issues?state=all&per_page=100&page=N` | also returns pull requests: skip items with the field `pull_request`. `state=open` gives only the open ones, the newest first. 410 when issues are turned off |
+| `GET /issues?state=all&per_page=100&page=N` | also returns pull requests: skip items with the field `pull_request`. `state=open` gives only the open ones, the newest first. 410 when issues are turned off. A pull request has `state`, `closed_at` and `pull_request.merged_at`, and its `id` is the one of `source.issue` in a timeline |
 | `POST /issues` | `{title, body, labels}`; answers 201 with `number` and `id` |
 | `PATCH /issues/{number}` | `{title, body, state}` |
 | `POST /issues/{number}/labels` | `{labels: [...]}` adds |
@@ -17,7 +17,7 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 | `GET /issues/{number}/sub_issues` | list |
 | `POST /issues/{number}/dependencies/blocked_by` | `{issue_id}`: the issue that must be done first |
 | `GET /issues/{number}/dependencies/blocked_by` | list |
-| `GET /issues/{number}/timeline?per_page=100` | events, such as `cross-referenced` with the pull request in `source.issue` |
+| `GET /issues/{number}/timeline?per_page=100` | events, the oldest first, each with `event`, `created_at` and `actor`: `cross-referenced` with the pull request in `source.issue`, which can be of another repo and can only mention the issue; `labeled` and `unlabeled` with `label.name`; `closed`; `reopened`; `commented` with `body`. An account has `type`, `Bot` for an app |
 | `GET /contents/{path}` | with `Accept: application/vnd.github.raw+json` the file itself |
 | `GET /git/trees/{branch}?recursive=1` | all paths; `truncated: true` when there are too many. `mode` is `120000` for a symlink. Without `recursive` only the top folder. 409 when the repo has no commit |
 | `GET /git/ref/heads/{branch}` | `{ref, object: {sha}}`, the newest commit of a branch. 404 without the branch, 409 when the repo has no commit |
@@ -35,7 +35,7 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 - `sub_issue_id` and `issue_id` are the field **`id`** of an issue, not its `number`.
 - An issue names its author in `user`, with `id` and `login`. Compare the `id`, because a login can change. An account that is gone can be `null`.
 - An issue has at most one parent. Adding it as a sub-issue to a second one is refused.
-- `GET /issues/{number}` reads one issue. For an issue that was moved to another repo, the answer can be a redirect to it.
+- `GET /issues/{number}` reads one issue. For an issue that was moved to another repo, the answer can be a redirect to it. One that was deleted is 410 or 404.
 - Reading a public repo works without `Authorization`, but only 60 calls in an hour.
 - Follow pages until one has fewer than 100 items.
 - `403` or `429` with `Retry-After` or `X-RateLimit-Remaining: 0`: wait as told, one minute at most, then give up with a clear error.

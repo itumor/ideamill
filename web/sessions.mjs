@@ -49,6 +49,10 @@ export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}
 // {released, already, not_released}: lists of what became of each ticket.
 export const releaseTickets = (id, hash, repo, keys) => call("POST", `${path(id)}/release`, { plan_sha256: hash, repo, keys });
 
+// lookAtProgress lets the server ask GitHub what became of the published issues, which can take a minute. It
+// returns {progress}: the key of an epic or a ticket -> {state, cause, pull, reason, author, read}. It writes nothing to GitHub.
+export const lookAtProgress = (id) => call("POST", `${path(id)}/progress`, {});
+
 // bringSpecification puts the OpenSpec files of the published plan with that hash on a branch of the repo and
 // opens a pull request, or updates the open one. It returns {number, branch, commit, created, edited}.
 export const bringSpecification = (id, hash, repo) => call("POST", `${path(id)}/specification`, { plan_sha256: hash, repo });

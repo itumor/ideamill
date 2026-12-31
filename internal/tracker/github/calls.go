@@ -75,9 +75,19 @@ type IssueChange struct {
 
 // Event is one entry in the timeline of an issue.
 type Event struct {
-	Event   string    `json:"event"` // such as cross-referenced
+	Event   string    `json:"event"` // such as cross-referenced, labeled, reopened or commented
 	Created time.Time `json:"created_at"`
 	Source  *Source   `json:"source"`
+	Actor   Actor     `json:"actor"` // who did it; empty when the account is gone
+	Label   Label     `json:"label"` // of labeled and unlabeled
+	Body    string    `json:"body"`  // of a comment
+}
+
+// Actor is the account that caused an event.
+type Actor struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+	Type  string `json:"type"` // User, or Bot for an app
 }
 
 // Source is where a cross-reference comes from.
