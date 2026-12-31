@@ -12,6 +12,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
                                  |               assumptions of the brief -> confirmed, refuted, unknown --> llm, tracker/github
                                  |-- requirements  criteria of a plan -> requirements with scenarios --> llm
+                                 |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
                                  |-- openspec   specification files
@@ -35,7 +36,7 @@ browser (web/) --HTTP, JSON--> internal/server
 `interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` or `published` goes back to `planned`: what
 counts is the hash, so saving an equal plan keeps the approval. The old entry in `approvals` stays, but it holds only together with the
 stage; a plan that is changed back needs a new approval.
-One approval covers the plan and its requirements: if the plan has a specification, a change of that goes back to `planned` in the same way,
+One approval covers the plan, its requirements and its technical design: if the plan has a specification, a change of that goes back to `planned` in the same way,
 also the first one that is stored. An equal one keeps the approval.
 `archived` is a flag beside the stage. Nothing is deleted.
 
@@ -77,7 +78,16 @@ type Session struct {
 	Feedback  map[string]Feedback  `json:"feedback"` // F1, F2 and so on -> what a person said about the published result; never nil
 	Proposal  map[string][]ProposalEntry `json:"proposal"` // needs, success, depends, impact, alternatives -> its entries; never nil
 	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
+	DesignCode map[string]DesignCode `json:"design_code"` // plan_sha256 -> the code that the design of that plan was written with; never nil
 	Checks    map[string]Check     `json:"checks"`   // S1 -> what the code says about that technical assumption; never nil
+}
+
+// DesignCode is kept because Code gives new numbers at each reading.
+type DesignCode struct {
+	Plan     string     `json:"plan_sha256"` // the plan that the design was written for, or that a person last edited it for
+	Repo     string     `json:"repo"`        // empty if no code was there
+	Commit   string     `json:"commit"`
+	Evidence []Evidence `json:"evidence"`
 }
 
 // ProposalEntry is one entry of a part, see "The proposal" below. "There is none" is an entry too.
@@ -288,8 +298,8 @@ type Ticket struct {
 ```
 
 The requirements of a plan have types of their own, beside `plan.Plan`. They are stored in `specs` of the session.
-`internal/requirements` lets a model word them, see [below](#writing-the-requirements), `internal/openspec` writes
-[files](#openspec-files) from them, and the page shows how they cover what the person said, see [Trace](#trace).
+`internal/requirements` lets a model word them, see [below](#writing-the-requirements), and `internal/openspec` writes
+[files](#openspec-files) from them. The page shows the design of them, and how they cover what the person said, see [Trace](#trace).
 
 ```go
 package plan
@@ -297,6 +307,7 @@ package plan
 type Spec struct {
 	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
 	Requirements []Requirement `json:"requirements"`
+	Design       *Design       `json:"design,omitempty"` // see "Writing the design"; without one it is left out of the JSON and of the hash
 }
 
 type Requirement struct {
@@ -322,6 +333,26 @@ type Scenario struct {
 }
 
 type Criterion struct{ Ticket, Text string } // JSON: ticket, text; the key of the ticket and the criterion word for word
+
+type Design struct {
+	Depth     string           `json:"depth"` // small, normal, deep; Go chooses it
+	Parts     []DesignPart     `json:"parts"`
+	Decisions []DesignDecision `json:"decisions"`
+	NotNeeded []DesignSkip     `json:"not_needed"`
+}
+
+type DesignPart struct { // JSON: topic, text, evidence
+	Topic, Text string
+	Evidence    []string // E1 and so on, in the entry of design_code
+}
+
+type DesignDecision struct { // JSON: what, why, alternatives, evidence
+	What, Why    string
+	Alternatives []string // what was not taken, at least one
+	Evidence     []string
+}
+
+type DesignSkip struct{ Topic, Why string } // JSON: topic, why; a topic that does not apply
 ```
 
 - **`plan.Complete(plan, spec)`** returns the specification with a plain requirement for each criterion that no scenario carries, so a
@@ -331,11 +362,12 @@ type Criterion struct{ Ticket, Text string } // JSON: ticket, text; the key of t
 - **`plan.CheckSpec(plan, spec)`** returns problems like `plan.Check`; `key` is the number of the requirement or the scenario, or the key of
   the ticket. It finds criteria without a scenario, scenarios and requirements without a source, unknown epics, tickets and criteria,
   equal names in one epic, missing scenarios and steps, texts that are too long or have neither SHALL nor MUST, and wrong or doubled
-  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem.
+  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem. Problems of the design have the key `Design`.
 - **`plan.MoveSpec(plan, spec)`** returns the specification for a changed plan. The server calls it whenever the hash of the plan changes, also
   for a plan that is made anew, and drops the entry of the old plan. References to criteria that are gone go away, then requirements
   without any criterion, and `Complete` adds what is new. So a criterion that is reworded and stood alone gets a requirement with a new number;
   all others keep theirs. A scenario that loses its last criterion stays while its requirement has another one, and `CheckSpec` reports it.
+  The design stays and gets the depth that the changed plan needs.
 - **`plan.ReplaceSpec(plan, old, next, lastScenarios)`** takes over what a person edited. `last` never falls below a number that was given.
   A requirement or a scenario gets a new number if its own is missing, wrong or doubled, or belonged to one that is gone; the scenarios of a
   requirement with a new number follow it. A number above 1,000,000 is refused, unless one that high was given already.
@@ -497,7 +529,7 @@ func Collect(ctx context.Context, provider llm.Provider, reader Reader, sess *se
 ```
 
 A step of its own after the plan. It asks the model twice, each time with the brief, the plan and the facts as data: first which files
-matter, chosen from `names` of the repo and each with a reason, then what the files that were read prove. The requirements use the
+matter, chosen from `names` of the repo and each with a reason, then what the files that were read prove. The requirements and the design use the
 evidence, see below; the plan does not.
 
 - **Limits.** `Reader.ReadCode` in `tracker/github` reads at most 12 files and 120,000 bytes, and no file above 40,000 bytes. The first ones
@@ -566,8 +598,42 @@ their numbers, the evidence and the names and texts of the requirements that exi
 - **Evidence of a private repo** goes to the model only while `allowed` is set for it.
 
 The button "Write the specification" below the plan runs the list `steps` of `web/writespec.mjs` and says which step runs: first "read the
-code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements". After a
-problem in one of the first two the next step still runs. A later part is one more entry in the list.
+code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements", then
+"technical design". After a problem in one of the first two the next step still runs; an error in the requirements ends the list. A later part is
+one more entry in the list.
+
+## Writing the design
+
+```go
+package design // internal/design
+
+func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Design, session.DesignCode, error)
+```
+
+A step of its own after the requirements. The model gets the brief, the tickets, the requirements, the evidence and the design that is there
+already, if any, and is asked once.
+
+- **Go chooses the depth.** `plan.DepthOf` says `deep` for a ticket of high risk or a requirement of the kind `security`, `privacy` or
+  `operation`, `small` for at most 3 tickets that all have a low risk, and otherwise `normal`.
+
+| Depth | Topics that the design needs |
+|---|---|
+| `small` | `current_state`, `proposed_architecture` |
+| `normal` | also `components`, `contracts`, `failures`, `compatibility` |
+| `deep` | also `data_and_states`, `security_and_privacy`, `performance_and_reliability`, `migration`, `rollback`, `observability` |
+
+- **A topic that does not apply** stands in `not_needed` with a reason. The two topics of `small` always apply. Topics that the depth does not
+  need are taken out of the answer.
+- **An answer goes back once** if a needed topic is missing, if a decision has no reason or no alternative, or if it names evidence that does
+  not exist. After a second bad answer nothing is stored. `plan.CheckDesign` and `plan.CheckDesignEvidence` hold these rules.
+- **The current state needs evidence**, and so does every other part or decision that names a file that was read. That is a net only: a
+  statement about the code without the name of a file is not found. If there is no evidence, Go writes the current state itself: there is no
+  repo, the code was not read, or nothing in it matters.
+- **`design_code`** keeps repo, commit and evidence that the design was written with, so its links stay right when the code is read again. It
+  moves with the plan, like the entry in `specs`.
+- **Evidence of a private repo** goes to the model only while `allowed` is set for it; without that the old design is not sent either.
+- **Edits stay.** The page runs the step only if there is no design, if it has a problem, or if it was written or edited for an older plan. The model
+  is told to keep the words of the old design that still fit. A person edits the texts on the page; `PUT /spec` stores them, also with problems.
 
 ## Trace
 
@@ -848,9 +914,10 @@ filters by repo, and shows those that wait for a decision unless the person choo
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
 - **With a specification** the server calls
-  `openspec.SpecFilesWithProposalAndChecks(sessionID, brief, plan, spec, statements, proposal, checks)` instead, with the result of
-  `plan.Complete`; the download, the pull request and the new repo all do. `SpecFiles` is the same without a proposal and without checks;
-  `SpecFilesWithProposal` and `SpecFilesWithChecks` add only one of the two. See below. The next two points are about a plan without a
+  `openspec.SpecFilesWithDesignAndChecks(sessionID, brief, plan, spec, statements, proposal, checks, designCode)` instead, with the result of
+  `plan.Complete`; the download, the pull request and the new repo all do. `SpecFiles` is the same without a proposal, without checks and
+  without the code of the design; `SpecFilesWithProposal` and `SpecFilesWithChecks` add only one of these, `SpecFilesWithProposalAndChecks` the
+  first two, and `SpecFilesWithDesign` the proposal and the code of the design. See below. The next two points are about a plan without a
   specification.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
   becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
@@ -871,7 +938,10 @@ The files of a plan with a specification:
 - **`proposal.md`** has the needs and the success criteria of the session's `proposal` below Why, and its dependencies and impact below
   Impact, with the constraints, assumptions and risks of the brief. If `proposal` has no entry, the file is that of the brief and the plan.
 - **`design.md`** has the rejected alternatives with their reasons below Decisions. It says it in a sentence if the change has
-  more than 10 requirements. That is no error.
+  more than 10 requirements. That is no error. If the specification has a design, the current state stands below Context, and the technical
+  decisions, the other parts and the topics that do not apply below Decisions. Migration and rollback stand below `## Migration Plan`, and
+  open points of the brief and open questions of tickets below `## Open Questions` instead of Risks; each of the two is there only if it has
+  something to say. A link to code names file, line and commit.
   Behind each assumption with an entry in `checks` stands its state and the place in the code: `State: refuted (critical). Code: shop.go:3: …`.
 - **`traceability.md`** is a table with one row for each scenario: statement, requirement, scenario, ticket and test. The statements are the
   ones in `from` of the requirement; `-` stands for what is not known.
@@ -923,9 +993,10 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
-| `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` finds; they do not block the approval. 404 without a plan or if the plan has no specification |
+| `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |
 | `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
-| `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
+| `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
+| `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec}`; `spec_sha256` is the one that the page showed, empty if there was none. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, or if a number is too high, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |

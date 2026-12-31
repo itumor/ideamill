@@ -95,10 +95,23 @@ type Session struct {
 	// written or read.
 	Start map[string]Start `json:"start"`
 
+	// DesignCode has the code that the design of a plan was written with, by the plan_sha256 of Specs. It is kept
+	// because Code gives new numbers at each reading. Like Quotes the map is never nil once a session was created,
+	// written or read.
+	DesignCode map[string]DesignCode `json:"design_code"`
+
 	// Checks has what the code says about the technical assumptions, by the number of the statement: S1. An entry
 	// leaves with its statement, also when that is reworded, and becomes unknown when Repo changes. Like Quotes the
 	// map is never nil once a session was created, written or read.
 	Checks map[string]Check `json:"checks"`
+}
+
+// DesignCode is what the technical design of a plan rests on.
+type DesignCode struct {
+	Plan     string     `json:"plan_sha256"` // the plan that the design was written for, or that a person last edited it for
+	Repo     string     `json:"repo"`        // owner/name; empty if no code was there
+	Commit   string     `json:"commit"`
+	Evidence []Evidence `json:"evidence"`
 }
 
 // Start is an accepted proposal as it was when its session was opened. Its texts come from a model and from other
@@ -269,7 +282,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start and checks into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code and checks into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -310,6 +323,9 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Start == nil {
 		s.Start = map[string]Start{}
 	}
+	if s.DesignCode == nil {
+		s.DesignCode = map[string]DesignCode{}
+	}
 	if s.Checks == nil {
 		s.Checks = map[string]Check{}
 	}
@@ -317,7 +333,7 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start and checks into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code and checks into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -355,6 +371,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Start == nil {
 		s.Start = map[string]Start{}
+	}
+	if s.DesignCode == nil {
+		s.DesignCode = map[string]DesignCode{}
 	}
 	if s.Checks == nil {
 		s.Checks = map[string]Check{}

@@ -183,8 +183,9 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability, more 
 	return d.String()
 }
 
-// design returns what both kinds of a plan say. Its last part is Risks / Trade-offs.
-func design(brief session.Brief, p plan.Plan, more entries) document {
+// design returns what both kinds of a plan say. Its last part is Risks / Trade-offs. What nobody answered yet stands
+// there only without a technical design, which has a part of its own for it.
+func design(brief session.Brief, p plan.Plan, more entries, tech technical) document {
 	d := document{}
 	d.line("# Design")
 	d.line("## Context")
@@ -195,6 +196,7 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 		context = append(context, prefixed("Term: ", []string{joined(t.Name, t.Meaning)})...)
 	}
 	d.list(context)
+	tech.writeContext(&d)
 
 	d.line("## Goals / Non-Goals")
 	d.line("**Goals:**")
@@ -219,11 +221,16 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 	}
 	d.listOr(decisions, "The brief names none.")
 	more.writeAlternatives(&d)
+	tech.writeDecisions(&d)
 
 	d.line("## Risks / Trade-offs")
 	risks := blocks(brief.Risks)
-	for _, t := range p.Tickets {
-		risks = append(risks, prefixed("Open question of `"+t.Key+"`: ", t.Open)...)
+	if tech.design != nil {
+		risks = blocks(slices.DeleteFunc(slices.Clone(brief.Risks), func(risk string) bool { return strings.HasPrefix(risk, session.OpenPointMark) }))
+	} else {
+		for _, t := range p.Tickets {
+			risks = append(risks, prefixed("Open question of `"+t.Key+"`: ", t.Open)...)
+		}
 	}
 	d.listOr(risks, "The brief names none.")
 	return d
@@ -231,7 +238,7 @@ func design(brief session.Brief, p plan.Plan, more entries) document {
 
 // designWithout is the design.md of a plan without a specification. It names what is no requirement.
 func designWithout(brief session.Brief, p plan.Plan, capabilities []capability, others []leftOut) string {
-	d := design(brief, p, nil)
+	d := design(brief, p, nil, technical{})
 	if len(others) > 0 {
 		d.line("These acceptance criteria are not requirements in the specification, because they do not state one condition and one result, or are too long:")
 		var items []string

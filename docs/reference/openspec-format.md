@@ -15,7 +15,8 @@ The program ignores further files in the folder of the change. Ideamill writes `
 
 **proposal.md:** `# Proposal`, `## Why`, `## What Changes`, `## Capabilities` with `### New Capabilities` as a list of
 ``- `<capability>`: description``, `## Impact`.
-**design.md:** `# Design`, `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`.
+**design.md:** `# Design`, `## Context`, `## Goals / Non-Goals`, `## Decisions`, `## Risks / Trade-offs`,
+and if there is something to say `## Migration Plan` and `## Open Questions`, in this order. Headings of the third level can stand below each.
 **tasks.md:** `# Tasks`, groups `## 1. Name`, items `- [ ] 1.1 Text`.
 
 **spec.md of a new capability:**

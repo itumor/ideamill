@@ -12,7 +12,8 @@ var (
 )
 
 // CheckSpec returns all problems of the specification of a plan, always in the same order: the
-// requirements with their scenarios, then the criteria that no scenario carries. The key of a
+// requirements with their scenarios, then the criteria that no scenario carries, then what
+// CheckDesign finds. The key of a
 // problem is the identifier of the requirement or the scenario, or the key of the ticket.
 // The source of a requirement is what its scenarios carry, so an empty From is no problem.
 func CheckSpec(plan Plan, spec Spec) []Problem {
@@ -111,5 +112,5 @@ func CheckSpec(plan Plan, spec Spec) []Problem {
 			}
 		}
 	}
-	return problems
+	return append(problems, CheckDesign(plan, spec)...)
 }
