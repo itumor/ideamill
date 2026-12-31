@@ -242,13 +242,17 @@ func writePlanError(w http.ResponseWriter, err error) {
 
 // setPlan puts the plan into v. A plan with another hash takes the approval back, also after
 // the plan was published. The old entry in Approvals stays: it holds only together with the stage.
-// The specification moves to the new plan.
+// The specification moves to the new plan, with the code that its design rests on.
 func setPlan(v *session.Session, p plan.Plan) {
 	p = withLists(p)
 	old, hash := planHash(v), plan.Hash(p)
 	if spec, ok := v.Specs[old]; ok && hash != old {
 		delete(v.Specs, old)
 		v.Specs[hash] = plan.MoveSpec(p, spec)
+		if code, ok := v.DesignCode[old]; ok {
+			delete(v.DesignCode, old)
+			v.DesignCode[hash] = code
+		}
 	}
 	if hash != old || v.Stage == session.StageInterview {
 		v.Stage = session.StagePlanned

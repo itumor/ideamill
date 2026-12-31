@@ -1,7 +1,8 @@
 // Writing the specification. Below the plan one button runs a list of steps one after the other and says which one
 // runs. A later part of the specification is one more entry in steps.
+import { designProblems } from "./design.mjs";
 import { isOnGitHub } from "./plan.mjs";
-import { readCode, readReadiness, readSession, writeSpec } from "./sessions.mjs";
+import { readCode, readReadiness, readSession, readSpec, writeDesign, writeSpec } from "./sessions.mjs";
 
 // A step has a name and run(session, hash), which gets the session as it is stored now and the hash of its plan. run
 // returns {done, problem}, both optional: what the person should know. After a problem the next step still runs; an
@@ -9,6 +10,7 @@ import { readCode, readReadiness, readSession, writeSpec } from "./sessions.mjs"
 export const steps = [
   { name: "read the code", run: readTheCode },
   { name: "requirements", run: writeRequirements },
+  { name: "technical design", run: writeTheDesign },
 ];
 
 // The specification can be written without the code, so nothing here ends the list.
@@ -27,6 +29,16 @@ async function writeRequirements({ id }, hash) {
   const plain = spec.requirements.flatMap(({ scenarios }) => scenarios).filter((scenario) => scenario.plain).length;
   const words = plain ? ` Scenarios that Ideamill made without the model: ${plain}. Press the button again to have them worded.` : "";
   return { done: `Requirements in the specification: ${spec.requirements.length}.${words}`, problem: failed };
+}
+
+// A design that fits the plan stays, so that no edit of a person gets lost.
+async function writeTheDesign({ id, specs, design_code: designCode }, hash) {
+  if (!specs?.[hash]) return {};
+  if (specs[hash].design && designCode?.[hash]?.plan_sha256 === hash && !designProblems(await readSpec(id)).length) return {};
+  const { spec, failed } = await writeDesign(id, hash);
+  if (failed) return { problem: failed };
+  const { depth, parts, decisions } = spec.design;
+  return { done: `Technical design (${depth}): ${parts.length} parts, ${decisions.length} decisions.` };
 }
 
 const $ = (id) => document.getElementById(id);

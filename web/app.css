@@ -635,6 +635,7 @@ fieldset label {
 
 #code,
 #writespec,
+#design,
 #publish,
 #release,
 #progress,
@@ -646,6 +647,7 @@ fieldset label {
 
 #code p,
 #writespec p,
+#design p,
 #publish p,
 #release p,
 #progress p,
@@ -656,6 +658,7 @@ fieldset label {
 
 #code p:empty,
 #writespec p:empty,
+#design p:empty,
 #publish p:empty,
 #release p:empty,
 #progress p:empty,
@@ -683,6 +686,41 @@ fieldset label {
   border-left: 3px solid var(--line);
   background: var(--side);
   white-space: pre-wrap;
+}
+
+#design ul {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+
+#design ul:empty {
+  display: none;
+}
+
+#design li {
+  overflow-wrap: anywhere;
+}
+
+#design-view .part {
+  margin: 1rem 0;
+}
+
+#design-view .decision {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.375rem;
+}
+
+#design-view h5 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+#design-problems,
+#design-problem {
+  color: var(--problem);
 }
 
 #feedback-form {

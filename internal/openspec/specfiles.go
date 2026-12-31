@@ -44,6 +44,12 @@ func SpecFiles(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spe
 // SpecFilesWithProposal is SpecFiles with the entries of Session.Proposal in proposal.md and
 // design.md. Without an entry the files are those of SpecFiles.
 func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry) ([]File, error) {
+	return SpecFilesWithDesign(sessionID, brief, p, spec, statements, more, session.DesignCode{})
+}
+
+// SpecFilesWithDesign is SpecFilesWithProposal with the code that the design of spec rests on, so that design.md can
+// link to it. Without a design the files are those of SpecFilesWithProposal.
+func SpecFilesWithDesign(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry, code session.DesignCode) ([]File, error) {
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
@@ -68,7 +74,7 @@ func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, s
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
 		{folder + "proposal.md", proposal(brief, p, capabilities, more)},
-		{folder + "design.md", designWith(brief, p, capabilities, len(requirements), more)},
+		{folder + "design.md", designWith(brief, p, capabilities, len(requirements), more, technical{spec.Design, code})},
 		{folder + "tasks.md", tasks(waves, groupNotes(waves, spec))},
 		{folder + "traceability.md", traceability(spec, requirements, statements)},
 	}
@@ -171,8 +177,8 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 // isPlain reports whether plan.Complete made the requirement from one criterion.
 func isPlain(r plan.Requirement) bool { return len(r.Scenarios) == 1 && r.Scenarios[0].Plain }
 
-func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries) string {
-	d := design(brief, p, more)
+func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries, tech technical) string {
+	d := design(brief, p, more, tech)
 	if requirements > manyRequirements {
 		d.line(fmt.Sprintf("This change has %d requirements. More than %d in one change are hard to review, so think about splitting it.", requirements, manyRequirements))
 	}
@@ -180,6 +186,7 @@ func designWith(brief session.Brief, p plan.Plan, capabilities []capability, req
 		d.line("These epics have no spec.md, because no requirement belongs to them:")
 		d.list(without)
 	}
+	tech.writeEnd(&d, brief, p)
 	return d.String()
 }
 
