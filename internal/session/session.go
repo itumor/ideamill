@@ -2,6 +2,8 @@
 package session
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"time"
@@ -40,6 +42,65 @@ type Session struct {
 	Approvals map[string]time.Time   `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there; only the entry of Repo counts
+
+	// Doubles has what a person chose for tickets that look like an old issue, by the key of the ticket.
+	// Only choices that still hold are written, see MarshalJSON.
+	Doubles map[string]Double `json:"doubles,omitempty"`
+}
+
+// What can be done with a ticket that looks like an old issue. Without a choice it is created.
+const (
+	ChoiceCreate = "create" // create the ticket as if there were no old issue
+	ChoiceLeave  = "leave"  // create nothing; tickets that wait for it wait for the old issue
+	ChoiceLink   = "link"   // create the ticket and name the old issue in it
+)
+
+// Double is what a person chose for a ticket that looks like an old issue.
+type Double struct {
+	Repo   string `json:"repo"`          // owner/name of the old issue
+	Number int    `json:"number"`        // of the old issue
+	Ticket string `json:"ticket_sha256"` // TicketHash of the ticket that the person saw
+	Choice string `json:"choice"`        // create, leave or link
+}
+
+// TicketHash identifies the title and the goal of a ticket, which are what is compared with old issues.
+func TicketHash(t plan.Ticket) string {
+	sum := sha256.Sum256([]byte(t.Title + "\x00" + t.Goal))
+	return hex.EncodeToString(sum[:])
+}
+
+// Double returns the choice for a ticket if it still holds: for this repo, title and goal.
+func (s *Session) Double(t plan.Ticket) (Double, bool) {
+	d, ok := s.Doubles[t.Key]
+	return d, ok && strings.EqualFold(d.Repo, s.Repo) && d.Ticket == TicketHash(t)
+}
+
+// MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
+// lapsed does not come back, and the page needs no rule of its own.
+func (s *Session) MarshalJSON() ([]byte, error) {
+	holding := map[string]Double{}
+	if s.Plan != nil {
+		for _, t := range s.Plan.Tickets {
+			if d, ok := s.Double(t); ok {
+				holding[t.Key] = d
+			}
+		}
+	}
+	s.Doubles = holding
+	type plain Session // without this method
+	return json.Marshal((*plain)(s))
+}
+
+// UnmarshalJSON turns missing choices into an empty map, as MarshalJSON does.
+func (s *Session) UnmarshalJSON(data []byte) error {
+	type plain Session
+	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
+		return err
+	}
+	if s.Doubles == nil {
+		s.Doubles = map[string]Double{}
+	}
+	return nil
 }
 
 // KeySet is a set of keys.

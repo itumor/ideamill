@@ -72,7 +72,7 @@ type Item struct {
 // Link is a link between two issues, by their keys.
 type Link struct {
 	From   string `json:"from"`             // the epic, or the ticket that waits
-	To     string `json:"to"`               // its ticket, or the ticket that must be done first
+	To     string `json:"to"`               // its ticket, or the ticket that must be done first; "#12" is an old issue in place of one that was left out
 	Reason string `json:"reason,omitempty"` // why it was not added
 }
 
@@ -89,6 +89,7 @@ type Result struct {
 	SubIssues []Link   `json:"sub_issues"` // added
 	BlockedBy []Link   `json:"blocked_by"` // added
 	NotLinked []Link   `json:"not_linked"` // links that GitHub does not accept
+	Doubles   []Double `json:"doubles"`    // tickets without an issue that look like an old one, with the choice of the person
 }
 
 // running holds the Sessions that are being published.
@@ -101,10 +102,11 @@ var goodKey = regexp.MustCompile(`^[a-z0-9-]+$`)
 func Publish(ctx context.Context, client Client, s Session, dryRun bool) (Result, error) {
 	p := &publisher{
 		client: client, handle: s, dryRun: dryRun,
-		found: map[string]*found{},
+		found: map[string]*found{}, leftOut: map[string]*found{},
 		result: Result{
 			DryRun: dryRun, Labels: []string{}, Created: []Item{}, Updated: []Item{}, Edited: []Item{}, Closed: []Item{},
 			Missing: []Item{}, Dropped: []Item{}, SubIssues: []Link{}, BlockedBy: []Link{}, NotLinked: []Link{},
+			Doubles: []Double{},
 		},
 	}
 	if err := p.publish(ctx); err != nil {
@@ -124,8 +126,10 @@ type publisher struct {
 	waves   [][]plan.Ticket
 	stored  map[string]session.Issue // session.Issues, kept up to date
 
-	found  map[string]*found // by key; only issues that exist, or that a dry run would create
-	result Result
+	found   map[string]*found // by key; only issues that exist, or that a dry run would create
+	others  []github.Issue    // the issues of the repo that are not of this session, open and closed
+	leftOut map[string]*found // key of a ticket that a person left out -> the old issue
+	result  Result
 }
 
 // found is the issue of a key.
@@ -150,6 +154,7 @@ func (p *publisher) publish(ctx context.Context) error {
 	if err := p.find(ctx); err != nil {
 		return err
 	}
+	p.compare()
 	if err := p.labels(ctx); err != nil {
 		return err
 	}
@@ -161,8 +166,10 @@ func (p *publisher) publish(ctx context.Context) error {
 	}
 	for _, wave := range p.waves {
 		for _, t := range wave {
-			body := ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions)
-			if err := p.issue(ctx, t.Key, title(t.Title), body, LabelTicket); err != nil {
+			if p.leftOut[t.Key] != nil {
+				continue
+			}
+			if err := p.issue(ctx, t.Key, title(t.Title), p.body(t), LabelTicket); err != nil {
 				return err
 			}
 		}
@@ -240,7 +247,7 @@ func (p *publisher) check() error {
 		if !slices.ContainsFunc(p.plan.Epics, func(e plan.Epic) bool { return e.Key == t.Epic }) {
 			return fmt.Errorf("the ticket %s names the epic %q, which does not exist", t.Key, t.Epic)
 		}
-		if err := check("ticket", t.Key, t.Title, ticketBody(p.session.ID, t, p.waits(t), p.session.Brief.Assumptions)); err != nil {
+		if err := check("ticket", t.Key, t.Title, p.body(t)); err != nil {
 			return err
 		}
 	}
@@ -262,13 +269,14 @@ func (p *publisher) find(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	byNumber, byKey := map[int]github.Issue{}, map[string]github.Issue{}
+	byNumber, byKey, own := map[int]github.Issue{}, map[string]github.Issue{}, map[int]bool{}
 	for _, issue := range issues {
 		byNumber[issue.Number] = issue
 		if issue.User.ID != viewer.ID {
 			continue // everybody can write the hidden line
 		}
 		key := markedKey(p.session.ID, issue.Body)
+		own[issue.Number] = key != ""
 		if first, ok := byKey[key]; key != "" && (!ok || issue.Number < first.Number) {
 			byKey[key] = issue
 		}
@@ -280,10 +288,16 @@ func (p *publisher) find(ctx context.Context) error {
 		if s.Number == 0 {
 			continue
 		}
+		own[s.Number] = true
 		if issue, ok := byNumber[s.Number]; ok {
 			p.found[key] = &found{Issue: issue}
 		} else if p.found[key] == nil {
 			p.found[key] = &found{Issue: github.Issue{Number: s.Number, ID: github.IssueID(s.ID)}, missing: true}
+		}
+	}
+	for _, issue := range issues {
+		if !own[issue.Number] {
+			p.others = append(p.others, issue)
 		}
 	}
 
@@ -324,7 +338,7 @@ func (p *publisher) labels(ctx context.Context) error {
 		needed[LabelEpic] = needed[LabelEpic] || p.found[e.Key] == nil
 	}
 	for _, t := range p.plan.Tickets {
-		needed[LabelTicket] = needed[LabelTicket] || p.found[t.Key] == nil
+		needed[LabelTicket] = needed[LabelTicket] || p.found[t.Key] == nil && p.leftOut[t.Key] == nil
 	}
 	for _, label := range labels {
 		if !needed[label.Name] {
@@ -427,13 +441,21 @@ func (p *publisher) create(ctx context.Context, key string, issue github.NewIssu
 func (p *publisher) waits(t plan.Ticket) []string {
 	var refs []string
 	for _, key := range unique(t.After) {
-		if f := p.found[key]; f != nil && f.Number != 0 {
+		if f := p.blocker(key); f != nil && f.Number != 0 {
 			refs = append(refs, fmt.Sprintf("#%d", f.Number))
 		} else {
 			refs = append(refs, markdown(key)) // only before the first call and in a dry run
 		}
 	}
-	return refs
+	return unique(refs) // two tickets can be left out for the same issue
+}
+
+// blocker returns the issue that stands for the key where others wait for it: the old one if the ticket was left out.
+func (p *publisher) blocker(key string) *found {
+	if old := p.leftOut[key]; old != nil {
+		return old
+	}
+	return p.found[key]
 }
 
 func (p *publisher) subIssues(ctx context.Context) error {
@@ -453,6 +475,9 @@ func (p *publisher) subIssues(ctx context.Context) error {
 		}
 	}
 	for _, t := range p.plan.Tickets {
+		if p.leftOut[t.Key] != nil {
+			continue
+		}
 		epic, child, link := p.found[t.Epic], p.found[t.Key], Link{From: t.Epic, To: t.Key}
 		if !epic.linkable() || !child.linkable() {
 			continue
@@ -477,7 +502,7 @@ func (p *publisher) subIssues(ctx context.Context) error {
 func (p *publisher) blockedBy(ctx context.Context) error {
 	for _, t := range p.plan.Tickets {
 		f := p.found[t.Key]
-		if len(t.After) == 0 || !f.linkable() {
+		if len(t.After) == 0 || p.leftOut[t.Key] != nil || !f.linkable() {
 			continue
 		}
 		var present []github.Issue
@@ -488,12 +513,16 @@ func (p *publisher) blockedBy(ctx context.Context) error {
 			}
 		}
 		for _, key := range unique(t.After) {
-			blocker := p.found[key]
+			blocker, link := p.blocker(key), Link{From: t.Key, To: key}
 			there := slices.ContainsFunc(present, func(i github.Issue) bool { return i.ID == blocker.ID })
 			if there || !blocker.linkable() {
 				continue
 			}
-			err := p.link(&p.result.BlockedBy, Link{From: t.Key, To: key}, func() error {
+			if p.leftOut[key] != nil {
+				link.To = fmt.Sprintf("#%d", blocker.Number)
+				present = append(present, blocker.Issue) // another ticket can be left out for the same issue
+			}
+			err := p.link(&p.result.BlockedBy, link, func() error {
 				return p.client.AddBlockedBy(ctx, p.session.Repo, f.Number, blocker.ID)
 			})
 			if err != nil {
