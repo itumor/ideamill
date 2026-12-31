@@ -15,7 +15,7 @@ func openSpecFiles(v *session.Session) ([]openspec.File, error) {
 	if !ok {
 		return openspec.Files(v.ID, v.Brief, *v.Plan)
 	}
-	return openspec.SpecFiles(v.ID, v.Brief, *v.Plan, plan.Complete(*v.Plan, spec), v.Statements)
+	return openspec.SpecFilesWithChecks(v.ID, v.Brief, *v.Plan, plan.Complete(*v.Plan, spec), v.Statements, v.Checks)
 }
 
 // specSentence returns the sentence for a specification that cannot become valid files, or ""

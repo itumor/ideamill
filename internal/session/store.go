@@ -123,6 +123,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		LastScenarios:  map[string]int{},
 		Feedback:       map[string]Feedback{},
 		Start:          start,
+		Checks:         map[string]Check{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err
@@ -251,7 +252,7 @@ func (s *Store) read(id string) (*Session, error) {
 
 // write replaces the file of a session as a whole: whoever reads it, also after a
 // crash, sees the old or the new content and never a part. The caller holds the lock.
-// Whatever changed the brief, its statements are numbered here at the latest.
+// Whatever changed the brief or the repo, its statements are numbered and its checks lapse here at the latest.
 func (s *Store) write(sess *Session) (err error) {
 	defer func() {
 		if err != nil {
@@ -259,6 +260,7 @@ func (s *Store) write(sess *Session) (err error) {
 		}
 	}()
 	sess.NumberStatements(NoMessage, nil)
+	sess.forget(func(p Proof) bool { return p.Repo != sess.Repo }) // the code of another repo proves nothing here
 	data, err := json.MarshalIndent(sess, "", "  ")
 	if err != nil {
 		return err

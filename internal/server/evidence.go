@@ -109,6 +109,16 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 		writeEvidenceError(w, r, repo, err)
 		return
 	}
+	// The checks of the assumptions rest on files too, and those can have changed.
+	hashes, err := evidence.ProofHashes(ctx, reader, sess, allowed)
+	if errors.Is(err, github.ErrPrivateCode) {
+		s.refuseCode(w, r, store, id, repo)
+		return
+	}
+	if err != nil {
+		writeEvidenceError(w, r, repo, err)
+		return
+	}
 	before := planHash(sess)
 	sess, err = store.Update(id, func(v *session.Session) error {
 		if v.Repo != repo {
@@ -118,6 +128,8 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 			return errPlanChanged
 		}
 		v.Code[repo] = code
+		v.DropChanged(repo, hashes)
+		withdraw(v)
 		return nil
 	})
 	if errors.Is(err, errOtherRepo) {

@@ -47,7 +47,7 @@ type Replacement struct {
 
 // NumberStatements compares Statements with the brief: an equal text of the same kind keeps its
 // number, so does one that replaced rewords, a new one gets the next number, and one that is
-// missing is gone. message is the index of what the person said, or NoMessage.
+// missing is gone. A check leaves with its statement and when that is reworded. message is the index of what the person said, or NoMessage.
 func (s *Session) NumberStatements(message int, replaced []Replacement) {
 	statements := make(map[string]Statement, len(s.Statements))
 	maps.Copy(statements, s.Statements)
@@ -91,7 +91,9 @@ func (s *Session) NumberStatements(message int, replaced []Replacement) {
 		entry.ID, entry.Message = idPrefix+strconv.Itoa(highest), message
 		statements[entry.ID] = entry
 	}
+	old := s.Statements
 	s.Statements = statements
+	s.keepChecks(old)
 }
 
 // ConfirmedStatements returns what the person confirmed and did not take back, by number.

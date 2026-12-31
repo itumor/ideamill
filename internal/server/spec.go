@@ -99,6 +99,7 @@ func setSpec(v *session.Session, next plan.Spec) {
 	// The old one too: it has the numbers of the scenarios that go away now.
 	v.LastScenarios = plan.LastScenarios(plan.LastScenarios(v.LastScenarios, v.Specs[hash]), next)
 	v.Specs[hash] = next
+	v.RaiseCritical(*v.Plan, next)
 	v.Stage = session.StagePlanned
 }
 
