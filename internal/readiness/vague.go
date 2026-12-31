@@ -52,6 +52,10 @@ var (
 	quotedText = regexp.MustCompile(`"[^"]+"|“[^”]+”`)
 )
 
+// Vague is the rule by which a criterion of a ticket loses points: it returns why nobody can check it with yes or no, or
+// "" if it is clear.
+func Vague(criterion string) string { return vague(criterion) }
+
 // vague returns why nobody can check the criterion with yes or no, or "" if it is clear.
 // A number or an example makes every criterion clear.
 func vague(criterion string) string { return vagueBy(criterion, vagueTerms) }

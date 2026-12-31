@@ -40,7 +40,8 @@ services:
       - ./gitlab-ca.pem:/gitlab-ca.pem:ro
 ```
 
-A Jira server with a private certificate works the same way with `IDEAMILL_JIRA_CA`.
+A Jira server with a private certificate works the same way with `IDEAMILL_JIRA_CA`, and so does a rubric of your own for the quality of a
+specification with `IDEAMILL_RUBRIC`. Its form is described in [architecture.md](architecture.md#quality-of-a-specification).
 
 The settings can also stand in a file `.env` beside `compose.yaml`. Git and the image leave it out.
 
@@ -58,7 +59,7 @@ The faster way on a Mac is `whisper-server` from Homebrew together with `ideamil
 
 ## Check the parts
 
-`ideamill doctor` checks model, speech, GitHub and the data folder, but not GitLab and Jira, and says for each what to do. It ends with 1 if one needs
+`ideamill doctor` checks model, speech, GitHub and the data folder, but not GitLab, Jira and the rubric, and says for each what to do. It ends with 1 if one needs
 something, and never shows a key. While Ideamill runs:
 
 ```bash

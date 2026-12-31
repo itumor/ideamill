@@ -1,0 +1,18 @@
+{
+  "threshold": 90,
+  "points": {
+    "intent": 15,
+    "scope": 10,
+    "repository": 10,
+    "design": 15,
+    "specification": 20,
+    "acceptance": 15,
+    "tasks": 10,
+    "trace": 5
+  },
+  "deductions": {
+    "blocker": "all",
+    "major": 4,
+    "minor": 1
+  }
+}
