@@ -10,6 +10,7 @@ import { startPublish } from "./publish.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startSpecification } from "./specification.mjs";
+import { startWriteSpec } from "./writespec.mjs";
 import { active, changeSession, createSession, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,7 @@ const interview = startInterview(show);
 const repo = startRepo(show);
 const plan = startPlan(show);
 const code = startCode(show);
+const writeSpec = startWriteSpec(show);
 const publish = startPublish(show);
 const newRepo = startNewRepo(show);
 const release = startRelease(show);
@@ -51,6 +53,7 @@ function show(session) {
   interview.show(session);
   plan.show(session);
   code.show(session);
+  writeSpec.show(session);
   publish.show(session);
   newRepo.show(session);
   release.show(session);

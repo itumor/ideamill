@@ -79,10 +79,7 @@ func (s *Server) saveSpec(w http.ResponseWriter, r *http.Request) {
 		if plan.HashSpec(next) == in.SpecHash {
 			return nil // keeps the approval
 		}
-		// The old one too: it has the numbers of the scenarios that go away now.
-		v.LastScenarios = plan.LastScenarios(plan.LastScenarios(v.LastScenarios, v.Specs[in.Hash]), next)
-		v.Specs[in.Hash] = next
-		v.Stage = session.StagePlanned // takes the approval back, as setPlan does
+		setSpec(v, next)
 		return nil
 	})
 	if errors.Is(err, plan.ErrSpecNumber) {
@@ -96,19 +93,35 @@ func (s *Server) saveSpec(w http.ResponseWriter, r *http.Request) {
 	writeSpec(w, sess)
 }
 
+// setSpec stores the specification of the present plan and takes the approval back, as setPlan does.
+func setSpec(v *session.Session, next plan.Spec) {
+	hash := planHash(v)
+	// The old one too: it has the numbers of the scenarios that go away now.
+	v.LastScenarios = plan.LastScenarios(plan.LastScenarios(v.LastScenarios, v.Specs[hash]), next)
+	v.Specs[hash] = next
+	v.Stage = session.StagePlanned
+}
+
 func writeSpec(w http.ResponseWriter, v *session.Session) {
-	if v.Plan == nil {
-		writePlanError(w, errNoPlan)
+	report, err := reportSpec(v)
+	if err != nil {
+		writePlanError(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func reportSpec(v *session.Session) (specReport, error) {
+	if v.Plan == nil {
+		return specReport{}, errNoPlan
 	}
 	hash := planHash(v)
 	spec, ok := v.Specs[hash]
 	if !ok {
-		writePlanError(w, errNoSpec)
-		return
+		return specReport{}, errNoSpec
 	}
 	problems := append([]plan.Problem{}, plan.CheckSpec(*v.Plan, spec)...)
-	writeJSON(w, http.StatusOK, specReport{hash, plan.HashSpec(spec), spec, problems})
+	return specReport{hash, plan.HashSpec(spec), spec, problems}, nil
 }
 
 // specHash returns "" if the present plan has no specification.

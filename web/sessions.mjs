@@ -30,6 +30,9 @@ export const makePlan = (id) => call("POST", `${path(id)}/plan`, {});
 // readCode lets the model choose files of the repo for the plan and collect evidence from them, which can take many
 // minutes, and returns the session. allow is the tick for a private repo; without it the stored one counts.
 export const readCode = (id, repo, allow) => call("POST", `${path(id)}/evidence`, { repo, allow });
+// writeSpec lets the model word the criteria of the plan with that hash as requirements, which can take many minutes. It
+// returns {plan_sha256, spec_sha256, spec, problems}, and failed if the model did not do all of it.
+export const writeSpec = (id, hash) => call("POST", `${path(id)}/spec`, { plan_sha256: hash });
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
 // {plan_sha256, changes} and stores nothing.
 export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
