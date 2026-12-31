@@ -1,0 +1,194 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/session"
+	"github.com/itumor/ideamill/internal/tracker"
+	"github.com/itumor/ideamill/internal/tracker/github"
+)
+
+const (
+	publishBase = 5 * time.Minute // for what is read, and for a wait that GitHub asks for
+	// The client pauses one second between two writes, and each needs time for its answer.
+	publishWrite = 3 * time.Second
+)
+
+var errOtherRepo = errors.New("the session has another repo")
+
+func init() {
+	register(func(s *Server) {
+		s.openPublisher = func() (*github.Client, error) { return github.NewFromEnv() }
+		s.handle("POST /api/sessions/{id}/publish", s.publishPlan)
+	})
+}
+
+// publishReport is what was done, or what a dry run would do, and who can read it.
+type publishReport struct {
+	tracker.Result
+	Repo   string `json:"repo"`
+	Public bool   `json:"public"` // everybody can read the issues
+}
+
+// publishPlan publishes the plan with the hash and to the repo that the page showed. Nothing
+// goes to GitHub before the session was found to have both, and an approval of that plan.
+func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		DryRun *bool  `json:"dry_run"`
+		Hash   string `json:"plan_sha256"`
+		Repo   string `json:"repo"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.DryRun == nil { // a forgotten field must not write
+		writeError(w, http.StatusBadRequest, "Send dry_run: true shows what would be created, false creates it.")
+		return
+	}
+	if in.Hash == "" {
+		writeError(w, http.StatusBadRequest, "Send the plan_sha256 of the plan that you looked at.")
+		return
+	}
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	if _, busy := s.publishing.LoadOrStore(id, true); busy {
+		writePublishError(w, in.Repo, tracker.ErrBusy)
+		return
+	}
+	defer s.publishing.Delete(id)
+
+	check := func() (*session.Session, error) {
+		sess, err := store.Get(id)
+		if err != nil {
+			return nil, err
+		}
+		return sess, mayPublish(sess, in.Hash, in.Repo)
+	}
+	sess, err := check()
+	if err != nil {
+		writePublishError(w, in.Repo, err)
+		return
+	}
+	client, err := s.openPublisher()
+	if err != nil {
+		log.Printf("publish: %v", err) // names the variable, never the token
+		sentence := "Set " + github.TokenVariable + " to a token that may write issues and start Ideamill again: the variable is missing."
+		if strings.TrimSpace(os.Getenv(github.TokenVariable)) != "" {
+			sentence = "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token."
+		}
+		writeError(w, http.StatusServiceUnavailable, sentence)
+		return
+	}
+
+	limit := publishLimit(*sess.Plan)
+	extendDeadlines(w, limit+10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+	report := publishReport{Repo: in.Repo}
+	report.Public, err = client.IsPublic(ctx, in.Repo)
+	if err == nil {
+		still := func() error { _, err := check(); return err }
+		report.Result, err = tracker.Publish(ctx, checkedClient{client, still}, tracker.Session{Store: store, ID: id}, *in.DryRun)
+	}
+	if err != nil {
+		if r.Context().Err() == nil {
+			log.Printf("session %s: %v", id, err)
+		}
+		writePublishError(w, in.Repo, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+// checkedClient looks at the session again at the first call of tracker.Publish, which has read
+// the session by then. So Publish cannot work with a plan or a repo that the person did not see.
+type checkedClient struct {
+	tracker.Client
+	check func() error
+}
+
+func (c checkedClient) Viewer(ctx context.Context) (github.User, error) {
+	if err := c.check(); err != nil {
+		return github.User{}, err
+	}
+	return c.Client.Viewer(ctx)
+}
+
+// mayPublish refuses everything but the approved plan with that hash and the repo of the session.
+func mayPublish(v *session.Session, hash, repo string) error {
+	switch {
+	case v.Plan == nil:
+		return fmt.Errorf("%w: there is no plan", tracker.ErrNotApproved)
+	case planHash(v) != hash:
+		return errPlanChanged
+	case !approved(v):
+		return tracker.ErrNotApproved
+	case v.Repo == "" || v.Repo != repo:
+		return errOtherRepo
+	}
+	for _, issue := range v.Issues {
+		if !strings.EqualFold(issue.Repo, v.Repo) {
+			return tracker.ErrOtherRepo
+		}
+	}
+	return nil
+}
+
+// publishLimit leaves time for every write that the plan can need: labels, issues and links.
+func publishLimit(p plan.Plan) time.Duration {
+	writes := 2 + len(p.Epics) + 2*len(p.Tickets) // each ticket is an issue and a sub-issue
+	for _, t := range p.Tickets {
+		writes += len(t.After)
+	}
+	return publishBase + time.Duration(writes)*publishWrite
+}
+
+func writePublishError(w http.ResponseWriter, repo string, err error) {
+	var failed *github.Error
+	called := errors.As(err, &failed)
+	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: publishing stopped. What is on GitHub already is not created twice."
+	switch {
+	case errors.Is(err, errPlanChanged):
+		writePlanError(w, err)
+		return
+	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrBadID):
+		writeSessionError(w, err)
+		return
+	case errors.Is(err, tracker.ErrNotApproved):
+		status, sentence = http.StatusConflict, "Approve the plan first: nothing is published without an approval of exactly this plan."
+	case errors.Is(err, tracker.ErrBusy):
+		status, sentence = http.StatusConflict, "Wait until it is finished: this session is being published already."
+	case errors.Is(err, errOtherRepo):
+		status, sentence = http.StatusConflict, "Pick the repo of the session and look again at what will be created: the session has no repo or another one."
+	case errors.Is(err, tracker.ErrOtherRepo):
+		status, sentence = http.StatusConflict, "Pick the repo again that this session was published to: its issues are in another one."
+	case errors.Is(err, tracker.ErrChanged):
+		status, sentence = http.StatusConflict, "Look at the plan and the repo, approve the plan and publish again: they were changed while the issues were written."
+	case errors.Is(err, github.ErrNoRepo):
+		status, sentence = http.StatusNotFound, "Check the name, and that the token in "+github.TokenVariable+" may read the repo: GitHub shows no repo "+repo+"."
+	case errors.Is(err, github.ErrToken):
+		sentence = "Check " + github.TokenVariable + " and start Ideamill again: GitHub does not accept the token."
+	case errors.Is(err, context.DeadlineExceeded):
+		status, sentence = http.StatusGatewayTimeout, "Go on: GitHub took too long. What is there already is not created twice."
+	case errors.Is(err, github.ErrLimit):
+		status, sentence = http.StatusServiceUnavailable, "Go on later: GitHub allows no more calls now. What is there already is not created twice."
+	case called && (failed.Status == http.StatusForbidden || failed.Status == http.StatusNotFound):
+		sentence = "Give the token in " + github.TokenVariable + " the right to write issues in " + repo + ": GitHub refused it."
+	case called && failed.Status == http.StatusGone:
+		sentence = "Turn on the issues of " + repo + " in its settings on GitHub: they are turned off."
+	}
+	writeError(w, status, sentence)
+}

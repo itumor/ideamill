@@ -491,6 +491,36 @@ fieldset label {
   margin: 0.5rem 0;
 }
 
+#publish {
+  max-width: 50rem;
+  margin-top: 1.5rem;
+}
+
+#publish p {
+  margin: 0.5rem 0;
+}
+
+#publish p:empty {
+  margin: 0;
+}
+
+#publish-view ul {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+
+#publish-public {
+  font-weight: 600;
+}
+
+#publish-problem {
+  color: var(--problem);
+}
+
+main a {
+  color: var(--accent);
+}
+
 /* For screen readers only. */
 .spoken {
   position: absolute;

@@ -33,6 +33,10 @@ export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new 
 export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
 export const approvePlan = (id, hash) => call("POST", `${path(id)}/approve`, { plan_sha256: hash });
 
+// publishPlan creates the issues of the plan with that hash in the repo, which can take minutes,
+// or only says what it would create. It returns the lists, the repo and whether it is public.
+export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
+
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {
   const form = new FormData();

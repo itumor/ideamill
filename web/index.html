@@ -140,6 +140,16 @@
         <p id="plan-working" role="status"></p>
         <p id="plan-problem" role="alert"></p>
       </section>
+      <section id="publish" aria-labelledby="publish-title" hidden>
+        <h3 id="publish-title">Publish</h3>
+        <p id="publish-state"></p>
+        <button id="publish-look" type="button">Show what will be created</button>
+        <div id="publish-view"></div>
+        <p id="publish-public" role="status"></p>
+        <button id="publish-send" type="button" aria-disabled="true" aria-describedby="publish-state publish-public">Create the issues on GitHub</button>
+        <p id="publish-working" role="status"></p>
+        <p id="publish-problem" role="alert"></p>
+      </section>
     </section>
     <p id="done" role="status"></p>
   </main>

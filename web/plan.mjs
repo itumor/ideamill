@@ -60,7 +60,14 @@ export const linesOf = (text) => text.split("\n").filter((line) => line.trim() !
 const textOf = (list) => list.map((item) => item.replace(/\s*\n\s*/g, " ")).join("\n");
 
 const count = (n, one, more) => `${n} ${n === 1 ? one : more}`;
-const nameOf = ({ title, key }) => `${title.trim() || "Without a title"} (${key || "no key"})`;
+export const nameOf = ({ title, key }) => `${title.trim() || "Without a title"} (${key || "no key"})`;
+
+// issueAddress returns the page of a stored issue on GitHub, or "" while it has no number.
+export function issueAddress(issue) {
+  const { repo, number } = issue ?? {};
+  const good = Number.isInteger(number) && number > 0 && /^[\w-]+\/[\w.-]+$/.test(repo) && !/\/\.{1,2}$/.test(repo);
+  return good ? `https://github.com/${repo}/issues/${number}` : "";
+}
 
 export function takeOutQuestion(plan, ticket, hasIssue) {
   const waiting = waitingFor(plan, ticket);
@@ -152,7 +159,10 @@ export function startPlan(changed) {
     const state = stateOf(session.id);
     if (session.plan && state.seen !== signature(session)) load(session);
     if (drawnFor !== state) draw();
-    else drawState();
+    else {
+      for (const write of live) write(); // issues get their numbers while the plan stays the same
+      drawState();
+    }
   }
 
   function load(session) {
@@ -437,10 +447,30 @@ export function startPlan(changed) {
     const list = make("ul", "", "tickets");
     list.append(...tickets.map((ticket) => {
       const item = make("li");
-      item.append(drawTicket(state, ticket));
+      item.append(drawTicket(state, ticket), drawIssue(ticket));
       return item;
     }));
     return list;
+  }
+
+  // drawIssue makes the link to the issue of a ticket. It is hidden until there is one.
+  function drawIssue(ticket) {
+    const line = make("p");
+    const link = control(`issue-${numberOf(ticket)}`, make("a"));
+    link.setAttribute("target", "_blank"); // the page can hold edits that nobody saved
+    link.setAttribute("rel", "noopener noreferrer");
+    const put = () => {
+      const issue = shown.issues?.[ticket.key];
+      const address = issueAddress(issue);
+      line.hidden = !address;
+      if (!address || link.getAttribute("href") === address) return;
+      link.setAttribute("href", address);
+      link.textContent = `Issue #${issue.number} on GitHub`;
+    };
+    put();
+    live.push(put);
+    line.append(link);
+    return line;
   }
 
   // scoreOf returns the score of exactly this text of the ticket, or nothing after an edit.
