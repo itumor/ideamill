@@ -1,0 +1,73 @@
+// Command ideamill serves the page of Ideamill on this machine.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/itumor/ideamill/internal/server"
+)
+
+const usage = "Usage: ideamill serve [flags]\n\nRun \"ideamill serve -h\" for the flags.\n"
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	if len(args) == 0 || args[0] != "serve" {
+		fmt.Fprint(os.Stderr, usage)
+		return 2
+	}
+	cfg, err := serveConfig(args[1:], os.Getenv, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		return 2 // serveConfig has printed it
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop) // a second Ctrl-C ends the program at once
+	if err := server.Run(ctx, cfg, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "ideamill:", err)
+		return 1
+	}
+	return 0
+}
+
+// serveConfig reads the flags of serve. A flag wins over its environment
+// variable, and an empty variable counts as not set.
+func serveConfig(args []string, getenv func(string) string, out io.Writer) (server.Config, error) {
+	var cfg server.Config
+	fs := flag.NewFlagSet("ideamill serve", flag.ContinueOnError)
+	fs.SetOutput(out)
+	setting := func(p *string, name, env, value, help string) {
+		if v := getenv(env); v != "" {
+			value = v
+		}
+		fs.StringVar(p, name, value, help+" ("+env+")")
+	}
+	setting(&cfg.Listen, "listen", "IDEAMILL_LISTEN", "127.0.0.1:8480", "`address` on which the page is served")
+	setting(&cfg.Data, "data", "IDEAMILL_DATA", "./data", "`folder` of the sessions")
+	setting(&cfg.LLM, "llm", "IDEAMILL_LLM", "claude", "`name` of the model provider")
+	setting(&cfg.Model, "model", "IDEAMILL_MODEL", "", "`name` of the model")
+	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
+	if err := fs.Parse(args); err != nil {
+		return server.Config{}, err
+	}
+	if fs.NArg() > 0 {
+		err := fmt.Errorf("unknown argument %q", fs.Arg(0))
+		fmt.Fprintln(out, err)
+		fs.Usage()
+		return server.Config{}, err
+	}
+	return cfg, nil
+}
