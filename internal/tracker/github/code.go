@@ -1,0 +1,157 @@
+package github
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/itumor/ideamill/internal/session"
+)
+
+// ErrPrivateCode means that the repo is private and that nobody allowed to read its code.
+var ErrPrivateCode = errors.New("the repo is private, and nobody allowed to read its code")
+
+// Limits of one ReadCode. A file that turns out to be no text counts too, because it was requested.
+const (
+	MaxCodeFiles = 12
+	maxCode      = 120_000 // bytes of all files together
+	maxCodeFile  = 40_000
+)
+
+// binaryEnds are ends of files that are not worth a request.
+var binaryEnds = map[string]bool{
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".ico": true, ".bmp": true, ".pdf": true,
+	".zip": true, ".gz": true, ".tgz": true, ".tar": true, ".bz2": true, ".xz": true, ".7z": true, ".jar": true, ".class": true,
+	".exe": true, ".dll": true, ".so": true, ".dylib": true, ".a": true, ".o": true, ".wasm": true, ".pyc": true,
+	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".mp3": true, ".mp4": true, ".wav": true, ".ogg": true,
+	".sqlite": true, ".db": true,
+}
+
+// CodeRead is what ReadCode returns.
+type CodeRead struct {
+	Commit  string // all files are from this one
+	Private bool
+	Files   []session.RepoFile // whole, in the order in which they were asked for
+	LeftOut []session.CodeFile // each with the reason
+}
+
+// IsPublic reports whether everybody can read the repo. An answer that does not say so is an error.
+func (r *Reader) IsPublic(ctx context.Context, repo string) (bool, error) {
+	return r.client.IsPublic(ctx, repo)
+}
+
+// ReadCode reads files of the newest commit of the default branch, at most 12 of them and 120,000 bytes. The first
+// ones in paths win. Files that can hold secrets, symlinks, binary files and files above 40,000 bytes are left out.
+// The code of a private repo is ErrPrivateCode unless private is true; then no file was requested.
+func (r *Reader) ReadCode(ctx context.Context, repo string, paths []string, private bool) (CodeRead, error) {
+	c := r.client
+	// Asked here again, because the repo can have become private since the caller looked.
+	public, err := c.IsPublic(ctx, repo)
+	if err != nil {
+		return CodeRead{}, err
+	}
+	if !public && !private {
+		return CodeRead{}, c.fail("read the code of "+repo, 0, ErrPrivateCode.Error(), ErrPrivateCode)
+	}
+	read := CodeRead{Private: !public, Files: []session.RepoFile{}, LeftOut: []session.CodeFile{}}
+	branch, err := c.defaultBranch(ctx, repo)
+	if err != nil {
+		return CodeRead{}, err
+	}
+	if read.Commit, err = c.BranchTip(ctx, repo, branch); err != nil {
+		return CodeRead{}, err
+	}
+	if read.Commit == "" {
+		return CodeRead{}, c.fail("read the code of "+repo, 0, "the default branch is gone")
+	}
+	commit, err := c.GetCommit(ctx, repo, read.Commit)
+	if err != nil {
+		return CodeRead{}, err
+	}
+	files, _, err := c.files(ctx, repo, commit.Tree.SHA)
+	if err != nil {
+		return CodeRead{}, err
+	}
+	sizes := map[string]int64{}
+	for _, f := range files {
+		sizes[f.Path] = f.Size
+	}
+
+	requested, left := 0, int64(maxCode)
+	seen := map[string]bool{}
+	for _, name := range paths {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		leaveOut := func(reason string) {
+			read.LeftOut = append(read.LeftOut, session.CodeFile{Path: name, Reason: reason})
+		}
+		size, ok := sizes[name]
+		switch {
+		case isSecret(name):
+			leaveOut("It can hold secrets.")
+			continue
+		case !ok:
+			leaveOut("GitHub lists no plain file with this name in the newest commit.")
+			continue
+		case binaryEnds[strings.ToLower(path.Ext(name))]:
+			leaveOut("It is not a text.")
+			continue
+		case size > maxCodeFile:
+			leaveOut("It is larger than 40,000 bytes.")
+			continue
+		case requested == MaxCodeFiles:
+			leaveOut("At most 12 files are read.")
+			continue
+		case size > left:
+			leaveOut("At most 120,000 bytes are read.")
+			continue
+		}
+		requested++
+		data, err := c.readFileAt(ctx, repo, name, read.Commit)
+		if err != nil {
+			return CodeRead{}, err
+		}
+		if int64(len(data)) > min(maxCodeFile, left) {
+			return CodeRead{}, c.fail(fmt.Sprintf("read the file %q of %s", name, repo), 0, "the file is larger than GitHub said")
+		}
+		left -= int64(len(data))
+		if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
+			leaveOut("It is not a text in UTF-8.")
+			continue
+		}
+		read.Files = append(read.Files, session.RepoFile{Path: name, Text: cleanText(string(data))})
+	}
+	return read, nil
+}
+
+// readFileAt returns a file as it is in a commit. ReadFile does this for the default branch.
+func (c *Client) readFileAt(ctx context.Context, repo, name, commit string) ([]byte, error) {
+	r := request{what: fmt.Sprintf("read the file %q of %s", name, repo), method: http.MethodGet, accept: acceptRaw}
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return nil, c.fail(r.what, 0, "this is not a path inside a repo")
+		}
+		parts[i] = url.PathEscape(part)
+	}
+	var err error
+	if r.path, err = repoPath(repo, "/contents/"+strings.Join(parts, "/")+"?ref="+url.QueryEscape(commit)); err != nil {
+		return nil, c.fail(r.what, 0, err.Error())
+	}
+	a, err := c.send(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	if a.bodyErr != nil {
+		return nil, c.unreadable(r, a, a.bodyErr)
+	}
+	return a.body, nil
+}

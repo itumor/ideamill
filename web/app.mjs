@@ -1,5 +1,6 @@
 // Connects the page with the calls of sessions.mjs. The address names the open session,
 // so a reload and the back button need no other memory.
+import { startCode } from "./code.mjs";
 import { startInterview } from "./interview.mjs";
 import { startNewRepo } from "./newrepo.mjs";
 import { startPlan } from "./plan.mjs";
@@ -22,6 +23,7 @@ const modes = new Map(); // id of a session -> the mode that is on its way to th
 const interview = startInterview(show);
 const repo = startRepo(show);
 const plan = startPlan(show);
+const code = startCode(show);
 const publish = startPublish(show);
 const newRepo = startNewRepo(show);
 const release = startRelease(show);
@@ -46,6 +48,7 @@ function show(session) {
   repo.show(session);
   interview.show(session);
   plan.show(session);
+  code.show(session);
   publish.show(session);
   newRepo.show(session);
   release.show(session);

@@ -9,6 +9,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- interview  one round of questions        --> llm
                                  |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
+                                 |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -60,6 +61,27 @@ type Session struct {
 	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
 	NewRepos  map[string]NewRepo   `json:"new_repos"` // owner/name -> a new repo that is not finished, one at most; never nil
 	Progress  map[string]Progress  `json:"progress"` // key of an epic or a ticket -> what became of its issue; never nil
+	Code      map[string]Code      `json:"code"`     // owner/name -> what the code says about the plan; only the entry of Repo counts; never nil
+}
+
+// Code is what was read of the code of a repo, all of it at one commit. The texts of the files are not stored.
+type Code struct {
+	Commit   string     `json:"commit"`   // empty while nothing was read
+	Private  bool       `json:"private"`  // what GitHub said last
+	Allowed  bool       `json:"allowed"`  // a person said that the model may get the code of this private repo
+	Files    []CodeFile `json:"files"`    // the ones that were read
+	LeftOut  []CodeFile `json:"left_out"` // the ones that the model named and that were not read
+	Evidence []Evidence `json:"evidence"`
+}
+
+type CodeFile struct{ Path, Reason string } // JSON: path, reason; why it matters, or why it was left out
+
+type Evidence struct {
+	ID    string `json:"id"`    // E1, E2 and so on, given by Go
+	File  string `json:"file"`  // path of one of Files
+	Line  int    `json:"line"`  // where the quote starts, computed by Go
+	Quote string `json:"quote"` // word for word
+	Says  string `json:"says"`
 }
 
 // NewRepo is what a person confirmed for a new repo, and how far Ideamill got.
@@ -368,10 +390,35 @@ Prompts are Markdown files in the package that uses them, embedded with `go:embe
 - **At most 200,000 bytes** together, counted as JSON. Each part has a share, so that a long README leaves room for the rest. Names of
   files that describe the repo and files near the top come first, those of other people, such as `vendor`, last.
 - **No secrets.** Files that can hold some, such as `.env` and keys, are neither requested nor named. Symlinks are not followed.
-- The code itself is not read or searched.
+- `Read` gets no code. A few files of it are read after the plan, see below. The code is never searched.
 - The interview gets the content of the present repo as data in `repo` of the prompt, never in the rules. It returns `facts`, each with
   the file that says it; a fact whose file was not read breaks a rule. Facts are stored only if the session still has the same repo and
   the file still has the text that the model saw.
+
+## Reading the code
+
+```go
+package evidence
+
+func Collect(ctx context.Context, provider llm.Provider, reader Reader, sess *session.Session, allowed bool) (session.Code, error)
+```
+
+A step of its own after the plan. It asks the model twice, each time with the brief, the plan and the facts as data: first which files
+matter, chosen from `names` of the repo and each with a reason, then what the files that were read prove. The plan and the prompts of the
+other steps do not use the evidence yet.
+
+- **Limits.** `Reader.ReadCode` in `tracker/github` reads at most 12 files and 120,000 bytes, and no file above 40,000 bytes. The first ones
+  that the model named win. All are read at the commit that is the newest of the default branch at that moment.
+- **Never requested** is a name that is not in the list, a file that can hold secrets, a symlink, and a file whose ending says that it is
+  binary. A file that turns out to be no UTF-8 text goes no further. All of them stand in `left_out` with the reason.
+- **Private code needs a yes.** Before the first question to the model, GitHub is asked whether the repo is private. If it is and `allowed` is
+  not set for this repo, no model is asked and no file is requested. The page then shows a tick that names `llm_sends_to`.
+  `ReadCode` asks again right before it reads. The yes stays stored until the person takes it back.
+- **Evidence is checked.** A quote stands word for word in its file and has at most 500 characters; there are at most 30 statements. A wrong
+  one goes back to the model once with the others, and a second bad answer is an error. Go gives the numbers, from `E1` on at each
+  reading, and computes the line; if the quote stands there more than once, it is the first place.
+- **An error of GitHub or of the model** stores nothing, so the plan and the old evidence stay. A result is also dropped if the plan or the
+  repo of the session changed meanwhile.
 
 ## New repo
 
@@ -563,6 +610,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
+| `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
