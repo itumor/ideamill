@@ -58,6 +58,17 @@ type Session struct {
 	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
 	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
+	Progress  map[string]Progress  `json:"progress"` // key of an epic or a ticket -> what became of its issue; never nil
+}
+
+// Progress is what became of an issue when Ideamill looked last.
+type Progress struct {
+	State  string    `json:"state"`            // waiting, building, review, merged, stuck
+	Cause  string    `json:"cause,omitempty"`  // of a stuck one: gone, closed, refused, given_up
+	Pull   int       `json:"pull,omitempty"`   // number of the pull request
+	Reason string    `json:"reason,omitempty"` // the newest comment of the factory, at most 2,000 characters
+	Author string    `json:"author,omitempty"` // who wrote the reason
+	Read   time.Time `json:"read"`             // when Ideamill looked
 }
 
 // Specification is the pull request with the OpenSpec files.
@@ -433,6 +444,35 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
   KEY is never shortened: the ticket gets no label, and `reason` says why. A ticket whose issue is gone also has a `reason`.
 - Proofmill obeys `after:KEY` only with `features.after_labels`. The page says so; Ideamill cannot check it.
 
+## Progress of the tickets
+
+```go
+package tracker
+
+func Look(ctx context.Context, client ProgressClient, s Session) (*session.Session, error)
+```
+
+`Look` reads what became of the published issues of the present plan and stores it in `progress` of the session. It uses only
+`github.Reader`, which cannot write. It lists issues and pull requests together, then reads the timeline of each published issue. An error
+stores nothing, so the last known state stays with its time. A result is also dropped if the repo or a number changed meanwhile.
+A project on GitLab has no progress: `Look` returns `ErrNotOnGitHub` without a call, and the page does not ask.
+
+| State | When |
+|---|---|
+| `waiting` | open without `factory`, or with `after:KEY` of a ticket that is neither closed nor merged; an unknown KEY waits too |
+| `building` | open with `factory`, and nothing to wait for |
+| `review` | open with an open linked pull request or `proofmill-review` |
+| `merged` | closed with a merged linked pull request or `proofmill-done` |
+| `stuck` | `gone`: deleted or moved, confirmed by reading that one issue; `closed`: closed without a merge; `refused`: open after its pull request was closed without a merge, until a person sets `factory` again; `given_up`: open after the factory took its label away and left a comment |
+
+- **Linked** is a pull request of the same repo that names the issue. One that says "closes" only about other issues is not linked: it
+  just mentions its epic or a ticket that came before.
+- **Opened again.** Only what came after that counts. A pull request that is still open counts in any case.
+- **The factory** is a bot, or an account that set a label starting with `proofmill-` on one of these issues. Its newest comment is the
+  reason, without hidden HTML comments. Setting `factory` again ends an old reason. The page shows it as text with its author.
+- **Epics** have an entry by the same rules, but no factory builds them. The page therefore counts the merged tickets of each epic and
+  milestone, and says of the epic itself only that its issue is gone. A ticket that was left out for an old issue does not count.
+
 ## OpenSpec files
 
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
@@ -496,6 +536,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab server, or while it is being published; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
@@ -517,6 +558,9 @@ dry run first, says who can read the text, and creates nothing before it has sho
 the session every 2 seconds; an issue with a number is done, and a ticket that was left out is not counted. For each double the dry run shows
 "looks like #12" with three buttons; after a click the page stores the choice and runs the dry run again. If some issues exist and the stage is not `published`, it offers "Go on", which sends
 the same call again.
+
+The page calls `progress` when a session with published issues is opened, when its publishing ends, and every 5 minutes while it stays open.
+If that fails, it says why and keeps the last known states with their time.
 
 Notes may be UTF-8, UTF-16 with a byte order mark, or Windows-1252. Of `name` only the ending counts. The file is never written to the
 disk; the session keeps its text as a message of the person.

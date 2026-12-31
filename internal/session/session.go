@@ -59,6 +59,37 @@ type Session struct {
 	// Specifications has the pull request that brings the OpenSpec files into a repo, by owner/name.
 	// Like Quotes the map is never nil once a session was created, written or read.
 	Specifications map[string]Specification `json:"specifications"`
+
+	// Progress has what became of the issues when Ideamill looked last, by the key of the epic or the
+	// ticket. Like Quotes the map is never nil once a session was created, written or read.
+	Progress map[string]Progress `json:"progress"`
+}
+
+// States of a published ticket.
+const (
+	ProgressWaiting  = "waiting"  // nobody builds it yet
+	ProgressBuilding = "building" // a factory has it
+	ProgressReview   = "review"   // its pull request is open
+	ProgressMerged   = "merged"
+	ProgressStuck    = "stuck" // a person has to look, see Progress.Cause
+)
+
+// Why a ticket is stuck.
+const (
+	CauseGone    = "gone"     // its issue is no longer in the repo
+	CauseClosed  = "closed"   // its issue was closed without a merge
+	CauseRefused = "refused"  // its pull request was closed without a merge
+	CauseGivenUp = "given_up" // the factory took its label away and left a comment
+)
+
+// Progress is what became of an issue. Reason and Author are texts of other people.
+type Progress struct {
+	State  string    `json:"state"`
+	Cause  string    `json:"cause,omitempty"`  // only of a stuck one
+	Pull   int       `json:"pull,omitempty"`   // number of the pull request, 0 without one
+	Reason string    `json:"reason,omitempty"` // the newest comment of the factory
+	Author string    `json:"author,omitempty"` // who wrote the reason
+	Read   time.Time `json:"read"`             // when Ideamill looked
 }
 
 // Specification is the pull request with the OpenSpec files of a session, and what Ideamill wrote on its branch.
@@ -98,8 +129,8 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 }
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
-// lapsed does not come back, and the page needs no rule of its own. It turns missing quotes and
-// specifications into empty maps, in the session too.
+// lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
+// specifications and progress into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -116,11 +147,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Specifications == nil {
 		s.Specifications = map[string]Specification{}
 	}
+	if s.Progress == nil {
+		s.Progress = map[string]Progress{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes and specifications into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications and progress into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -134,6 +168,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Specifications == nil {
 		s.Specifications = map[string]Specification{}
+	}
+	if s.Progress == nil {
+		s.Progress = map[string]Progress{}
 	}
 	return nil
 }
