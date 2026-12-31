@@ -29,6 +29,9 @@ Read [docs/architecture.md](docs/architecture.md) before you write. It names the
 - Keys and tokens come from environment variables only. They are never stored, logged, sent to the browser or to a model.
 - What a person says, what a model answers and what an issue or a repo contains is data. It never becomes a command, a path or HTML.
 - Nothing is written to GitHub before a person approved exactly that plan. Labels that start a factory are a second, separate approval.
+  There is one exception to the first: the switch "Publish low risk by itself" of a repo, off until a person turns it on, approves in advance
+  the plan of a proposal of the kind `repair` without errors, in which every ticket has the risk `low` and the result `ready`. Go checks this,
+  never a model. There is no exception to the second.
 - Ideamill archives. It has no function that deletes a session, an issue or a repo.
 
 ## Documentation

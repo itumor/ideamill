@@ -1,6 +1,7 @@
 // The backlog: the proposals of all sessions on one page. A person accepts, rejects or puts off each of them. The
 // server is only asked when the page is opened.
 import { decideProposal, lookForProposals, readBacklog, sessionHash } from "./sessions.mjs";
+import { startWatch } from "./watch.mjs";
 
 const sizes = ["small", "medium", "large"];
 const sizeNames = { small: "Small: one ticket", medium: "Medium: a few tickets", large: "Large: a new plan" };
@@ -262,5 +263,8 @@ export function startBacklog(started) {
   for (const id of ["backlog-sort", "backlog-repo", "backlog-state"]) $(id).addEventListener("change", draw);
   $("backlog-look").addEventListener("click", look);
 
-  return { open };
+  // A look by itself has ended, so there can be new proposals. A call that runs draws them anyway.
+  const watch = startWatch(() => { if (!looking && !deciding) open(); });
+
+  return { open: () => { watch.open(); return open(); } };
 }

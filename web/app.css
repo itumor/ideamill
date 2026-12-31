@@ -230,6 +230,28 @@ form {
   margin-top: 0.75rem;
 }
 
+#watch {
+  margin: 1.5rem 0;
+  padding: 1rem 0;
+  border: solid var(--line);
+  border-width: 1px 0;
+  overflow-wrap: anywhere;
+}
+
+#watch-stop {
+  border-color: var(--problem);
+  color: var(--problem);
+}
+
+#watch-problem {
+  color: var(--problem);
+}
+
+#watch ul {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
 #start {
   max-width: 50rem;
   margin-top: 1.5rem;

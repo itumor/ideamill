@@ -19,7 +19,8 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
                                  |-- tracker    read a repo, publish, read back --> GitHub, GitLab, Jira
-                                 `-- improve    results -> proposals           --> llm
+                                 |-- improve    results -> proposals           --> llm
+                                 `-- watch      clock -> looks of improve, within limits --> llm
 ```
 
 `internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
@@ -31,6 +32,7 @@ browser (web/) --HTTP, JSON--> internal/server
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
+`watch` also imports `improve`. What it needs of the server, such as publishing, it gets as functions.
 
 ## Stages of a session
 
@@ -894,6 +896,7 @@ package improve
 
 func Open(dataDir string) (*Backlog, error)
 func Propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session) ([]Proposal, error)
+func ProposeWithin(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session, open int) ([]Proposal, error)
 func (b *Backlog) List() ([]Proposal, error) // the oldest first
 func (b *Backlog) Decide(id, state string) (Proposal, error) // accepted or rejected, without a session and a reason
 func (b *Backlog) Accept(id string, open func(Proposal) (sessionID string, err error)) (Proposal, error)
@@ -926,7 +929,9 @@ type Source struct {
 ```
 
 `Propose` looks at the published sessions that are not archived and asks the model once, for at most 5 proposals in all. An answer
-of the wrong form goes back once, as everywhere. Only the button "Look for proposals" of the page calls it; nothing does so by itself.
+of the wrong form goes back once, as everywhere. The button "Look for proposals" of the page calls it.
+`ProposeWithin` is the same for a look by itself, see below: with `open` proposals of these sessions in the state `proposed` it asks no model and
+returns `ErrFull`, it stores at most as many as there is room for, and nothing once `ctx` has ended.
 
 - **Sources** are tickets that are `merged` or `stuck`, feedback, and items of `in_scope` and `out_of_scope` that no ticket covers.
   Epics are no source. Feedback with an open question waits for its answer.
@@ -937,6 +942,7 @@ of the wrong form goes back once, as everywhere. Only the button "Look for propo
 - **Nothing twice.** A proposal repeats an older one of the same session, whatever its state, if it has the same title, or if it comes
   from a later look and has the same kind and a common source. It is then dropped, unless it has a source that nobody had looked at when
   the older one was made. An issue or feedback that changed is still the same source.
+  A new source counts as not looked at while a proposal from it found no room, so that one can follow; the same title from the same source cannot.
 - **Limit.** The data has about 60,000 bytes, and long texts are cut. News comes first, then the other sources, then the earlier
   proposals. News without room stays news for the next call.
 - **Stored** in the one file `<data>/backlog/backlog.json`, as safely as a session: a temporary file that is renamed, folder 0700, file 0600.
@@ -955,6 +961,59 @@ filters by repo, and shows those that wait for a decision unless the person choo
 - **Reject** needs a reason of at most 2,000 characters. It is kept in `why`, and later looks give it to the model.
 - **Take back** makes a rejected proposal, or one that was put off, an open one again and drops the reason. A rejected one has to be taken
   back before it can be accepted or put off. An accepted one stays accepted, because it has a session; that can be archived.
+
+## Looks by itself
+
+```go
+package watch
+
+func Open(dataDir string, parts Parts) (*Watch, error) // Parts: sessions, backlog, model, lock, publishing and the clock
+func (w *Watch) Run(ctx context.Context)               // until ctx ends
+func (w *Watch) Check(ctx context.Context)             // every look that is due now
+func (w *Watch) Save(repo string, s Settings) error
+func (w *Watch) Stop() error
+func (w *Watch) State(repos []string) State
+
+type Settings struct {
+	On      bool   `json:"on"`
+	Every   string `json:"every"`   // day, week
+	Calls   int    `json:"calls"`   // to the model in one day, at most
+	Open    int    `json:"open"`    // proposals without a decision, at most
+	Publish bool   `json:"publish"` // ready repairs of low risk, without asking
+}
+```
+
+For a repo that a person turned on, `Run` calls `improve.ProposeWithin` with the published sessions of that repo. Both switches are off at
+first. Only `server.Run` starts it, so it works while the program runs and not otherwise. It looks at the clock every minute.
+
+- **Rhythm.** The first look is due at once, each other one a day or a week after the last one began. So after a break there is one look,
+  however many times were missed. One look runs at a time, and never beside one by hand: it then waits for the next minute.
+- **No second look after a restart.** The look is on the disk before the model is asked. One that was cut off is `interrupted` in the log and
+  is not repeated; neither is one that failed.
+- **Calls.** Every `Complete` counts, also the second try after a bad answer and those for a plan. It is on the disk before it is sent. The
+  limit is for one repo and one day of the local clock. Above it the call is refused. A look that is due without a call left waits for the next day.
+  What a provider sends again because the service was busy is still one call.
+- **Open proposals** are those in the state `proposed`, also from a look by hand. What a model gave beyond the
+  room is not stored, but not lost: the news of that session stays news, so the next look with room, also one by hand, asks about it again.
+- **Stop** cancels what runs and turns looking and publishing off for every repo. It holds at once, also if the file cannot be written. An
+  answer that comes later is not stored. Turning off one repo, or only its publishing, does the same for that.
+- **News.** A look sees what is stored. The state of the tickets is read from GitHub only while the page shows the session, so a look by itself
+  finds a ticket that was merged or got stuck only after somebody opened the session.
+- **Stored** in `<data>/watch/watch.json`, as safely as the backlog. The log keeps the newest 200 looks.
+
+**Publishing by itself.** The switch "Publish low risk by itself" of a repo is the approval of a person in advance, and the only exception to the
+rule that a person approves exactly each plan. It counts only for the proposals of the look that runs, in this order:
+
+1. The proposal has the kind `repair`.
+2. Go fills a brief from it: the title is the scope, reason and sources are the problem. It has no messages and no quotes, and an assumption
+   says that nobody confirmed it. `plan/make` makes the plan within the limit of calls. Nothing is stored yet.
+3. The plan has no errors, and every ticket has the risk `low` and the result `ready` of `readiness`. What a model says elsewhere has no effect.
+4. The switch is read again. If nobody decided about the proposal meanwhile, it is accepted, and its session gets the brief, the plan and the approval.
+5. `tracker.Publish` gets the repo of the old session, with the checks of hash and repo as by hand. The switch is read once more right before
+   the first write.
+
+Up to step 4 whatever does not fit stays a proposal without a decision, and the log says why. If publishing fails before an issue was begun,
+the approval is taken back; after that it stays, and a person can press "Go on". Nothing here calls the release: a factory gets no ticket without a person.
 
 ## OpenSpec files
 
@@ -1082,6 +1141,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/backlog/{id}/accept` | `{}`; opens the session of the proposal and returns the proposal with the id of that session in `started`. A second call returns the same one. 404 without such a proposal, 409 if it is rejected or if its old session is gone. See above |
 | `POST /api/backlog/{id}/reject` | `{reason}`; returns the proposal with the reason in `why`. 400 without a reason or with one of more than 2,000 characters, 404 without such a proposal, 409 if it is accepted |
 | `POST /api/backlog/{id}/later`, `POST /api/backlog/{id}/back` | `{}`; puts the proposal off, or takes a rejection or putting off back, and returns the proposal. 404 without such a proposal, 409 if it is accepted; `later` also if it is rejected |
+| `GET /api/watch` | `{working, repos, log}`: each repo with published tickets or with settings, as `{repo, on, every, calls, open, publish, last, next, used}`, where `used` is the calls of today and `next` is missing while it is off; the log has the newest look first, as `{repo, started, ended, calls, result, problem, found}` |
+| `PUT /api/watch` | `{repo, on, every, calls, open, publish}`; stores the settings of that repo and returns the same as `GET`. A switch that is left out is off. 400 for limits outside of 1 to 200 calls and 1 to 50 proposals, 404 for a repo that `GET` does not name |
+| `POST /api/watch/stop` | `{}`; ends what runs, turns everything off and returns the same as `GET`. 500 if that could not be stored; it is stopped all the same until the program ends |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
 `spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.

@@ -7,5 +7,5 @@ import "embed"
 // Files are the files that the browser may load, with index.html at the top.
 // The modules are named one by one, because *.mjs would also serve the tests.
 //
-//go:embed *.html *.css *.svg app.mjs backlog.mjs code.mjs conversation.mjs design.mjs doubles.mjs feedback.mjs interview.mjs newrepo.mjs notes.mjs plan.mjs planchanges.mjs progress.mjs publish.mjs recorder.mjs release.mjs repo.mjs sessions.mjs specification.mjs trace.mjs voice.mjs wav.mjs words.mjs worklet.mjs writespec.mjs
+//go:embed *.html *.css *.svg app.mjs backlog.mjs code.mjs conversation.mjs design.mjs doubles.mjs feedback.mjs interview.mjs newrepo.mjs notes.mjs plan.mjs planchanges.mjs progress.mjs publish.mjs recorder.mjs release.mjs repo.mjs sessions.mjs specification.mjs trace.mjs voice.mjs watch.mjs wav.mjs words.mjs worklet.mjs writespec.mjs
 var Files embed.FS

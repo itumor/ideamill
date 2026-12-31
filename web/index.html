@@ -44,11 +44,51 @@
     </section>
     <section id="backlog" aria-labelledby="backlog-title" hidden>
       <h2 id="backlog-title" tabindex="-1">Backlog</h2>
-      <p id="backlog-help">Proposals for the next steps of all published products. Accepting one opens a new session with it. Nothing is published before you approve the plan there.</p>
+      <p id="backlog-help">Proposals for the next steps of all published products. Accepting one opens a new session with it. Nothing is published before you approve the plan there, unless you turn on the publishing by itself below.</p>
       <button id="backlog-look" type="button" aria-describedby="backlog-look-help">Look for proposals</button>
       <p id="backlog-look-help" class="empty">The model gets what is new since the last look: what became of the tickets, and the feedback.</p>
       <p id="backlog-working" role="status"></p>
       <p id="backlog-problem" role="alert"></p>
+      <section id="watch" aria-labelledby="watch-title">
+        <h3 id="watch-title">Look by itself</h3>
+        <p id="watch-help">Ideamill can look for proposals every day or week while it runs. If it was off at that time, it looks once when it starts again. All of this is off until you turn it on for a repo.</p>
+        <button id="watch-stop" type="button" aria-describedby="watch-stop-help">Stop everything</button>
+        <p id="watch-stop-help" class="empty">Ends a look that runs and turns looking and publishing by itself off for all repos.</p>
+        <p id="watch-news" role="status"></p>
+        <p id="watch-problem" role="alert"></p>
+        <p id="watch-none" class="empty" hidden>There is no repo with published tickets yet.</p>
+        <ul id="watch-repos" aria-label="Repos"></ul>
+        <details>
+          <summary>Settings and log</summary>
+          <form id="watch-form" aria-label="Settings of a repo" hidden>
+            <label for="watch-repo">Repo to set up</label>
+            <select id="watch-repo"></select>
+            <div class="choice">
+              <input id="watch-on" type="checkbox" role="switch">
+              <label for="watch-on">Look for proposals by itself</label>
+            </div>
+            <label for="watch-every">How often</label>
+            <select id="watch-every">
+              <option value="day" selected>Every day</option>
+              <option value="week">Every week</option>
+            </select>
+            <label for="watch-calls">Calls to the model a day, at most</label>
+            <input id="watch-calls" type="number" min="1" max="200" required aria-describedby="watch-calls-help">
+            <p id="watch-calls-help" class="empty">A look needs 1 or 2. A plan for a repair needs at least 3 more.</p>
+            <label for="watch-open">Proposals that wait for your decision, at most</label>
+            <input id="watch-open" type="number" min="1" max="50" required>
+            <div class="choice">
+              <input id="watch-publish" type="checkbox" role="switch" aria-describedby="watch-publish-help">
+              <label for="watch-publish">Publish low risk by itself</label>
+            </div>
+            <p id="watch-publish-help" class="empty">With this you approve in advance: a repair becomes issues in this repo without asking you, if every ticket is ready and has a low risk. The text can hold what you said as feedback, and in a public repo everybody can read it. No ticket goes to a factory without you.</p>
+            <button id="watch-save" type="submit">Save</button>
+          </form>
+          <h4 id="watch-log-title">Log</h4>
+          <p id="watch-log-none" class="empty">Ideamill has not looked by itself yet.</p>
+          <ul id="watch-log" aria-labelledby="watch-log-title"></ul>
+        </details>
+      </section>
       <div id="backlog-choices">
         <div>
           <label for="backlog-sort">Sort by</label>

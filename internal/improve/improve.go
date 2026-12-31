@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -102,14 +103,40 @@ type answer struct {
 // holds in the backlog and returns that. Without a new or changed result or feedback it asks no model. After an error
 // nothing is stored, so the next call looks at the same sources again.
 func Propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session) ([]Proposal, error) {
-	made, err := propose(ctx, provider, backlog, sessions)
+	return wrapped(propose(ctx, provider, backlog, sessions, nil))
+}
+
+// ErrFull means that as many proposals wait for a decision as may.
+var ErrFull = errors.New("enough proposals wait for a decision")
+
+// ProposeWithin is Propose for a look that nobody asked for. At most open proposals of these sessions wait for a decision
+// afterwards. If as many wait already, it asks no model and returns ErrFull. If the answer has more than there is room for,
+// the sources of that session stay news, so a later look asks about them again. It stores nothing once ctx has ended.
+func ProposeWithin(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session, open int) ([]Proposal, error) {
+	return wrapped(propose(ctx, provider, backlog, sessions, func(c *content) (int, error) {
+		room := open
+		for _, p := range c.Proposals {
+			if p.State == StateProposed && slices.ContainsFunc(sessions, func(s *session.Session) bool { return s.ID == p.Session }) {
+				room--
+			}
+		}
+		if room <= 0 {
+			return 0, ErrFull
+		}
+		return room, ctx.Err()
+	}))
+}
+
+func wrapped(made []Proposal, err error) ([]Proposal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("propose the next steps: %w", err)
 	}
 	return made, nil
 }
 
-func propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session) ([]Proposal, error) {
+// propose asks room how many proposals may be added, before the model is asked and again when they are stored, because a
+// person can decide meanwhile. Without room there is only the limit MaxProposals.
+func propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session, room func(*content) (int, error)) ([]Proposal, error) {
 	// One run at a time, so that two do not ask about the same sources. Decide does not wait for it.
 	select {
 	case backlog.running <- struct{}{}:
@@ -120,6 +147,12 @@ func propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessi
 
 	known, err := backlog.load()
 	if err != nil {
+		return nil, err
+	}
+	if room == nil {
+		room = func(*content) (int, error) { return MaxProposals, nil }
+	}
+	if _, err := room(known); err != nil {
 		return nil, err
 	}
 	question, shown := collect(sessions, known)
@@ -140,7 +173,11 @@ func propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessi
 
 	var made []Proposal
 	err = backlog.change(func(c *content) error {
-		made, err = c.add(got.Proposals, shown)
+		most, err := room(c)
+		if err != nil {
+			return err
+		}
+		made, err = c.add(got.Proposals, shown, min(most, MaxProposals))
 		return err
 	})
 	if err != nil {
@@ -181,10 +218,12 @@ func check(r reply) error {
 	return errors.Join(broken...)
 }
 
-// add notes that the model looked at shown and stores the proposals that hold, at most MaxProposals. It returns those.
-func (c *content) add(answers []answer, shown []item) ([]Proposal, error) {
+// add notes that the model looked at shown and stores the proposals that hold, at most most. It returns those. A session
+// with a proposal that found no room is not done: its news stay news, so that the next look comes to that proposal again.
+func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, error) {
 	c.Looks++
 	exists := map[string]Source{} // by the key in Looked
+	before := maps.Clone(c.Looked)
 	for _, it := range shown {
 		key := lookedKey(it.session, it.source.ID)
 		exists[key] = it.source
@@ -197,8 +236,11 @@ func (c *content) add(answers []answer, shown []item) ([]Proposal, error) {
 	}
 
 	made := []Proposal{}
+	left := 0                       // proposals without room
+	undone := map[string]bool{}     // sessions that they belong to
+	leftSource := map[string]bool{} // what they rest on, by the key in Looked
 	for _, a := range answers {
-		if len(made) == MaxProposals {
+		if len(made)+left == MaxProposals {
 			break
 		}
 		p := Proposal{
@@ -214,6 +256,14 @@ func (c *content) add(answers []answer, shown []item) ([]Proposal, error) {
 		if len(p.Sources) == 0 || slices.ContainsFunc(c.Proposals, func(old Proposal) bool { return c.repeats(p, old) }) {
 			continue
 		}
+		if len(made) == most {
+			left++
+			undone[p.Session] = true
+			for _, s := range p.Sources {
+				leftSource[lookedKey(p.Session, s.ID)] = true
+			}
+			continue
+		}
 		var err error
 		if p.ID, err = newID(); err != nil {
 			return nil, err
@@ -221,21 +271,39 @@ func (c *content) add(answers []answer, shown []item) ([]Proposal, error) {
 		c.Proposals = append(c.Proposals, p)
 		made = append(made, p)
 	}
+
+	for _, it := range shown {
+		if !undone[it.session] {
+			continue
+		}
+		key := lookedKey(it.session, it.source.ID)
+		old, ok := before[key]
+		switch {
+		case ok:
+			c.Looked[key] = old
+		case leftSource[key]:
+			delete(c.Looked, key) // as if nobody had looked, or repeats would drop next time what is left now
+		default:
+			c.Looked[key] = looked{First: c.Looks} // without a hash it is still news
+		}
+	}
 	return made, nil
 }
 
 // repeats reports whether p is the old proposal again, whatever was decided about that. It is the same one if it has
 // the same title, or from an earlier look the same kind and a common source: a model finds new words for an old thought.
-// Only a source that nobody had looked at when the old one was made brings it back.
+// Only a source that nobody had looked at when the old one was made brings it back. A source of the old one can count as
+// that if another proposal from it found no room, see add. That lets the other one in, but not the same title.
 func (c *content) repeats(p, old Proposal) bool {
 	if p.Session != old.Session {
 		return false
 	}
-	same := strings.EqualFold(p.Title, old.Title)
+	sameTitle := strings.EqualFold(p.Title, old.Title)
+	same := sameTitle
 	if !same && p.Look != old.Look && p.Kind == old.Kind {
 		same = slices.ContainsFunc(p.Sources, func(s Source) bool { return slices.Contains(old.Sources, s) })
 	}
 	return same && !slices.ContainsFunc(p.Sources, func(s Source) bool {
-		return c.Looked[lookedKey(p.Session, s.ID)].First > old.Look
+		return c.Looked[lookedKey(p.Session, s.ID)].First > old.Look && !(sameTitle && slices.Contains(old.Sources, s))
 	})
 }

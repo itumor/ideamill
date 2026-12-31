@@ -69,14 +69,10 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.publishing.Delete(id)
 
-	check := func() (*session.Session, error) {
-		sess, err := store.Get(id)
-		if err != nil {
-			return nil, err
-		}
-		return sess, mayPublish(sess, in.Hash, in.Repo)
+	sess, err := store.Get(id)
+	if err == nil {
+		err = mayPublish(sess, in.Hash, in.Repo)
 	}
-	sess, err := check()
 	if err != nil {
 		writePublishError(w, in.Repo, err)
 		return
@@ -97,12 +93,7 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
-	report := publishReport{Repo: in.Repo}
-	report.Public, err = client.IsPublic(ctx, in.Repo)
-	if err == nil {
-		still := func() error { _, err := check(); return err }
-		report.Result, err = tracker.Publish(ctx, checkedClient{client, still}, tracker.Session{Store: store, ID: id}, *in.DryRun)
-	}
+	report, err := publishExactly(ctx, client, store, id, in.Hash, in.Repo, *in.DryRun, nil)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("session %s: %v", id, err)
@@ -111,6 +102,30 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, report)
+}
+
+// publishExactly publishes the approved plan with that hash to that repo and nothing else. allowed may be nil; its error
+// stops the call before anything is written.
+func publishExactly(ctx context.Context, client publishClient, store *session.Store, id, hash, repo string, dryRun bool, allowed func() error) (publishReport, error) {
+	report := publishReport{Repo: repo}
+	var err error
+	if report.Public, err = client.IsPublic(ctx, repo); err != nil {
+		return report, err
+	}
+	still := func() error {
+		if allowed != nil {
+			if err := allowed(); err != nil {
+				return err
+			}
+		}
+		sess, err := store.Get(id)
+		if err != nil {
+			return err
+		}
+		return mayPublish(sess, hash, repo)
+	}
+	report.Result, err = tracker.Publish(ctx, checkedClient{client, still}, tracker.Session{Store: store, ID: id}, dryRun)
+	return report, err
 }
 
 // publishClient is what the server needs of a tracker.

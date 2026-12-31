@@ -28,6 +28,7 @@ import (
 	"github.com/itumor/ideamill/internal/tracker/github"
 	"github.com/itumor/ideamill/internal/tracker/gitlab"
 	"github.com/itumor/ideamill/internal/tracker/jira"
+	"github.com/itumor/ideamill/internal/watch"
 )
 
 const (
@@ -85,6 +86,9 @@ type Server struct {
 
 	proposalsMu sync.Mutex       // guards proposals
 	proposals   *improve.Backlog // use backlog() to get it
+
+	watchMu sync.Mutex   // guards looks
+	looks   *watch.Watch // use watcher() to get it
 }
 
 var parts []func(*Server)
@@ -162,6 +166,8 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "Ideamill is ready: %s\n", pageURL(addr)); err != nil {
 		return fmt.Errorf("print the address: %w", err)
 	}
+
+	defer s.startWatch(ctx)()
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(ln) }()
