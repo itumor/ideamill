@@ -21,9 +21,9 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
 
-`internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make` and
-`openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from `server.ProviderFor` and
-passes it on.
+`internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make`,
+`requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
+`server.ProviderFor` and passes it on.
 
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `plan/make` also imports `readiness`, because it sends weak tickets back to the model.

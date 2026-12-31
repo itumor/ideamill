@@ -14,6 +14,7 @@ func measure(c Case, made product) Result {
 	result := newResult(c)
 	m := &result.Measures
 
+	carried := carriedInFiles(made)
 	criteria, kept := 0, 0
 	for _, t := range made.plan.Tickets {
 		for _, criterion := range t.Acceptance {
@@ -21,7 +22,7 @@ func measure(c Case, made product) Result {
 				continue
 			}
 			criteria++
-			if inFiles(made.files, t.Epic, criterion) {
+			if carried[plan.Criterion{Ticket: t.Key, Text: criterion}] || inFiles(made.files, t.Epic, criterion) {
 				kept++
 			}
 		}
@@ -76,6 +77,40 @@ func inFiles(files []openspec.File, epic, criterion string) bool {
 		}
 	}
 	return false
+}
+
+// carriedInFiles returns the criteria that a scenario carries whose requirement stands with its number in a spec.md.
+// Plain scenarios do not count: Go wrote them, so they do not show that somebody worded the criterion.
+func carriedInFiles(made product) map[plan.Criterion]bool {
+	lines := map[string]bool{}
+	for _, f := range made.files {
+		if !strings.HasSuffix(f.Name, "/spec.md") {
+			continue
+		}
+		for i, requirement := range strings.Split(f.Text, "\n### Requirement:") {
+			if i == 0 {
+				continue // what stands before the first requirement
+			}
+			for line := range strings.Lines(requirement) {
+				lines[strings.TrimSpace(line)] = true
+			}
+		}
+	}
+	carried := map[plan.Criterion]bool{}
+	for _, r := range made.spec.Requirements {
+		if !lines["<!-- "+r.ID+" -->"] {
+			continue
+		}
+		for _, s := range r.Scenarios {
+			if s.Plain {
+				continue
+			}
+			for _, c := range s.Of {
+				carried[c] = true
+			}
+		}
+	}
+	return carried
 }
 
 // traced counts the requirements that lead to a ticket of the plan, and those that say how they are tested. Go

@@ -172,6 +172,257 @@
     {
       "remove": [],
       "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Message for spent tries",
+          "kind": "functional",
+          "text": "A ticket that used up its tries SHALL send exactly 1 message to the destination.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "One try left",
+              "given": [
+                "a ticket may use 5 tries"
+              ],
+              "when": [
+                "the ticket is at 4 of 5 tries"
+              ],
+              "then": [
+                "the destination gets 0 messages"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "A ticket at 4 of 5 tries sends 0 messages to the fake destination in the test."
+                }
+              ],
+              "test": "A test with a fake destination counts the messages at 4 tries."
+            },
+            {
+              "name": "Last try used",
+              "given": [
+                "a ticket may use 5 tries"
+              ],
+              "when": [
+                "the ticket is at 5 of 5 tries"
+              ],
+              "then": [
+                "the destination gets exactly 1 message"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "A ticket at 5 of 5 tries sends exactly 1 message to the fake destination in the test."
+                }
+              ],
+              "test": "A test with a fake destination counts the messages at 5 tries."
+            }
+          ]
+        },
+        {
+          "name": "Message for a waiting pull request",
+          "kind": "functional",
+          "text": "A job that ends with its pull request waiting for a person SHALL send exactly 1 message.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Job ended",
+              "given": [
+                "the pull request of a job waits for a person"
+              ],
+              "when": [
+                "the job ends"
+              ],
+              "then": [
+                "exactly 1 message is sent"
+              ],
+              "of": [
+                {
+                  "ticket": "pr-waits-alert",
+                  "text": "A job that ends with its pull request waiting for a person sends exactly 1 message in the test."
+                }
+              ],
+              "test": "A test with a fake destination counts the messages of a job that ended."
+            },
+            {
+              "name": "Job still runs",
+              "given": [],
+              "when": [
+                "a job is still running"
+              ],
+              "then": [
+                "0 messages are sent"
+              ],
+              "of": [
+                {
+                  "ticket": "pr-waits-alert",
+                  "text": "A job that is still running sends 0 messages in the test."
+                }
+              ],
+              "test": "A test with a fake destination counts the messages of a running job."
+            }
+          ]
+        },
+        {
+          "name": "Content of a message",
+          "kind": "functional",
+          "text": "The body of a message SHALL contain the ticket key and exactly one sentence.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Message about spent tries",
+              "given": [
+                "a ticket used up its tries"
+              ],
+              "when": [
+                "somebody reads the body of the message"
+              ],
+              "then": [
+                "it contains the ticket key",
+                "it contains exactly one sentence",
+                "it contains no ticket title",
+                "it contains no diff text"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "The message body contains the ticket key and exactly one sentence; the test finds no ticket title and no diff text in it."
+                }
+              ],
+              "test": "A test looks for the key, the title and diff text in the body and counts its sentences."
+            },
+            {
+              "name": "Message about a pull request",
+              "given": [
+                "a pull request waits for a person"
+              ],
+              "when": [
+                "somebody reads the body of the message"
+              ],
+              "then": [
+                "it contains the ticket key",
+                "it contains exactly one sentence",
+                "it contains no diff text"
+              ],
+              "of": [
+                {
+                  "ticket": "pr-waits-alert",
+                  "text": "The message body contains the ticket key and exactly one sentence; the test finds no diff text in it."
+                }
+              ],
+              "test": "A test looks for the key and diff text in the body and counts its sentences."
+            }
+          ]
+        },
+        {
+          "name": "Token stays secret",
+          "kind": "security",
+          "text": "The output SHALL have no line that contains the token.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Output of the tests",
+              "given": [
+                "the token is set"
+              ],
+              "when": [
+                "the test suite runs"
+              ],
+              "then": [
+                "0 lines of its output contain the token"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "Running the test suite with the token set prints 0 lines that contain the token."
+                }
+              ],
+              "test": "A test looks for the token in the output."
+            }
+          ]
+        },
+        {
+          "name": "No destination",
+          "kind": "functional",
+          "text": "Without a configured destination, Proofmill SHALL send 0 requests and end its work as it did before.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Ticket run",
+              "given": [
+                "no destination is configured"
+              ],
+              "when": [
+                "a ticket run ends"
+              ],
+              "then": [
+                "0 requests are sent",
+                "the ticket run ends as it did before"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "With no destination configured, 0 requests are sent and the ticket run ends as it did before."
+                }
+              ],
+              "test": "A test runs a ticket without a destination and counts the requests."
+            },
+            {
+              "name": "Job",
+              "given": [
+                "no destination is configured"
+              ],
+              "when": [
+                "a job ends"
+              ],
+              "then": [
+                "0 requests are sent",
+                "the job ends as it did before"
+              ],
+              "of": [
+                {
+                  "ticket": "pr-waits-alert",
+                  "text": "With no destination configured, 0 requests are sent and the job ends as it did before."
+                }
+              ],
+              "test": "A test runs a job without a destination and counts the requests."
+            }
+          ]
+        },
+        {
+          "name": "Destination with an error",
+          "kind": "operation",
+          "text": "An error of the destination SHALL leave the state of the ticket as it was before the alert.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "HTTP 500",
+              "given": [],
+              "when": [
+                "the destination answers HTTP 500"
+              ],
+              "then": [
+                "the ticket state is the same as before the alert"
+              ],
+              "of": [
+                {
+                  "ticket": "spent-ticket-alert",
+                  "text": "When the destination answers HTTP 500, the ticket state stays the same as before the alert (checked in the test)."
+                }
+              ],
+              "test": "A test with a fake destination that answers HTTP 500 compares the state."
+            }
+          ]
+        }
+      ]
     }
   ]
 }

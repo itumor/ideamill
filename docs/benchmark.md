@@ -1,7 +1,8 @@
 # Benchmark
 
-`ideamill bench` makes a specification from each of a fixed set of ideas and measures it. All measures are computed in Go: no model
-judges the work of a model.
+`ideamill bench` makes a specification from each of a fixed set of ideas and measures it. It takes the same steps as the app: the plan,
+then the requirements as the button "Write the specification" does, then the OpenSpec files that people export. All measures are computed
+in Go: no model judges the work of a model.
 
 ## Run it
 
@@ -28,9 +29,9 @@ ideamill bench --compare old.json new.json      # each measure that changed
 
 | In the JSON | In the table | Better | Meaning |
 |---|---|---|---|
-| `criteria_kept` | kept | more | Acceptance criteria of the plan that stand whole in a requirement of a `spec.md`. The others are only in `design.md` |
+| `criteria_kept` | kept | more | Acceptance criteria of the plan that the requirements in the `spec.md` files keep, see below |
 | `requirements_with_ticket` | ticket | more | Requirements that name a ticket of the plan |
-| `requirements_with_test` | test | more | Requirements with a scenario that says how it is tested |
+| `requirements_with_test` | test | more | Requirements with at least one scenario whose `test` says how it is checked |
 | `expected_found` | expected | more | Groups of `expect` that one requirement has; the others are in `missing` |
 | `forbidden_found` | forbidden | fewer | Groups of `forbid` that a requirement has; they are in `forbidden` |
 | `questions_asked` | asked | more | Groups of `must_ask` that a question of the interview has; the others are in `not_asked` |
@@ -38,11 +39,25 @@ ideamill bench --compare old.json new.json      # each measure that changed
 | `model_calls` | calls | fewer | Questions to the model, also those after a refused answer |
 | `milliseconds` | ms | not judged | Time for the case |
 
-`null` means unknown and is not 0. `requirements_with_test` is `null` as long as Go writes every scenario, because only a model can say how
-one is tested. `questions_asked` is `null` for a case that starts from a brief. A case that fails has `error` and no measure.
+`null` means unknown and is not 0. `requirements_with_test` is `null` if Go wrote every scenario, because only a model can say how one
+is tested. If the model worded at least one, it is known, and a requirement that Go wrote counts as one without a test. `questions_asked`
+is `null` for a case that starts from a brief. A case that fails has `error` and no measure. It also fails if the model gives no answer for
+the requirements, because plain requirements would hide that.
 
-`criteria_kept` looks at the OpenSpec files, which is what people get. The other measures of requirements look at the requirements of
-`plan.Complete`, which has one for each criterion that no other requirement carries.
+`criteria_kept` looks at the OpenSpec files, which is what people get. A criterion counts as kept in two cases:
+
+- It stands whole in a requirement of the `spec.md` of its epic.
+- A scenario that is not `plain` names it in `of`, word for word, and the requirement of that scenario stands in a `spec.md` with its
+  number, such as `<!-- R1 -->`. A model words a criterion anew, so the criterion itself need not be in the file. Go does not judge whether
+  the new words mean the same.
+
+A `plain` scenario is one that Go wrote without a model. That it names a criterion is not enough: the criterion has to stand whole in the
+file. The other measures of requirements look at the result of
+`requirements.Write`, which has a plain requirement for each criterion that the model did not word.
+
+**Reports from before this change cannot be compared with later ones.** Until then the benchmark stopped after the plan: `criteria_kept`
+counted only criteria that stood whole in files without a specification, `requirements_with_test` was always `null`, and `model_calls` and
+`milliseconds` did not contain the step for the requirements. Make a new report before you compare.
 
 ## Compare
 
@@ -75,4 +90,4 @@ written anew.
 
 There are two cases so far, `open-ideas` and `stop-alerts`, both of the kind `real`. Their briefs are those of the sessions that were
 exported on 2026-12-31, word for word. In their recorded answers the titles and criteria of the tickets are those of the exported plans;
-everything else was written for the benchmark. Cases for the other kinds of ideas are still missing.
+everything else, also the requirements, was written for the benchmark. Cases for the other kinds of ideas are still missing.
