@@ -3,52 +3,33 @@ package github
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
+// The kinds of errors that all trackers share.
 var (
 	// ErrToken means that GitHub does not accept the token.
-	ErrToken = errors.New("GitHub does not accept the token")
+	ErrToken = issue.ErrToken
 	// ErrLimit means that a limit of GitHub refused the call and did not end in time. The call was not carried out.
-	ErrLimit = errors.New("GitHub's limit is reached")
+	ErrLimit = issue.ErrLimit
 	// ErrOutcomeUnknown means that a write was sent, and that nobody knows whether GitHub carried it out.
 	// Look at GitHub before you send it again.
-	ErrOutcomeUnknown = errors.New("it is not known whether GitHub carried this out")
+	ErrOutcomeUnknown = issue.ErrOutcomeUnknown
 )
 
 // Error is a call that failed. Use errors.Is with the errors above and with those of package context.
-type Error struct {
-	Call    string // what was tried
-	Status  int    // HTTP status, 0 without an answer
-	Message string // why it failed
-
-	exists bool // GitHub says that the thing is there already
-	kinds  []error
-}
-
-func (e *Error) Error() string {
-	text := "github: " + e.Call + ": " + e.Message
-	if e.Status != 0 {
-		text += fmt.Sprintf(" (status %d)", e.Status)
-	}
-	if errors.Is(e, ErrOutcomeUnknown) {
-		text += "; " + ErrOutcomeUnknown.Error() + ", so look there before you send it again"
-	}
-	return text
-}
-
-// Unwrap returns what errors.Is can find.
-func (e *Error) Unwrap() []error { return e.kinds }
+type Error = issue.Error
 
 // fail makes every Error of this package, so that the token is taken out in one place.
 func (c *Client) fail(call string, status int, message string, kinds ...error) *Error {
-	e := &Error{Call: c.redact(call), Status: status, Message: shorten(c.redact(message))}
+	e := &Error{Tracker: "GitHub", Call: c.redact(call), Status: status, Message: shorten(c.redact(message))}
 	for _, kind := range kinds {
 		if kind != nil {
-			e.kinds = append(e.kinds, kind)
+			e.Kinds = append(e.Kinds, kind)
 		}
 	}
 	return e
@@ -105,7 +86,7 @@ func (c *Client) failure(r request, a answer) *Error {
 		message += ": " + strings.Join(details, ", ")
 	}
 	e := c.fail(r.what, a.status, message, kinds...)
-	e.exists = exists
+	e.Exists = exists
 	return e
 }
 
@@ -126,7 +107,7 @@ func (c *Client) unreadable(r request, a answer, err error) *Error {
 	message := err.Error()
 	if inner := (*Error)(nil); errors.As(err, &inner) {
 		message = inner.Message
-		kinds = append(kinds, inner.kinds...)
+		kinds = append(kinds, inner.Kinds...)
 	}
 	return c.fail(r.what, a.status, "cannot read the answer of GitHub: "+message, kinds...)
 }

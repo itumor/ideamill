@@ -10,6 +10,7 @@ import (
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const progressEach = 3 * time.Second // for the calls about one issue, on top of repoTimeout
@@ -47,6 +48,10 @@ func (s *Server) lookAtProgress(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, progressReport{sess.Progress})
 		return
 	}
+	if issue.IsGitLab(sess.Repo) { // no token for GitHub is needed to say so
+		writeProgressError(w, r, sess.Repo, tracker.ErrNotOnGitHub)
+		return
+	}
 	reader, err := s.openGitHub()
 	if err != nil {
 		log.Printf("look at the issues: %v", err) // names the variable, never the token
@@ -71,6 +76,8 @@ func (s *Server) lookAtProgress(w http.ResponseWriter, r *http.Request) {
 func writeProgressError(w http.ResponseWriter, r *http.Request, repo string, err error) {
 	var failed *github.Error
 	switch {
+	case errors.Is(err, tracker.ErrNotOnGitHub):
+		writeError(w, http.StatusConflict, "Look at the issues on GitLab: Ideamill shows the progress only for a repo on GitHub.")
 	case errors.Is(err, tracker.ErrOtherRepo):
 		writeError(w, http.StatusConflict, "Pick the repo again that this session was published to: its issues are in another one.")
 	case errors.Is(err, tracker.ErrMoved):

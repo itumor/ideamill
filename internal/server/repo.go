@@ -10,6 +10,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const repoTimeout = 2 * time.Minute // for all calls of one reading together
@@ -22,7 +23,7 @@ func init() {
 }
 
 // readRepo reads a repo, makes it the repo of the session and stores what was read. If
-// the repo cannot be read, the session stays as it is.
+// the repo cannot be read, the session stays as it is. A project on GitLab is only chosen.
 func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Repo string `json:"repo"`
@@ -33,7 +34,7 @@ func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 	in.Repo = strings.TrimSpace(in.Repo)
 	problem := checkSession(nil, nil, &in.Repo)
 	if in.Repo == "" {
-		problem = "Write the repo as owner/name."
+		problem = howToWriteRepo
 	}
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
@@ -47,6 +48,10 @@ func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := store.Get(id); err != nil { // before GitHub is asked
 		writeSessionError(w, err)
+		return
+	}
+	if issue.IsGitLab(in.Repo) {
+		s.chooseProject(w, store, id, in.Repo)
 		return
 	}
 	reader, err := s.openGitHub()

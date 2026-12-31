@@ -17,6 +17,10 @@ services:
       ANTHROPIC_API_KEY:
       OPENAI_API_KEY:
       IDEAMILL_GITHUB_TOKEN:
+      IDEAMILL_GITLAB_TOKEN:
+      IDEAMILL_GITLAB_URL:
+      # The path of a file inside the container: mount it there with a volume, see docs/container.md.
+      IDEAMILL_GITLAB_CA:
     ports:
       - "127.0.0.1:8480:8480"
     extra_hosts:

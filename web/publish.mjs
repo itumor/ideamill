@@ -1,7 +1,7 @@
 // Publishing in the page: a dry run lists what will be created in the repo of the session, the
 // person confirms, and the issues appear while Ideamill works. After a break it goes on.
 import { doublesOf, drawDoubles, leftOutOf } from "./doubles.mjs";
-import { issueAddress, nameOf } from "./plan.mjs";
+import { isGitLab, issueAddress, nameOf, trackerOf } from "./plan.mjs";
 import { chooseDouble, publishPlan, readReadiness, readSession } from "./sessions.mjs";
 
 const pollEvery = 2000; // milliseconds between two looks at the progress
@@ -25,9 +25,13 @@ const isBroken = ({ plan, stage, issues }) => stage !== "published" && [...plan.
 
 const isApproved = ({ stage }) => stage === "approved" || stage === "published";
 
-export const readersOf = ({ repo, public: open }) => (open
-  ? `The repo ${repo} is public: everybody can read the text of these issues.`
-  : `The repo ${repo} is not public: only people with access to it can read these issues.`);
+
+// readersOf says who can read the issues. A project on GitLab can also be internal, which is not public.
+export function readersOf({ repo, public: open }) {
+  if (open) return `The repo ${repo} is public: everybody can read the text of these issues.`;
+  const text = `The repo ${repo} is not public: only people with access to it can read these issues.`;
+  return isGitLab(repo) ? `${text} If its visibility is internal, that is everybody with an account on the server.` : text;
+}
 
 const hasWork = (report) => [report.created, report.updated, report.sub_issues, report.blocked_by].some((list) => list.length > 0);
 
@@ -52,7 +56,7 @@ export function partsOf(report, plan) {
     [dry ? "Links to create" : "Created links", [...report.sub_issues, ...report.blocked_by].map(link)],
     ["Labels, created unless they are there", report.labels.map((text) => ({ text }))],
     ["Links that were not added", report.not_linked.map(link)],
-    ["Left alone, because a person changed the text on GitHub", issues(report.edited)],
+    [`Left alone, because a person changed the text on ${trackerOf(report.repo)}`, issues(report.edited)],
     ["Left alone, because they are closed", issues(report.closed)],
     ["No longer in the repo, and not created again", issues(report.missing)],
     ["No longer in the plan, but their issues stay", issues(report.dropped)],
@@ -123,7 +127,7 @@ export function startPublish(changed) {
     } catch (error) {
       state.problem = error.message;
     }
-    // What is on GitHub now, or what changed elsewhere. Not after a dry run or a choice that went well.
+    // What is there now, or what changed elsewhere. Not after a dry run or a choice that went well.
     if (kind === "send" || state.problem) {
       try {
         const session = await readSession(id);
@@ -218,7 +222,7 @@ export function startPublish(changed) {
 
   function stateText(session) {
     const { repo, stage } = session;
-    if (!isApproved(session)) return "Approve the plan first. Then you see here what will be created on GitHub.";
+    if (!isApproved(session)) return `Approve the plan first. Then you see here what will be created on ${trackerOf(repo)}.`;
     if (!repo) return "Pick the repo first: write its name into the field under “Repo” and press “Read the repo”.";
     const found = lookOf(session);
     const { done, total } = progressOf(session, found?.report);
@@ -234,8 +238,8 @@ export function startPublish(changed) {
   }
 
   function workingText(session, { working, done }) {
-    if (working === "look") return "Ideamill is asking GitHub. Nothing is written.";
-    if (working === "choose") return "Ideamill is storing your choice and looks again. Nothing is written to GitHub.";
+    if (working === "look") return `Ideamill is asking ${trackerOf(session.repo)}. Nothing is written.`;
+    if (working === "choose") return `Ideamill is storing your choice and looks again. Nothing is written to ${trackerOf(session.repo)}.`;
     if (working !== "send") return done;
     const { done: n, total } = progressOf(session, lookOf(session)?.report);
     return `Ideamill is publishing: ${n} of ${count(total, "issue is", "issues are")} there. ${n === total ? "Texts and links follow." : "This takes a few seconds for each issue."}`;
@@ -254,7 +258,7 @@ export function startPublish(changed) {
     write("publish-state", stateText(session));
     write("publish-public", found ? readersOf(found.report) : "");
     $("publish-look").hidden = $("publish-send").hidden = !able;
-    write("publish-send", isBroken(session) ? "Go on" : "Create the issues on GitHub");
+    write("publish-send", isBroken(session) ? "Go on" : `Create the issues on ${trackerOf(session.repo)}`);
     // The buttons stay enabled for the focus; they do nothing while a call runs.
     disable($("publish-look"), working !== "");
     disable($("publish-send"), working !== "" || !(mayCreate(session) || isBroken(session)));

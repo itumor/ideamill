@@ -98,6 +98,15 @@ test("a session without issues makes no call until it is published", async (t) =
   assert.equal(page.at("progress").hidden, false);
 });
 
+test("a project on GitLab makes no call and shows no progress", async (t) => {
+  const page = open(t);
+  const repo = "gitlab.com/octo/shop";
+  await page.show(newSession(1, { repo, issues: { store: { repo, number: 11 } } }));
+  await page.tick(five);
+  assert.equal(page.calls.length, 0);
+  assert.equal(page.at("progress").hidden, true);
+});
+
 test("the last known state stays with its time when GitHub does not answer", async (t) => {
   const page = open(t);
   await page.show(newSession(1));

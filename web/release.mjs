@@ -1,6 +1,6 @@
 // Giving tickets to Proofmill in the page. This is the second approval: below a published plan
 // the person chooses among the tickets that are ready, and the others show what is missing.
-import { issueAddress, nameOf } from "./plan.mjs";
+import { isGitLab, issueAddress, nameOf } from "./plan.mjs";
 import { readReadiness, readSession, releaseTickets } from "./sessions.mjs";
 
 // offerOf splits the tickets of a plan into those that can be chosen and those that show what
@@ -76,7 +76,8 @@ export function startRelease(changed) {
   }
 
   const isOpen = (id) => shown?.id === id;
-  const isPublished = (session) => Boolean(session?.plan) && session.stage === "published";
+  // Proofmill works only with GitHub, so a project on GitLab gets no offer.
+  const isPublished = (session) => Boolean(session?.plan) && session.stage === "published" && !isGitLab(session.repo);
 
   // offerFor returns the offer if it belongs to the present plan and repo.
   function offerFor(session) {

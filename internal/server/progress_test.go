@@ -139,6 +139,26 @@ func TestProgressOfAnotherRepo(t *testing.T) {
 	}
 }
 
+func TestProgressOfGitLabProject(t *testing.T) {
+	s, h, id := watched(t)
+	s.openGitHub = func() (*github.Reader, error) {
+		t.Error("GitHub was opened")
+		return nil, http.ErrNotSupported
+	}
+	change(t, s, id, func(v *session.Session) {
+		v.Repo = "gitlab.com/octo/shop"
+		for key, issue := range v.Issues {
+			issue.Repo = v.Repo
+			v.Issues[key] = issue
+		}
+	})
+	w := lookAt(s, id)
+	wantError(t, w, http.StatusConflict)
+	if !strings.Contains(w.Body.String(), "GitLab") || len(h.calls) != 0 {
+		t.Errorf("answer %s, calls %v", w.Body, h.calls)
+	}
+}
+
 func TestProgressModuleIsServed(t *testing.T) {
 	w := do(testServer(), newRequest("GET", "/progress.mjs", nil))
 	if got := w.Header().Get("Content-Type"); w.Code != http.StatusOK || !strings.HasPrefix(got, "text/javascript") {

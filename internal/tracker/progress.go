@@ -12,6 +12,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
+	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
 const (
@@ -21,6 +22,9 @@ const (
 
 // ErrMoved means that the session got another repo or other issues while GitHub was read. Nothing was stored.
 var ErrMoved = errors.New("the repo or the issues of the session were changed meanwhile")
+
+// ErrNotOnGitHub means that the session is on GitLab, where Look cannot read. No tracker was called.
+var ErrNotOnGitHub = errors.New("the progress can be read only from GitHub")
 
 // ProgressClient is what Look needs of GitHub. *github.Reader has it, and that one cannot write.
 type ProgressClient interface {
@@ -70,6 +74,9 @@ func look(ctx context.Context, client ProgressClient, s Session) (*session.Sessi
 	issues := Published(sess)
 	if len(issues) == 0 {
 		return sess, nil
+	}
+	if issue.IsGitLab(sess.Repo) {
+		return nil, ErrNotOnGitHub
 	}
 	for key, issue := range issues {
 		if !strings.EqualFold(issue.Repo, sess.Repo) {
