@@ -1,6 +1,7 @@
 // The plan in the page: milestones, epics and tickets with their scores, the order of the
 // work, and the approval. The person edits a draft; only the saved plan can be approved.
-import { approvePlan, makePlan, readReadiness, readSession, savePlan } from "./sessions.mjs";
+import { count, drawChanges, listFields, make, makeList, nameOf } from "./planchanges.mjs";
+import { approvePlan, instructPlan, makePlan, readReadiness, readSession, savePlan, takeOver } from "./sessions.mjs";
 
 // The changes of a plan. They work on the plan they get and need no page.
 
@@ -59,9 +60,6 @@ export function setWait(ticket, key, on) {
 export const linesOf = (text) => text.split("\n").filter((line) => line.trim() !== "");
 const textOf = (list) => list.map((item) => item.replace(/\s*\n\s*/g, " ")).join("\n");
 
-const count = (n, one, more) => `${n} ${n === 1 ? one : more}`;
-const nameOf = ({ title, key }) => `${title.trim() || "Without a title"} (${key || "no key"})`;
-
 export function takeOutQuestion(plan, ticket, hasIssue) {
   const waiting = waitingFor(plan, ticket);
   const parts = [`Take the ticket ${nameOf(ticket)} out of the plan?`];
@@ -88,22 +86,9 @@ export function wavesOf(plan, waves) {
   }));
 }
 
-const listFields = [["build", "What to build"], ["acceptance", "Acceptance criteria"], ["tests", "Tests"], ["not_in", "Not in this ticket"], ["open", "Open questions"]];
+const outdated = "The plan changed meanwhile, so the proposed changes do not fit any more. Ask for them again.";
 
 const $ = (id) => document.getElementById(id);
-
-function make(tag, text = "", className = "") {
-  const element = document.createElement(tag);
-  if (text) element.textContent = text;
-  if (className) element.className = className;
-  return element;
-}
-
-function makeList(tag, items) {
-  const list = make(tag);
-  list.append(...items.map((item) => make("li", item, "said")));
-  return list;
-}
 
 // startPlan connects the controls. changed gets each session that a call returns while that
 // session is open. The result's show draws a session, or puts it away for null.
@@ -112,6 +97,7 @@ export function startPlan(changed) {
   let shown = null;
   let drawnFor = null; // the state that stands in the page
   let controls = new Map(); // name -> control, to find the focus again after drawing
+  let drawnChanges = null; // the proposal in the page: {proposal, mark}
   let live = []; // functions that write texts again after a field changed
   const numbers = new WeakMap(); // epic or ticket of a draft -> a number that no edit changes
   let last = 0;
@@ -133,6 +119,9 @@ export function startPlan(changed) {
         conflict: false, // the saved plan is another one than base
         working: "", problem: "", done: "",
         keyProblem: "", // why a typed key was not taken; saving does not hide it
+        instruction: "", // what stands in the field while another session is open
+        proposal: null, // {hash, instruction, changes, chosen} until each change is decided
+        said: "", // news about the proposal
         open: new Set(), editing: new Set(), // epics and tickets of the draft
       });
     }
@@ -151,8 +140,11 @@ export function startPlan(changed) {
     if (!session) return;
     const state = stateOf(session.id);
     if (session.plan && state.seen !== signature(session)) load(session);
-    if (drawnFor !== state) draw();
-    else drawState();
+    if (drawnFor !== state) {
+      if (drawnFor) drawnFor.instruction = $("instruct").value;
+      $("instruct").value = state.instruction;
+      draw();
+    } else drawState();
   }
 
   function load(session) {
@@ -177,6 +169,7 @@ export function startPlan(changed) {
 
   // take puts a report into the state. Edits that nobody saved stay.
   function take(state, report) {
+    if (state.proposal && state.proposal.hash !== report.plan_sha256) Object.assign(state, { proposal: null, said: outdated });
     const text = JSON.stringify(report.plan);
     if (isDirty(state) && text !== state.base && text !== JSON.stringify(state.draft)) {
       state.conflict = true;
@@ -271,6 +264,76 @@ export function startPlan(changed) {
     work("Ideamill is storing the approval.", "", (id) => approvePlan(id, state.report.plan_sha256));
   }
 
+  // instruct asks what the words in the field would change. The plan stays as it is.
+  function instruct() {
+    const state = stateOf(shown.id);
+    if (!state.report || state.working) return;
+    const instruction = $("instruct").value.trim();
+    const problem = instruction === "" ? "Say or type first what should be different." : isDirty(state) ? "Save your changes or drop them first, then say what should be different." : "";
+    if (problem) {
+      Object.assign(state, { problem, done: "" });
+      drawState();
+      return;
+    }
+    state.said = "";
+    work("Ideamill is looking for what has to change. This can take minutes.", "", async (id) => {
+      const { plan_sha256: hash, changes } = await instructPlan(id, instruction);
+      // The page can show an older plan than the one that the model saw.
+      if (hash !== state.report?.plan_sha256) await arrived(id, await readSession(id));
+      if (isOpen(id) && hash !== state.report?.plan_sha256) Object.assign(state, { proposal: null, said: outdated });
+      else if (!changes.length) Object.assign(state, { proposal: null, said: "Nothing would change. Say it in other words, or name the ticket." });
+      else {
+        state.proposal = { hash, instruction, changes, chosen: new Map() };
+        state.said = `${count(changes.length, "change is", "changes are")} proposed. Decide about each one. The plan stays as it is until you have decided about all of them.`;
+      }
+      return null;
+    });
+  }
+
+  // choose keeps a decision. The last one sends all changes that were taken over in one call.
+  function choose(i, taken) {
+    const state = stateOf(shown.id);
+    const { proposal } = state;
+    if (!proposal || state.working) return;
+    const { changes, chosen } = proposal;
+    chosen.set(i, taken);
+    Object.assign(state, { problem: "", done: "", said: "" });
+    const open = changes.length - chosen.size;
+    const wanted = changes.filter((_, n) => chosen.get(n));
+    if (open) state.said = `${count(open, "change is", "changes are")} still to be decided.`;
+    else if (!wanted.length) Object.assign(state, { proposal: null, said: "You left everything as it was." });
+    else if (isDirty(state)) state.problem = "Drop the changes that you did not save, then choose again. If you save them, ask for the proposed changes again.";
+    else {
+      work("Ideamill is changing the plan.", `${count(wanted.length, "change is", "changes are")} taken over.`, async (id) => {
+        const session = await takeOver(id, proposal.hash, wanted);
+        state.proposal = null;
+        if (drawnFor !== state) state.instruction = "";
+        else if ($("instruct").value.trim() === proposal.instruction) $("instruct").value = "";
+        return session;
+      });
+      return;
+    }
+    drawState();
+  }
+
+  // drawProposal builds the changes only when they are others, so that the focus stays.
+  function drawProposal(state) {
+    const fits = state.proposal && state.report && state.proposal.hash === state.report.plan_sha256;
+    const proposal = fits ? state.proposal : null;
+    if (drawnChanges?.proposal !== proposal) {
+      const box = $("changes");
+      const inside = box.contains(document.activeElement);
+      const keys = { issues: issueKeys(), hand: Object.keys(shown.hand_edited ?? {}) };
+      const { nodes, mark } = proposal ? drawChanges(state.report.plan, proposal.changes, keys, proposal.chosen, choose) : { nodes: [], mark() {} };
+      drawnChanges = { proposal, mark };
+      box.replaceChildren(...nodes);
+      box.hidden = !proposal;
+      if (inside) $("plan-title").focus(); // the button is gone
+    }
+    drawnChanges.mark(state.working !== "");
+    write("instruct-state", state.said);
+  }
+
   function drop() {
     const state = stateOf(shown.id);
     if (state.working || !window.confirm("Drop all changes that you did not save?")) return;
@@ -303,17 +366,18 @@ export function startPlan(changed) {
     const dirty = isDirty(state);
     $("plan-none").hidden = Boolean(shown.plan);
     $("plan-make").textContent = shown.plan ? "Make a new plan from the brief" : "Make the plan from the brief";
-    $("plan-view").hidden = $("plan-buttons").hidden = !report;
+    $("plan-view").hidden = $("plan-buttons").hidden = $("instruct-box").hidden = !report;
     $("plan-drop").hidden = !dirty;
     $("plan-drop").textContent = conflict ? "Drop my changes and show the new plan" : "Drop my changes";
     $("plan-load").hidden = !shown.plan || Boolean(state.loading) || state.seen !== "" || working !== "";
     write("plan-working", working || (state.loading && !report ? "Ideamill is reading the plan." : done));
     write("plan-problem", [problem, keyProblem].filter(Boolean).join(" "));
     write("plan-state", report ? stateText(state, dirty) : "");
-    for (const id of ["plan-make", "plan-save", "plan-approve", "plan-drop"]) {
+    for (const id of ["plan-make", "plan-save", "plan-approve", "plan-drop", "instruct-send"]) {
       if (working) $(id).setAttribute("aria-disabled", "true"); // stays enabled for the focus
       else $(id).removeAttribute("aria-disabled");
     }
+    drawProposal(state);
   }
 
   function stateText({ report, conflict }, dirty) {
@@ -597,6 +661,7 @@ export function startPlan(changed) {
   $("plan-save").addEventListener("click", save);
   $("plan-approve").addEventListener("click", approve);
   $("plan-drop").addEventListener("click", drop);
+  $("instruct-send").addEventListener("click", instruct);
   $("plan-load").addEventListener("click", () => {
     $("plan-title").focus(); // the button goes away
     stateOf(shown.id).problem = "";

@@ -2,6 +2,7 @@
 package session
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -31,10 +32,27 @@ type Session struct {
 	Brief     Brief      `json:"brief"`
 	Plan      *plan.Plan `json:"plan,omitempty"`
 
+	// HandEdited has the keys of the tickets that a person edited by hand since the plan was made.
+	// An instruction changes such a ticket only if it names it.
+	HandEdited KeySet `json:"hand_edited"`
+
 	// Files of older versions have none of these, so each can be nil.
 	Approvals map[string]time.Time   `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
 	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there; only the entry of Repo counts
+}
+
+// KeySet is a set of keys.
+type KeySet map[string]bool
+
+// MarshalJSON turns a missing set into an empty one, in the session too. So a session that was
+// just written is equal to the one that is read back, as with Approvals and Issues. Sessions of
+// older versions get their set with the next change.
+func (k *KeySet) MarshalJSON() ([]byte, error) {
+	if *k == nil {
+		*k = KeySet{}
+	}
+	return json.Marshal(map[string]bool(*k))
 }
 
 // RepoContent is what Ideamill read of a repo. All of it is data that other people wrote.
