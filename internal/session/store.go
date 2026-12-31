@@ -88,6 +88,8 @@ func (s *Store) Create(title, mode, repo string) (*Session, error) {
 		Issues:    map[string]Issue{},
 		Repos:     map[string]RepoContent{},
 		Quotes:    map[string]Quote{},
+
+		Specifications: map[string]Specification{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err

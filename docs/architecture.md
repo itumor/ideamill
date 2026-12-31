@@ -7,7 +7,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
                                  |-- notes      file or pasted text -> plain text
                                  |-- interview  one round of questions        --> llm
-                                 |-- plan       types, check and order of a plan, no model
+                                 |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
@@ -57,6 +57,14 @@ type Session struct {
 	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
 	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
+	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
+}
+
+// Specification is the pull request with the OpenSpec files.
+type Specification struct {
+	Number  int    `json:"number"` // 0 while nobody knows whether it was opened
+	Commit  string `json:"commit"` // the last one that Ideamill put on the branch
+	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
 }
 
 // Statement is an entry of the brief with a lasting number, see "Statements" below.
@@ -172,6 +180,51 @@ type Ticket struct {
 	Covers     []string `json:"covers"`     // items of brief.in_scope, word for word
 }
 ```
+
+The requirements of a plan have types of their own, beside `plan.Plan`. They are not stored, shown or written to files yet.
+
+```go
+package plan
+
+type Spec struct {
+	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
+	Requirements []Requirement `json:"requirements"`
+}
+
+type Requirement struct {
+	ID        string     `json:"id"`   // R1, given by Go and never given again
+	Epic      string     `json:"epic"` // key of the epic
+	Name      string     `json:"name"` // unique in the epic
+	Kind      string     `json:"kind"` // functional, quality, security, privacy, compatibility, operation
+	Text      string     `json:"text"` // with SHALL or MUST, at most 500 characters
+	Critical  bool       `json:"critical"`
+	From      []int      `json:"from"` // numbers of statements
+	Scenarios []Scenario `json:"scenarios"`
+}
+
+type Scenario struct {
+	ID    string      `json:"id"` // R1.1
+	Name  string      `json:"name"`
+	Given []string    `json:"given"`
+	When  []string    `json:"when"`
+	Then  []string    `json:"then"`
+	Of    []Criterion `json:"of"`    // the criteria that it carries
+	Test  string      `json:"test"`  // how it is checked
+	Plain bool        `json:"plain"` // Go wrote it without a model
+}
+
+type Criterion struct{ Ticket, Text string } // JSON: ticket, text; the key of the ticket and the criterion word for word
+```
+
+- **`plan.Complete(plan, spec)`** returns the specification with a plain requirement for each criterion that no scenario carries, so a
+  second run changes nothing. If `plan.Split` understands the criterion, its condition and its result are the steps. Otherwise they are
+  WHEN `the ticket "<title>" is checked` and THEN the criterion. A text of more than 500 characters becomes a sentence that points to the
+  scenario, where the whole criterion stands. A new number is higher than `last` and than every number that is there.
+- **`plan.CheckSpec(plan, spec)`** returns problems like `plan.Check`; `key` is the number of the requirement or the scenario, or the key of
+  the ticket. It finds criteria without a scenario, scenarios and requirements without a source, unknown epics, tickets and criteria,
+  equal names in one epic, missing scenarios and steps, texts that are too long or have neither SHALL nor MUST, and wrong or doubled
+  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem.
+- **`plan.Split`** is the rule that takes a criterion apart into one condition and one result. `internal/openspec` uses the same one.
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
 the scope and the open points. `plan.Check` wants each open point word for word in `open` of at least one ticket.
@@ -383,11 +436,11 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
 ## OpenSpec files
 
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
-[format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. Nothing is written to the disk or into a repo.
+[format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. The package writes nothing to the disk or into a repo.
 
 - **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
-  becomes a requirement with SHALL and a scenario, in its own words. Go decides this with fixed English rules, not a model.
+  becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
   "Y when X" counts only if Y is surely complete without the rest: in "A person can set when the mail is sent" there is no condition.
 - **Nothing is invented.** Every other criterion, also one that makes a requirement of more than 500 characters, stands with the key of its
   ticket in `design.md` below Risks / Trade-offs. So does an epic without any requirement, which gets no `spec.md`. A plan without any
@@ -395,6 +448,29 @@ the repo, the chosen keys and which tickets are `ready`; the server computes the
 - **`openspec.Check`** holds the rules of the format, also those of `--strict`, and the names that a file can have. It runs on every result
   before it is returned. If the program `openspec` is installed, a test also runs its `validate`.
 - **Texts of models** become one line that starts no heading, list or HTML: a `<` before a letter becomes `&lt;`.
+
+## Specification in the repo
+
+```go
+package tracker
+
+func Specify(ctx context.Context, client SpecificationClient, s Session, r SpecificationRequest) (SpecificationResult, error)
+```
+
+After publishing, a person can bring the OpenSpec files into the repo as a pull request. The server makes the files and passes them on;
+`tracker` does not import `openspec`. Ideamill merges nothing and archives no change.
+
+- **Refused before any call** unless exactly this plan is approved and published in this repo. Publishing, releasing and this exclude each
+  other for a session.
+- **One branch, one folder.** Only the branch `ideamill/<session>` is written, and only files below `openspec/changes/ideamill-<session>/`.
+  Every other path is refused before any call, and a default branch with the name of the own branch before any write.
+- **One commit** on top of the default branch, made with the tree of the default branch as `base_tree`. A second click replaces that commit.
+  Files that the default branch already has in the folder are never deleted.
+- **One pull request.** The stored number is used first, then a search for an open one from the branch. A new one is opened only if the old
+  one was merged or closed. If the default branch has exactly these files already, nothing is opened.
+- **Work of people stays.** If the tip of the branch is not `commit` or `sending_commit` of the session, the call is refused; this is read
+  again right before the write. The hidden last line of the text has a hash of title and text: if they were changed, only the files are updated.
+- **The text** links the epics by number and has no closing words.
 
 ## HTTP
 
@@ -419,6 +495,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab server, or while it is being published; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 

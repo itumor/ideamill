@@ -20,7 +20,18 @@ A classic token with `repo`, or `public_repo` for public repos. Paths below star
 | `GET /issues/{number}/timeline?per_page=100` | events, such as `cross-referenced` with the pull request in `source.issue` |
 | `GET /contents/{path}` | with `Accept: application/vnd.github.raw+json` the file itself |
 | `GET /git/trees/{branch}?recursive=1` | all paths; `truncated: true` when there are too many. `mode` is `120000` for a symlink. Without `recursive` only the top folder. 409 when the repo has no commit |
+| `GET /git/ref/heads/{branch}` | `{ref, object: {sha}}`, the newest commit of a branch. 404 without the branch, 409 when the repo has no commit |
+| `GET /git/commits/{sha}` | `{sha, tree: {sha}, parents}` |
+| `POST /git/trees` | `{base_tree, tree: [{path, mode: "100644", type: "blob", content}]}`; answers 201 with `sha`. All other files of `base_tree` stay; without it they would be gone |
+| `POST /git/commits` | `{message, tree, parents: [sha]}`; answers 201 with `sha`. No branch changes |
+| `POST /git/refs` | `{ref: "refs/heads/{branch}", sha}` creates a branch; 422 when it is there already |
+| `PATCH /git/refs/heads/{branch}` | `{sha, force}` moves a branch. `force: true` also drops commits that are not below `sha` |
+| `GET /pulls?state=open&head={owner}:{branch}&per_page=100&page=N` | pull requests from that branch; also from a fork of the same owner, so compare `head.repo.full_name` |
+| `GET /pulls/{number}` | `number`, `state` (a merged one is `closed`), `title`, `body`, `head` with `ref` and `repo`, which is `null` when the fork is gone |
+| `POST /pulls` | `{title, head, base, body}`; answers 201 with `number`. 422 when an open one from `head` to `base` is there |
+| `PATCH /pulls/{number}` | `{title, body}` |
 
+- A token with fine-grained rights needs "Contents" and "Pull requests", both with write access, for the calls below `/git` and `/pulls`.
 - `sub_issue_id` and `issue_id` are the field **`id`** of an issue, not its `number`.
 - An issue names its author in `user`, with `id` and `login`. Compare the `id`, because a login can change. An account that is gone can be `null`.
 - An issue has at most one parent. Adding it as a sub-issue to a second one is refused.

@@ -49,6 +49,10 @@ export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}
 // {released, already, not_released}: lists of what became of each ticket.
 export const releaseTickets = (id, hash, repo, keys) => call("POST", `${path(id)}/release`, { plan_sha256: hash, repo, keys });
 
+// bringSpecification puts the OpenSpec files of the published plan with that hash on a branch of the repo and
+// opens a pull request, or updates the open one. It returns {number, branch, commit, created, edited}.
+export const bringSpecification = (id, hash, repo) => call("POST", `${path(id)}/specification`, { plan_sha256: hash, repo });
+
 // chooseDouble stores what to do with a ticket that looks like an old issue, {plan_sha256, repo, key,
 // number, choice}, and returns the session. It writes nothing to GitHub.
 export const chooseDouble = (id, choice) => call("PUT", `${path(id)}/doubles`, choice);

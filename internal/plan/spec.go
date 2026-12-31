@@ -1,0 +1,131 @@
+package plan
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+)
+
+// maxRequirement is the number of characters that the text of a requirement can have, at most.
+const maxRequirement = 500
+
+const (
+	meets      = "The system SHALL meet this criterion: "
+	meetsBelow = "The system SHALL meet the criterion in the scenario below."
+)
+
+// Spec holds the requirements that are made from the criteria of a plan.
+type Spec struct {
+	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
+	Requirements []Requirement `json:"requirements"`
+}
+
+// Requirement is one thing that the system has to do or to be.
+type Requirement struct {
+	ID        string     `json:"id"`   // R1, given by Go and never given again
+	Epic      string     `json:"epic"` // key of the epic
+	Name      string     `json:"name"` // unique in the epic
+	Kind      string     `json:"kind"` // functional, quality, security, privacy, compatibility, operation
+	Text      string     `json:"text"` // with SHALL or MUST, at most 500 characters
+	Critical  bool       `json:"critical"`
+	From      []int      `json:"from"` // numbers of statements
+	Scenarios []Scenario `json:"scenarios"`
+}
+
+// Scenario is one case that shows whether a requirement is met.
+type Scenario struct {
+	ID    string      `json:"id"` // R1.1
+	Name  string      `json:"name"`
+	Given []string    `json:"given"`
+	When  []string    `json:"when"`
+	Then  []string    `json:"then"`
+	Of    []Criterion `json:"of"`    // the criteria that it carries
+	Test  string      `json:"test"`  // how it is checked
+	Plain bool        `json:"plain"` // Go wrote it without a model
+}
+
+// Criterion is one acceptance criterion of a ticket.
+type Criterion struct {
+	Ticket string `json:"ticket"` // key of the ticket
+	Text   string `json:"text"`   // word for word
+}
+
+// Complete returns the specification with a plain requirement for each criterion of the plan that
+// no scenario carries. It changes neither the plan nor the specification that it gets.
+func Complete(plan Plan, spec Spec) Spec {
+	spec.Requirements = slices.Clone(spec.Requirements)
+	carried := map[Criterion]bool{}
+	names := map[string]bool{}
+	for _, r := range spec.Requirements {
+		if n, ok := requirementNumber(r.ID); ok {
+			spec.Last = max(spec.Last, n)
+		}
+		names[nameKey(r.Epic, r.Name)] = true
+		for _, s := range r.Scenarios {
+			for _, c := range s.Of {
+				carried[c] = true
+			}
+		}
+	}
+	for _, t := range plan.Tickets {
+		title := oneLine(t.Title)
+		if title == "" {
+			title = t.Key
+		}
+		for _, text := range t.Acceptance {
+			c := Criterion{Ticket: t.Key, Text: text}
+			if strings.TrimSpace(text) == "" || carried[c] {
+				continue
+			}
+			carried[c] = true
+			name := title
+			for n := 2; names[nameKey(t.Epic, name)]; n++ {
+				name = fmt.Sprintf("%s (%d)", title, n)
+			}
+			names[nameKey(t.Epic, name)] = true
+			spec.Last++
+			spec.Requirements = append(spec.Requirements, plainRequirement(spec.Last, t.Epic, name, title, c))
+		}
+	}
+	return spec
+}
+
+// plainRequirement says only what the criterion says.
+func plainRequirement(number int, epic, name, title string, c Criterion) Requirement {
+	id := fmt.Sprintf("R%d", number)
+	s := Scenario{ID: id + ".1", Name: name, Of: []Criterion{c}, Plain: true}
+	if when, then, ok := Split(oneLine(c.Text)); ok {
+		s.Name, s.When, s.Then = when, []string{when}, []string{then}
+	} else {
+		s.When, s.Then = []string{`the ticket "` + title + `" is checked`}, []string{c.Text}
+	}
+	text := meets + c.Text
+	if length(text) > maxRequirement {
+		text = meetsBelow
+	}
+	return Requirement{ID: id, Epic: epic, Name: name, Kind: "functional", Text: text, Scenarios: []Scenario{s}}
+}
+
+// requirementID has a limit of digits, so that the next number always fits into an int.
+var requirementID = regexp.MustCompile(`^R([1-9][0-9]{0,8})$`)
+
+// requirementNumber returns 12 for R12, and false for everything that is not such an identifier.
+func requirementNumber(id string) (int, bool) {
+	parts := requirementID.FindStringSubmatch(id)
+	if parts == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(parts[1])
+	return n, err == nil
+}
+
+// nameKey is equal for names that differ only in the case of their letters.
+func nameKey(epic, name string) string { return epic + "\n" + strings.ToLower(oneLine(name)) }
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// length counts characters as OpenSpec does, which is a program in JavaScript.
+func length(s string) int { return len(utf16.Encode([]rune(s))) }
