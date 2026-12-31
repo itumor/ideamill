@@ -1,0 +1,103 @@
+:root {
+  color-scheme: light dark;
+  --back: #ffffff;
+  --side: #f3f5f8;
+  --text: #1b1f24;
+  --quiet: #57606a;
+  --line: #d3d9e0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #14171b;
+    --side: #1c2026;
+    --text: #e8ebef;
+    --quiet: #a3adb8;
+    --line: #353c45;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template: "head head" auto "side main" 1fr / 16rem minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--back);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+
+header {
+  grid-area: head;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+nav {
+  grid-area: side;
+  padding: 1rem;
+  background: var(--side);
+  border-right: 1px solid var(--line);
+}
+
+main {
+  grid-area: main;
+  width: 100%;
+  max-width: 50rem;
+  padding: 1rem 1.5rem;
+}
+
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+h1 {
+  font-size: 1.25rem;
+}
+
+h2 {
+  font-size: 1.125rem;
+}
+
+nav h2 {
+  font-size: 1rem;
+}
+
+#sessions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.empty {
+  margin: 0.5rem 0 0;
+  color: var(--quiet);
+}
+
+#sessions:not(:empty) + .empty {
+  display: none;
+}
+
+/* On a phone the list stands above the main area. */
+@media (max-width: 40rem) {
+  body {
+    grid-template: "head" auto "side" auto "main" 1fr / minmax(0, 1fr);
+  }
+
+  nav {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  main {
+    padding: 1rem;
+  }
+}

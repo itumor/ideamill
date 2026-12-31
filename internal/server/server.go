@@ -1,0 +1,137 @@
+// Package server answers the browser: the page and the calls below /api/.
+//
+// Each part registers its routes from a file of its own:
+//
+//	func init() {
+//		register(func(s *Server) {
+//			s.handle("GET /api/things", s.listThings)
+//		})
+//	}
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+)
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 30 * time.Second
+	// A route that takes longer extends its own limit with http.ResponseController.
+	writeTimeout    = time.Minute
+	idleTimeout     = 2 * time.Minute
+	shutdownTimeout = 5 * time.Second
+	maxHeaderBytes  = 64 << 10
+)
+
+// Config holds the settings of "ideamill serve".
+type Config struct {
+	Listen  string // host:port
+	Data    string // folder of the sessions
+	LLM     string // name of the model provider
+	Model   string
+	Whisper string // address of the whisper.cpp server
+}
+
+// Server holds what the routes share.
+type Server struct {
+	cfg  Config
+	mux  *http.ServeMux
+	self self
+}
+
+var parts []func(*Server)
+
+// register adds the routes of one part. Call it from an init function.
+func register(part func(*Server)) {
+	parts = append(parts, part)
+}
+
+// newServer makes the server for a listener with the address addr.
+func newServer(cfg Config, addr *net.TCPAddr) *Server {
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr)}
+	for _, part := range parts {
+		part(s)
+	}
+	return s
+}
+
+// handle registers a route whose body is limited to maxBody.
+func (s *Server) handle(pattern string, h http.HandlerFunc) {
+	s.handleLimit(pattern, maxBody, h)
+}
+
+// handleLimit registers a route with a body limit of its own, in bytes.
+func (s *Server) handleLimit(pattern string, limit int64, h http.HandlerFunc) {
+	s.mux.Handle(pattern, limitBody(limit, h))
+}
+
+// handler returns all routes behind the checks that every request passes.
+func (s *Server) handler() http.Handler {
+	return secureHeaders(s.self.guard(s.mux))
+}
+
+// Run creates the data folder, listens, writes the address of the page to out
+// and serves until ctx ends. It returns nil after such an end.
+func Run(ctx context.Context, cfg Config, out io.Writer) error {
+	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
+		return fmt.Errorf("create the data folder: %w", err)
+	}
+	ln, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("open the address %q: %w", cfg.Listen, err)
+	}
+	defer ln.Close()
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return fmt.Errorf("open the address %q: not a TCP address", cfg.Listen)
+	}
+
+	srv := &http.Server{
+		Handler:           newServer(cfg, addr).handler(),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    maxHeaderBytes,
+	}
+	if _, err := fmt.Fprintf(out, "Ideamill is ready: %s\n", pageURL(addr)); err != nil {
+		return fmt.Errorf("print the address: %w", err)
+	}
+
+	failed := make(chan error, 1)
+	go func() { failed <- srv.Serve(ln) }()
+	select {
+	case err := <-failed:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+
+	// ctx is over already, so the requests in progress get a new time limit.
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	err = srv.Shutdown(stop)
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = srv.Close() // cuts off what is still running
+	}
+	if err != nil {
+		return fmt.Errorf("stop the server: %w", err)
+	}
+	return nil
+}
+
+// pageURL is the address to open in the browser on this machine.
+func pageURL(addr *net.TCPAddr) string {
+	host := addr.IP.String()
+	if addr.IP.IsUnspecified() {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(addr.Port))
+}
