@@ -36,6 +36,9 @@ by the person.
 - `build`: 1 to 7 things to build. No file paths; they go stale.
 - `acceptance`: 2 to 10 criteria that anybody can check with yes or no. Write a number or an example instead of words
   such as "fast", "easy", "correctly" or "as expected".
+  Whenever the result depends on something that happens, write the criterion as "When <one condition>, <one result>"
+  with exactly one comma, such as "When a job ends without a stop, no message is sent". A fact that always holds stays
+  a plain sentence. Every ticket has at least one criterion with "When".
 - `tests`: at least one test that shows that it works.
 - `not_in`: at least one thing that somebody could expect here and that does not belong to this ticket.
 - `after`: the keys of the tickets that must be merged first, or an empty list.
