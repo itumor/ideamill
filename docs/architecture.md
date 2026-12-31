@@ -626,6 +626,55 @@ In a published session the page asks "How is it?". The person speaks or types, a
 - **An error stores nothing**, and the page keeps the words in the field. The same happens if the plan is no longer published, or has lost
   the ticket, when the model is done. What is stored stays visible when the plan goes back to `planned`; new words need a published one.
 
+## Proposals for the next steps
+
+```go
+package improve
+
+func Open(dataDir string) (*Backlog, error)
+func Propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session) ([]Proposal, error)
+func (b *Backlog) List() ([]Proposal, error) // the oldest first
+func (b *Backlog) Decide(id, state string) (Proposal, error) // accepted or rejected
+
+type Proposal struct {
+	ID      string     `json:"id"`      // 16 random hex digits
+	Session string     `json:"session"` // id of the session that all sources belong to
+	Kind    string     `json:"kind"`    // repair, finish (what is missing), improve, new
+	Title   string     `json:"title"`
+	Reason  string     `json:"reason"`
+	Use     string     `json:"use"`     // what a person has from it afterwards
+	Size    string     `json:"size"`    // small, medium, large
+	Sources []Source   `json:"sources"` // at least one
+	State   string     `json:"state"`   // proposed, accepted, rejected
+	Look    int        `json:"look"`    // number of the look at the sources that led to it
+	Created time.Time  `json:"created"`
+	Decided *time.Time `json:"decided,omitempty"`
+}
+
+type Source struct {
+	Kind string `json:"kind"` // issue, feedback, brief
+	ID   string `json:"id"`   // owner/name#12, F1, S1
+}
+```
+
+`Propose` looks at the published sessions that are not archived and asks the model once, for at most 5 proposals in all. An answer
+of the wrong form goes back once, as everywhere. No page and no endpoint uses the package yet, and nothing calls it by itself.
+
+- **Sources** are tickets that are `merged` or `stuck`, feedback, and items of `in_scope` and `out_of_scope` that no ticket covers.
+  Epics are no source. Feedback with an open question waits for its answer.
+- **Only news asks a model**: a result or feedback that is new or says something else than at the last look. The time of reading does not
+  count. Items of the brief are looked at along with it and cause no call alone. A session without news is not sent.
+- **Go checks the sources.** One that the model did not get in this call for this session is taken out, and a proposal without any other is
+  dropped. Then the first 5 that hold are stored.
+- **Nothing twice.** A proposal repeats an older one of the same session, whatever its state, if it has the same title, or if it comes
+  from a later look and has the same kind and a common source. It is then dropped, unless it has a source that nobody had looked at when
+  the older one was made. An issue or feedback that changed is still the same source.
+- **Limit.** The data has about 60,000 bytes, and long texts are cut. News comes first, then the other sources, then the earlier
+  proposals. News without room stays news for the next call.
+- **Stored** in the one file `<data>/backlog/backlog.json`, as safely as a session: a temporary file that is renamed, folder 0700, file 0600.
+  It also has the sources that were looked at, with a hash of what they said, so those without a proposal count too. After an error
+  nothing is stored. A person can decide while the model works, and can change the decision. Nothing is deleted.
+
 ## OpenSpec files
 
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
