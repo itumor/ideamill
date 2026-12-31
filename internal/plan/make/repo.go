@@ -20,12 +20,16 @@ var (
 	repoPrompt string
 	//go:embed said.md
 	saidPrompt string
+	//go:embed lessons.md
+	lessonsPrompt string
 )
 
 // known is what every step gets of a session, beside its own data.
 type known struct {
 	Brief any       `json:"brief"` // a session.Brief, or a saidBrief if words of the person are known
 	Repo  *repoData `json:"repo,omitempty"`
+
+	Lessons []string `json:"lessons,omitempty"` // rules that a person accepted; their texts come from a model
 
 	rules string // explains the parts that not every session has; only text of ours
 }
@@ -89,6 +93,15 @@ func knownOf(sess *session.Session, brief session.Brief) known {
 	if found {
 		k.Brief = said
 		k.rules += saidPrompt
+	}
+	return k
+}
+
+// with adds the lessons as data. They come with one fixed text of ours, which is the same for all lessons.
+func (k known) with(lessons []string) known {
+	if len(lessons) > 0 {
+		k.Lessons = lessons
+		k.rules += lessonsPrompt
 	}
 	return k
 }

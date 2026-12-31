@@ -2,7 +2,9 @@ package improve
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/itumor/ideamill/internal/session"
@@ -111,4 +113,53 @@ func TestProposeWithinDropsNewWordsForWhatWasStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantTitles(t, run(t, m, b, sess), "Left")
+}
+
+// The same with one new source for both: a stored proposal that was accepted must not come back in new words, because a
+// repair could then be published twice without a person.
+func TestProposeWithinDropsNewWordsFromTheSameNewSource(t *testing.T) {
+	b, sess := open(t), plants()
+	m := &model{answers: []string{says(t)}}
+	run(t, m, b, sess) // the result is no news from here on
+	sess.AddFeedback(session.Feedback{Said: "It is late and grey"})
+	sessions := []*session.Session{sess}
+	m.answers = []string{
+		says(t, repair("Stored", "F1"), repair("Left", "F1"), repair("Last", "F1")),
+		says(t, repair("Stored in new words", "F1"), repair("Left", "F1"), repair("Last", "F1")),
+		says(t, repair("Stored in new words", "F1"), repair("Left in new words", "F1"), repair("Last", "F1")),
+	}
+	for _, want := range []string{"Stored", "Left", "Last"} {
+		made, err := ProposeWithin(t.Context(), m, b, sessions, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantTitles(t, made, want)
+		if len(made) != 1 {
+			t.FailNow()
+		}
+		if _, err := b.Decide(made[0].ID, StateAccepted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The model was told what was left, and nothing is left now.
+	var q asked
+	if err := json.Unmarshal([]byte(m.asked[2].Prompt), &q); err != nil {
+		t.Fatal(err)
+	}
+	if want := []leftProposal{{sessionID, "Left"}, {sessionID, "Last"}}; !slices.Equal(q.Left, want) {
+		t.Errorf("the model got %v as left, want %v", q.Left, want)
+	}
+	list, err := b.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range list {
+		if len(p.Left) != 0 {
+			t.Errorf("%s still has %v as left", p.Title, p.Left)
+		}
+	}
+	wantTitles(t, run(t, m, b, sess), "")
+	if len(m.asked) != 4 {
+		t.Errorf("%d calls, want 4", len(m.asked))
+	}
 }

@@ -32,6 +32,7 @@
       </div>
     </form>
     <a id="backlog-link" href="#/backlog">Backlog</a>
+    <a id="lessons-link" href="#/rules">Rules</a>
     <h2 id="sessions-title">Sessions</h2>
     <ul id="sessions"></ul>
     <p id="empty" class="empty" hidden>No sessions yet.</p>
@@ -114,6 +115,22 @@
       </div>
       <p id="backlog-none" class="empty" hidden></p>
       <ul id="backlog-list" aria-labelledby="backlog-title"></ul>
+    </section>
+    <section id="lessons" aria-labelledby="lessons-title" hidden>
+      <h2 id="lessons-title" tabindex="-1">Rules</h2>
+      <p>What Ideamill learned from tickets that got stuck or came back. The next plans follow a rule only after you accepted it, and never more than 20.</p>
+      <button id="lessons-look" type="button" aria-describedby="lessons-look-help">Look for rules</button>
+      <p id="lessons-look-help" class="empty">The model gets the titles and goals of the published tickets, what became of them, and the comments of the factory.</p>
+      <p id="lessons-working" role="status"></p>
+      <p id="lessons-problem" role="alert"></p>
+      <dl id="lessons-comparison" hidden>
+        <dt>Merged at once</dt>
+        <dd id="lessons-at-once"></dd>
+        <dt>Got stuck or came back</dt>
+        <dd id="lessons-stuck"></dd>
+      </dl>
+      <p id="lessons-none" class="empty" hidden>There are no rules yet.</p>
+      <ul id="lessons-list" aria-labelledby="lessons-title"></ul>
     </section>
     <section id="session" aria-labelledby="session-title" hidden>
       <h2 id="session-title" tabindex="-1"></h2>

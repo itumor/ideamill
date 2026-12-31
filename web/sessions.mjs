@@ -11,6 +11,9 @@ export const sessionHash = (id) => `#/s/${id}`;
 // backlogHash is the address of the page with the proposals of all sessions.
 export const backlogHash = "#/backlog";
 
+// lessonsHash is the address of the page with the rules that were learned from tickets.
+export const lessonsHash = "#/rules";
+
 // active leaves out what is archived and keeps the order of the server, the newest first.
 export const active = (sessions) => sessions.filter((s) => !s.archived);
 
@@ -109,6 +112,13 @@ export const readWatch = () => call("GET", "api/watch");
 export const saveWatch = (settings) => call("PUT", "api/watch", settings);
 // stopWatch ends what runs, turns everything off for all repos and returns the same.
 export const stopWatch = () => call("POST", "api/watch/stop", {});
+
+// readLessons returns {rules, comparison}, the oldest rule first. Each has how the tickets did before and after it.
+export const readLessons = () => call("GET", "api/lessons");
+// lookForLessons lets the model propose rules from the results of the tickets, which can take minutes, and returns the same.
+export const lookForLessons = () => call("POST", "api/lessons", {});
+// decideLesson returns the same after a decision, which is accept, reject or off.
+export const decideLesson = (id, decision) => call("POST", `api/lessons/${encodeURIComponent(id)}/${decision}`, {});
 
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {

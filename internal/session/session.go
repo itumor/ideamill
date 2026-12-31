@@ -44,6 +44,10 @@ type Session struct {
 	// An instruction changes such a ticket only if it names it.
 	HandEdited KeySet `json:"hand_edited"`
 
+	// Lessons has the ids of the rules of the package lessons that the plan was made with. Editing the plan or changing it
+	// by an instruction keeps them.
+	Lessons KeySet `json:"lessons"`
+
 	// Files of older versions have none of these, so each can be nil.
 	Approvals map[string]time.Time   `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
@@ -270,6 +274,10 @@ type Progress struct {
 	Reason string    `json:"reason,omitempty"` // the newest comment of the factory
 	Author string    `json:"author,omitempty"` // who wrote the reason
 	Read   time.Time `json:"read"`             // when Ideamill looked
+
+	// StuckBefore is the cause for which the ticket was stuck at an earlier look, the newest one. So a ticket that was
+	// merged in the end is known as one that came back.
+	StuckBefore string `json:"stuck_before,omitempty"`
 }
 
 // Specification is the pull request with the OpenSpec files of a session, and what Ideamill wrote on its branch.

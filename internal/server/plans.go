@@ -91,11 +91,17 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	lessons, ids, err := s.activeLessons()
+	if err != nil {
+		writeLessonsError(w, err)
+		return
+	}
+
 	extendDeadlines(w, planTimeout+10*time.Second)
 	ctx, cancel := context.WithTimeout(r.Context(), planTimeout)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
-	result, err := makeplan.PlanFor(ctx, s.provider, sess)
+	result, err := makeplan.PlanWith(ctx, s.provider, sess, lessons)
 	if err != nil {
 		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
 		if ctx.Err() == nil || late {
@@ -115,6 +121,7 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		}
 		setPlan(v, result.Plan)
 		v.HandEdited = session.KeySet{}
+		v.Lessons = ids
 		return nil
 	})
 	if err != nil {

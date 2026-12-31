@@ -112,13 +112,19 @@ func Plan(ctx context.Context, provider llm.Provider, brief session.Brief) (*Res
 // plan.Check finds and tickets that score below 85 go back to the model at most twice. What is left after that is no
 // error: it is in the result, for the person to see.
 func PlanFor(ctx context.Context, provider llm.Provider, sess *session.Session) (*Result, error) {
+	return PlanWith(ctx, provider, sess, nil)
+}
+
+// PlanWith is PlanFor with the texts of the accepted rules of the package lessons. Every step gets them, and only as
+// data: whatever they say, the rules for the model, plan.Check and the scores stay the same.
+func PlanWith(ctx context.Context, provider llm.Provider, sess *session.Session, lessons []string) (*Result, error) {
 	brief := sess.Brief
 	brief.InScope = filled(brief.InScope)
 	if len(brief.InScope) == 0 {
 		return nil, errors.New("make plan: the brief has no scope: finish the interview first")
 	}
 
-	k := knownOf(sess, brief)
+	k := knownOf(sess, brief).with(lessons)
 	out, err := ask(ctx, provider, k.rules+outlinePrompt, outlineSchema, k, func(o outline) error { return checkOutline(o, brief.InScope) })
 	if err != nil {
 		return nil, fmt.Errorf("make plan: milestones and epics: %w", err)

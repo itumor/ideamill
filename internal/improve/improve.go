@@ -69,6 +69,10 @@ type Proposal struct {
 	Decided *time.Time `json:"decided,omitempty"` // when a person decided; nil while it is proposed
 	Why     string     `json:"why,omitempty"`     // why a person rejected it, in their words
 	Started string     `json:"started,omitempty"` // id of the session that accepting it opened
+
+	// Left has the titles of what the last look at this session found no room for. Only these may come again from the
+	// sources of this proposal. It is empty again once nothing is left.
+	Left []string `json:"left,omitempty"`
 }
 
 //go:embed prompt.md
@@ -79,7 +83,7 @@ const schema = `{"type": "object", "additionalProperties": false, "required": ["
 "type": "object", "additionalProperties": false, "required": ["session", "kind", "title", "reason", "use", "size", "sources"], "properties": {
 "session": {"type": "string", "description": "id of the session"},
 "kind": {"type": "string", "enum": ["repair", "finish", "improve", "new"]},
-"title": {"type": "string", "description": "What to do, in a few words"},
+"title": {"type": "string", "description": "What to do, in a few words. The titles in left of the data are proposals that found no room at an earlier look: give one that is still worth doing again, with exactly its title"},
 "reason": {"type": "string", "description": "Why, from the sources"},
 "use": {"type": "string", "description": "What a person has from it afterwards"},
 "size": {"type": "string", "enum": ["small", "medium", "large"]},
@@ -87,6 +91,17 @@ const schema = `{"type": "object", "additionalProperties": false, "required": ["
 
 type reply struct {
 	Proposals []answer `json:"proposals"`
+}
+
+// asked is the question together with what found no room at an earlier look, so that the model can name it again.
+type asked struct {
+	question
+	Left []leftProposal `json:"left,omitempty"`
+}
+
+type leftProposal struct {
+	Session string `json:"session"`
+	Title   string `json:"title"`
 }
 
 type answer struct {
@@ -162,7 +177,7 @@ func propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessi
 	var prompt bytes.Buffer
 	enc := json.NewEncoder(&prompt)
 	enc.SetEscapeHTML(false) // the model gets the words as they are
-	if err := enc.Encode(question); err != nil {
+	if err := enc.Encode(asked{question, known.left(question.Sessions)}); err != nil {
 		return nil, fmt.Errorf("encode the data for the model: %w", err)
 	}
 	request := llm.Request{System: rules, Prompt: prompt.String(), Schema: json.RawMessage(schema)}
@@ -218,6 +233,20 @@ func check(r reply) error {
 	return errors.Join(broken...)
 }
 
+// left returns what found no room at the last look at each of the sessions.
+func (c *content) left(sessions []shownSession) []leftProposal {
+	var out []leftProposal
+	for _, sess := range sessions {
+		// Every proposal of a session has the same titles, see add.
+		if i := slices.IndexFunc(c.Proposals, func(p Proposal) bool { return p.Session == sess.ID }); i >= 0 {
+			for _, title := range c.Proposals[i].Left {
+				out = append(out, leftProposal{sess.ID, title})
+			}
+		}
+	}
+	return out
+}
+
 // add notes that the model looked at shown and stores the proposals that hold, at most most. It returns those. A session
 // with a proposal that found no room is not done: its news stay news, so that the next look comes to that proposal again.
 func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, error) {
@@ -237,8 +266,7 @@ func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, err
 
 	made := []Proposal{}
 	left := 0                       // proposals without room
-	undone := map[string]bool{}     // sessions that they belong to
-	leftSource := map[string]bool{} // what they rest on, by the key in Looked
+	undone := map[string][]string{} // their titles, by session
 	for _, a := range answers {
 		if len(made)+left == MaxProposals {
 			break
@@ -258,10 +286,7 @@ func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, err
 		}
 		if len(made) == most {
 			left++
-			undone[p.Session] = true
-			for _, s := range p.Sources {
-				leftSource[lookedKey(p.Session, s.ID)] = true
-			}
+			undone[p.Session] = append(undone[p.Session], p.Title)
 			continue
 		}
 		var err error
@@ -272,19 +297,21 @@ func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, err
 		made = append(made, p)
 	}
 
+	looked := map[string]bool{} // sessions
 	for _, it := range shown {
-		if !undone[it.session] {
+		looked[it.session] = true
+		if len(undone[it.session]) == 0 {
 			continue
 		}
+		// Without the new hash it is still news. The first look stays noted, so that what was stored does not come again.
 		key := lookedKey(it.session, it.source.ID)
-		old, ok := before[key]
-		switch {
-		case ok:
-			c.Looked[key] = old
-		case leftSource[key]:
-			delete(c.Looked, key) // as if nobody had looked, or repeats would drop next time what is left now
-		default:
-			c.Looked[key] = looked{First: c.Looks} // without a hash it is still news
+		seen := c.Looked[key]
+		seen.Hash = before[key].Hash
+		c.Looked[key] = seen
+	}
+	for i := range c.Proposals {
+		if p := &c.Proposals[i]; looked[p.Session] {
+			p.Left = undone[p.Session]
 		}
 	}
 	return made, nil
@@ -292,18 +319,18 @@ func (c *content) add(answers []answer, shown []item, most int) ([]Proposal, err
 
 // repeats reports whether p is the old proposal again, whatever was decided about that. It is the same one if it has
 // the same title, or from an earlier look the same kind and a common source: a model finds new words for an old thought.
-// Only a source that nobody had looked at when the old one was made brings it back. A source of the old one can count as
-// that if another proposal from it found no room, see add. That lets the other one in, but not the same title.
+// Only a source that nobody had looked at when the old one was made brings it back. What found no room beside the old one
+// is no repetition, but only with the title that it had then: other words could as well mean the old one.
 func (c *content) repeats(p, old Proposal) bool {
 	if p.Session != old.Session {
 		return false
 	}
-	sameTitle := strings.EqualFold(p.Title, old.Title)
-	same := sameTitle
+	same := strings.EqualFold(p.Title, old.Title)
 	if !same && p.Look != old.Look && p.Kind == old.Kind {
-		same = slices.ContainsFunc(p.Sources, func(s Source) bool { return slices.Contains(old.Sources, s) })
+		same = slices.ContainsFunc(p.Sources, func(s Source) bool { return slices.Contains(old.Sources, s) }) &&
+			!slices.ContainsFunc(old.Left, func(title string) bool { return strings.EqualFold(p.Title, title) })
 	}
 	return same && !slices.ContainsFunc(p.Sources, func(s Source) bool {
-		return c.Looked[lookedKey(p.Session, s.ID)].First > old.Look && !(sameTitle && slices.Contains(old.Sources, s))
+		return c.Looked[lookedKey(p.Session, s.ID)].First > old.Look
 	})
 }
