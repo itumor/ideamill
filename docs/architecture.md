@@ -336,6 +336,8 @@ type Spec struct {
 	Last         int           `json:"last"` // the highest number given, also to a requirement that is gone
 	Requirements []Requirement `json:"requirements"`
 	Design       *Design       `json:"design,omitempty"` // see "Writing the design"; without one it is left out of the JSON and of the hash
+
+	Sizes map[string]string `json:"sizes,omitempty"` // key of a ticket -> small, medium, large; left out like Design if there is none
 }
 
 type Requirement struct {
@@ -404,13 +406,14 @@ type DesignSkip struct{ Topic, Why string } // JSON: topic, why; a topic that do
   for a plan that is made anew, and drops the entry of the old plan. References to criteria that are gone go away, then requirements
   without any criterion, and `Complete` adds what is new. So a criterion that is reworded and stood alone gets a requirement with a new number;
   all others keep theirs. A scenario that loses its last criterion stays while its requirement has another one, and `CheckSpec` reports it.
-  The design stays and gets the depth that the changed plan needs.
+  The design stays and gets the depth that the changed plan needs. So do the sizes of the tickets that are still there.
 - **`plan.ReplaceSpec(plan, old, next, lastScenarios)`** takes over what a person edited. `last` never falls below a number that was given.
   A requirement or a scenario gets a new number if its own is missing, wrong or doubled, or belonged to one that is gone; the scenarios of a
   requirement with a new number follow it. A number above 1,000,000 is refused, unless one that high was given already.
 - **`plan.LastScenarios(known, spec)`** adds the scenarios of a specification to the highest numbers known so far. The server keeps the result in
   `last_scenarios` of the session, because a specification does not know the scenarios that were taken out.
 - **`plan.HashSpec(spec)`** is the `spec_sha256`.
+- **`spec.RequirementsOf(ticket)`** returns the requirements that a ticket builds: those with a scenario that carries one of its criteria.
 - **`plan.Split`** is the rule that takes a criterion apart into one condition and one result. `internal/openspec` uses the same one.
 
 `session` imports `plan`; `plan` therefore takes the parts of the brief that it needs as a type of its own, `plan.Input`:
@@ -641,6 +644,8 @@ their requirements in `existing`, and says in `change` what happens to one of th
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
 - **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
   confirmed decision in `from`.
+- **Sizes** of all tickets of the epic come with the same answer and stand in `sizes`. A size that is missing or unknown refuses nothing, and
+  the ticket keeps the one that it had. An epic without an open criterion is not asked, so its sizes stay.
 - **Evidence and specifications of a private repo** go to the model only while `allowed` is set for it.
 - **Existing requirements** are in the same one question for the epic, those that share the most words with it first, at most 60,000 bytes.
   One that a requirement of the plan changes already is not offered again. `existing.md` and the fields for a change join the rules and the schema only then.
@@ -788,6 +793,33 @@ imports nothing of Ideamill. `Publish` works in this order: labels, epics, ticke
 - **Texts of models** become one line each, with Markdown and HTML escaped. A zero-width space breaks mentions (`@name`) and
   references (`#1`, `GH-1`, addresses of issues), so nobody is notified and no closing word has an effect.
 
+### The text of an issue
+
+Every ticket has Goal, What to build, Done when, Tests, Not in this ticket, Waits for, Looks like and Assumptions, each only if it has content;
+an epic has Goal and Milestone. Without a specification that is all, and Assumptions has every assumption of the brief. If the plan has an
+entry in `specs`, `internal/tracker/alone.go` writes the issue so that somebody who sees only the issue can build it:
+
+| Part | Content |
+|---|---|
+| Requirements | Number, name, text and scenarios of `RequirementsOf` the ticket, and what happens to one that the repo has already. Scenarios that only other tickets carry are named by number |
+| Context | The current state of the design, and the evidence with file, line and commit: what the texts of this issue name or what is about the ticket, and the proofs for its assumptions |
+| Guidance | The decisions and the parts of the design that concern the ticket; the proposed architecture stands in every ticket |
+| Security | Its requirements of the kind `security` or `privacy`, and what the design says about it |
+| Assumptions | Only those that its requirements name in `from`, with the state from `checks`: confirmed, refuted, unknown or not checked |
+| Open questions | `open` of the ticket |
+| Definition of done | The same for all: all criteria hold, the named tests pass, documents that became wrong are corrected, nothing outside the scope changed |
+
+- **What concerns a ticket** is found by words, without a model: a text belongs to the ticket with which it shares the most words that not all
+  tickets have, to those that come at least half as near, and to every ticket if it fits none.
+- **Only code of the repo that is published to** is shown. If the design was written with the code of another repo, its evidence and its
+  current state are left out.
+- **The commit** is the one of `design_code`. A proof stores none, so the issue has the SHA-256 of the file instead, unless the evidence of the
+  design has the same place.
+- **Too long.** If a text is longer than the tracker allows, Guidance is left out, then Context too, and the part "Left out" says so. Nothing else
+  is ever cut: if that is not enough, `Publish` refuses the plan before any call.
+- **Epics** name number and name of their requirements, and under "Not in this epic" what `out_of_scope` of the brief says and what all
+  tickets of the epic leave out.
+
 ### GitLab
 
 `tracker/gitlab` uses the [REST API v4](reference/gitlab-api.md) of GitLab.com or of a server of one's own. No call was tried on a real server yet.
@@ -836,7 +868,8 @@ func Key(repo string, number int) string // KEY of an issue, see reference/proof
 ```
 
 The release is the second approval: without it no ticket gets a label that starts a factory. `ReleaseRequest` has the hash of the plan,
-the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`. Epics are never released.
+the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`, with the sizes of the specification, as
+the page shows it. Epics are never released.
 
 - **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
   repo is the one shown and on GitHub, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
@@ -1149,8 +1182,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 `spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.
 
 In the answer of `readiness`, `problems` is what `plan.Check` finds: `{key, text}`. Each of them is an error that blocks the approval, but
-not saving. `scores` has `{key, score, result, problems}` of `readiness.Check` for each ticket, in the order of the plan; these problems
-are only warnings. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
+not saving. `scores` has `{key, score, result, problems}` of `readiness.CheckSized` for each ticket, in the order of the plan; these problems
+are only warnings. `CheckSized` is `readiness.Check`, and a ticket of the size `large` also loses the points for `build`, with a text that says
+how to split it, so it is not `ready` and cannot be released. `waves` holds the keys of the tickets in the waves of `plan.Order` and is empty while errors allow no order. The page
 draws and approves the plan of this answer. `approve` checks both hashes and the errors again under the lock of the session.
 
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After

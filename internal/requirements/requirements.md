@@ -46,3 +46,12 @@ yours was refused, the reason stands behind the object. Correct exactly that and
   name" becomes WHEN "somebody opens the list of plants" THEN "each plant in it has a name".
 - `of`: the criteria that the scenario carries.
 - `test`: in one short sentence, how somebody checks it.
+
+# The size of a ticket
+
+`sizes` has one entry for each of `tickets`, also for those without an entry in `criteria`: the key of the `ticket` and its
+`size`. Judge the work for somebody who has only this ticket and the repo.
+
+- `small`: one change in one place.
+- `medium`: several places that belong together, and still one change that a person can review at once.
+- `large`: too much for that, or several things that could be merged one after the other. Such a ticket should be split.

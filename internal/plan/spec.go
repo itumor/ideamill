@@ -24,6 +24,31 @@ type Spec struct {
 
 	// Design is nil if there is none. It is left out of the JSON then, so that the hash of such a specification stays.
 	Design *Design `json:"design,omitempty"`
+
+	// Sizes has one of the sizes below by the key of a ticket. A ticket without an entry has no known size. Like Design
+	// it is left out of the JSON if there is none.
+	Sizes map[string]string `json:"sizes,omitempty"`
+}
+
+// The sizes of a ticket. A large one should be split.
+const (
+	SizeSmall  = "small"
+	SizeMedium = "medium"
+	SizeLarge  = "large"
+)
+
+// IsSize reports whether the size is one of the three.
+func IsSize(size string) bool { return size == SizeSmall || size == SizeMedium || size == SizeLarge }
+
+// RequirementsOf returns the requirements that a ticket builds: those with a scenario that carries one of its criteria.
+func (s Spec) RequirementsOf(ticket string) []Requirement {
+	var found []Requirement
+	for _, r := range s.Requirements {
+		if slices.ContainsFunc(r.Scenarios, func(one Scenario) bool { return one.IsOf(ticket) }) {
+			found = append(found, r)
+		}
+	}
+	return found
 }
 
 // Requirement is one thing that the system has to do or to be.
@@ -85,6 +110,11 @@ type Scenario struct {
 	Of    []Criterion `json:"of"`    // the criteria that it carries
 	Test  string      `json:"test"`  // how it is checked
 	Plain bool        `json:"plain"` // Go wrote it without a model
+}
+
+// IsOf reports whether the scenario carries a criterion of the ticket.
+func (s Scenario) IsOf(ticket string) bool {
+	return slices.ContainsFunc(s.Of, func(c Criterion) bool { return c.Ticket == ticket })
 }
 
 // Criterion is one acceptance criterion of a ticket.

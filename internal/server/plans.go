@@ -287,7 +287,7 @@ func reportOn(v *session.Session) planReport {
 		Scores: []ticketScore{}, Waves: [][]string{},
 	}
 	for _, t := range v.Plan.Tickets {
-		report.Scores = append(report.Scores, ticketScore{t.Key, readiness.Check(t, v.Plan.Tickets)})
+		report.Scores = append(report.Scores, ticketScore{t.Key, scoreOf(v, t)})
 	}
 	// Whatever makes the order impossible is one of the problems already.
 	waves, _ := plan.Order(*v.Plan)
@@ -299,6 +299,12 @@ func reportOn(v *session.Session) planReport {
 		report.Waves = append(report.Waves, keys)
 	}
 	return report
+}
+
+// scoreOf is the readiness of a ticket of the present plan, with its size if the specification has one. The page and
+// the release both use it, so that no ticket is ready for only one of them.
+func scoreOf(v *session.Session, t plan.Ticket) readiness.Result {
+	return readiness.CheckSized(t, v.Plan.Tickets, v.Specs[planHash(v)])
 }
 
 func problemsOf(v *session.Session) []plan.Problem {
