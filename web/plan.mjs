@@ -1,6 +1,6 @@
 // The plan in the page: milestones, epics and tickets with their scores, the order of the
 // work, and the approval. The person edits a draft; only the saved plan can be approved.
-import { approvePlan, makePlan, readReadiness, readSession, savePlan } from "./sessions.mjs";
+import { approvePlan, makePlan, readOpenSpec, readReadiness, readSession, savePlan } from "./sessions.mjs";
 
 // The changes of a plan. They work on the plan they get and need no page.
 
@@ -110,6 +110,16 @@ function makeList(tag, items) {
   const list = make(tag);
   list.append(...items.map((item) => make("li", item, "said")));
   return list;
+}
+
+// saveFile gives the blob to the browser as a download.
+function saveFile(blob, name) {
+  const link = make("a");
+  const address = URL.createObjectURL(blob);
+  link.setAttribute("href", address);
+  link.setAttribute("download", name);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(address), 10_000); // the browser reads it after the click
 }
 
 // startPlan connects the controls. changed gets each session that a call returns while that
@@ -281,6 +291,21 @@ export function startPlan(changed) {
     work("Ideamill is storing the approval.", "", (id) => approvePlan(id, state.report.plan_sha256));
   }
 
+  // download gets the files of the saved plan, so the edits have to be saved first.
+  function download() {
+    const state = stateOf(shown.id);
+    if (!state.report || state.working) return;
+    if (isDirty(state)) {
+      Object.assign(state, { problem: "Save your changes first, then download the files.", done: "" });
+      drawState();
+      return;
+    }
+    work("Ideamill is making the files.", "", async (id) => {
+      saveFile(await readOpenSpec(id), `ideamill-${id}.zip`);
+      state.done = "The OpenSpec files are downloaded. Unpack them in the folder of your repo.";
+    });
+  }
+
   function drop() {
     const state = stateOf(shown.id);
     if (state.working || !window.confirm("Drop all changes that you did not save?")) return;
@@ -320,7 +345,7 @@ export function startPlan(changed) {
     write("plan-working", working || (state.loading && !report ? "Ideamill is reading the plan." : done));
     write("plan-problem", [problem, keyProblem].filter(Boolean).join(" "));
     write("plan-state", report ? stateText(state, dirty) : "");
-    for (const id of ["plan-make", "plan-save", "plan-approve", "plan-drop"]) {
+    for (const id of ["plan-make", "plan-save", "plan-approve", "plan-openspec", "plan-drop"]) {
       if (working) $(id).setAttribute("aria-disabled", "true"); // stays enabled for the focus
       else $(id).removeAttribute("aria-disabled");
     }
@@ -626,6 +651,7 @@ export function startPlan(changed) {
   $("plan-make").addEventListener("click", askForPlan);
   $("plan-save").addEventListener("click", save);
   $("plan-approve").addEventListener("click", approve);
+  $("plan-openspec").addEventListener("click", download);
   $("plan-drop").addEventListener("click", drop);
   $("plan-load").addEventListener("click", () => {
     $("plan-title").focus(); // the button goes away

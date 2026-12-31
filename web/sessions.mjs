@@ -33,6 +33,9 @@ export const savePlan = (id, plan, hash) => call("PUT", `${path(id)}/plan?${new 
 export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
 export const approvePlan = (id, hash) => call("POST", `${path(id)}/approve`, { plan_sha256: hash });
 
+// readOpenSpec returns the saved plan as a Blob: a ZIP archive with OpenSpec files.
+export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {}, (response) => response.blob());
+
 // publishPlan creates the issues of the plan with that hash in the repo, which can take minutes,
 // or only says what it would create. It returns the lists, the repo and whether it is public.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
@@ -63,8 +66,8 @@ function call(method, url, body, signal) {
 }
 
 // request returns the answer. The message of its error is a sentence for the person, and
-// its status is the one of the answer.
-async function request(method, url, more = {}) {
+// its status is the one of the answer. read takes the content out of a good answer; an error is always JSON.
+async function request(method, url, more = {}, read = (response) => response.json()) {
   if (isBareFile()) throw new Error("Start Ideamill and open the address that it prints: this page is only a file.");
   let response;
   try {
@@ -74,7 +77,7 @@ async function request(method, url, more = {}) {
   }
   let answer;
   try {
-    answer = await response.json();
+    answer = await (response.ok ? read(response) : response.json());
   } catch (cause) {
     throw new Error("Load the page again: the answer of Ideamill cannot be read.", { cause });
   }
