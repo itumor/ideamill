@@ -1,6 +1,6 @@
 // Giving tickets to Proofmill in the page. This is the second approval: below a published plan
 // the person chooses among the tickets that are ready, and the others show what is missing.
-import { isGitLab, issueAddress, nameOf } from "./plan.mjs";
+import { isOnGitHub, issueAddress, issueName, nameOf } from "./plan.mjs";
 import { readReadiness, readSession, releaseTickets } from "./sessions.mjs";
 
 // offerOf splits the tickets of a plan into those that can be chosen and those that show what
@@ -76,8 +76,8 @@ export function startRelease(changed) {
   }
 
   const isOpen = (id) => shown?.id === id;
-  // Proofmill works only with GitHub, so a project on GitLab gets no offer.
-  const isPublished = (session) => Boolean(session?.plan) && session.stage === "published" && !isGitLab(session.repo);
+  // Proofmill works only with GitHub, so a project on GitLab or in Jira gets no offer.
+  const isPublished = (session) => Boolean(session?.plan) && session.stage === "published" && isOnGitHub(session.repo);
 
   // offerFor returns the offer if it belongs to the present plan and repo.
   function offerFor(session) {
@@ -214,7 +214,7 @@ export function startRelease(changed) {
     const issue = shown.issues?.[key];
     const address = issueAddress(issue);
     if (!address) return item;
-    const link = make("a", `issue #${issue.number}`);
+    const link = make("a", `issue ${issueName(issue)}`);
     link.setAttribute("href", address);
     link.setAttribute("target", "_blank"); // the page can hold edits that nobody saved
     link.setAttribute("rel", "noopener noreferrer");

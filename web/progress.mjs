@@ -1,6 +1,6 @@
 // What became of the published tickets. The page asks when a session is opened and every 5 minutes
 // while it is open. When GitHub does not answer, the last known states stay with their time.
-import { isGitLab, issueAddress, nameOf } from "./plan.mjs";
+import { isOnGitHub, issueAddress, issueName, nameOf } from "./plan.mjs";
 import { lookAtProgress } from "./sessions.mjs";
 
 export const lookEvery = 5 * 60 * 1000;
@@ -19,9 +19,9 @@ const entry = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefin
 const plannedKeys = ({ plan }) => (plan ? [...plan.epics, ...plan.tickets].map(({ key }) => key) : []);
 
 // numbersOf returns the published issues of the present plan as one text, "" without any.
-// The progress is read only from GitHub, so a project on GitLab has none to look at.
+// The progress is read only from GitHub, so a project on GitLab or in Jira has none to look at.
 function numbersOf(session) {
-  if (isGitLab(session.repo)) return "";
+  if (!isOnGitHub(session.repo)) return "";
   const found = plannedKeys(session).map((key) => [key, entry(session.issues, key)?.number]).filter(([, number]) => number > 0);
   return found.length ? JSON.stringify([session.repo, found]) : "";
 }
@@ -49,7 +49,7 @@ export function overviewOf({ plan, issues, doubles }, progress) {
   const linkTo = (key) => {
     const issue = entry(issues, key);
     const address = issueAddress(issue);
-    return address ? { text: `issue #${issue.number}`, address } : null;
+    return address ? { text: `issue ${issueName(issue)}`, address } : null;
   };
   const ticketOf = (ticket) => {
     const issue = entry(issues, ticket.key);

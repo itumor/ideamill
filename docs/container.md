@@ -12,6 +12,8 @@ export ANTHROPIC_API_KEY=...            # your key
 export IDEAMILL_MODEL=...               # the name of a model
 export IDEAMILL_GITHUB_TOKEN=...        # to publish tickets and to read private repos
 export IDEAMILL_GITLAB_TOKEN=...        # only to publish to GitLab
+export IDEAMILL_JIRA_TOKEN=...          # only to publish to Jira: email:token for Cloud, a personal access token for Data Center
+export IDEAMILL_JIRA_URL=...            # only to publish to Jira: its address, such as https://example.atlassian.net
 docker compose up
 ```
 
@@ -38,6 +40,8 @@ services:
       - ./gitlab-ca.pem:/gitlab-ca.pem:ro
 ```
 
+A Jira server with a private certificate works the same way with `IDEAMILL_JIRA_CA`.
+
 The settings can also stand in a file `.env` beside `compose.yaml`. Git and the image leave it out.
 
 Open <http://localhost:8480>. Use `localhost`, not `127.0.0.1`: Ideamill refuses names that it does not know, and inside the container it
@@ -54,7 +58,7 @@ The faster way on a Mac is `whisper-server` from Homebrew together with `ideamil
 
 ## Check the parts
 
-`ideamill doctor` checks model, speech, GitHub and the data folder, but not GitLab, and says for each what to do. It ends with 1 if one needs
+`ideamill doctor` checks model, speech, GitHub and the data folder, but not GitLab and Jira, and says for each what to do. It ends with 1 if one needs
 something, and never shows a key. While Ideamill runs:
 
 ```bash

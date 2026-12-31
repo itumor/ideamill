@@ -61,7 +61,7 @@ func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 	}
 	request := tracker.ReleaseRequest{Hash: in.Hash, Repo: in.Repo, Keys: in.Keys, Ready: readyTickets(sess.Plan)}
 	if err := tracker.CheckRelease(sess, request); err != nil {
-		writeReleaseError(w, in.Repo, err)
+		writeReleaseError(w, sess.Repo, err)
 		return
 	}
 	client, err := s.openPublisher()
@@ -121,7 +121,7 @@ func writeReleaseError(w http.ResponseWriter, repo string, err error) {
 	case errors.Is(err, tracker.ErrNotPublished), errors.Is(err, tracker.ErrNotApproved):
 		status, sentence = http.StatusConflict, "Approve and publish the plan first: only tickets of a published plan can be built."
 	case errors.Is(err, tracker.ErrNoProofmill):
-		status, sentence = http.StatusConflict, "Hand over the tickets in another way: Proofmill works only with GitHub, and this session is on GitLab."
+		status, sentence = http.StatusConflict, "Hand over the tickets in another way: Proofmill works only with GitHub, and this session is on "+placeOf(repo).name+"."
 	case errors.Is(err, tracker.ErrNotShown):
 		status, sentence = http.StatusConflict, "Look at the plan and the repo again, then choose the tickets: they are not the ones that the page showed."
 	case errors.Is(err, tracker.ErrBusy):

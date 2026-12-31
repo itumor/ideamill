@@ -23,7 +23,7 @@ func init() {
 }
 
 // readRepo reads a repo, makes it the repo of the session and stores what was read. If
-// the repo cannot be read, the session stays as it is. A project on GitLab is only chosen.
+// the repo cannot be read, the session stays as it is. A project on GitLab or in Jira is only chosen.
 func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Repo string `json:"repo"`
@@ -50,7 +50,7 @@ func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
-	if issue.IsGitLab(in.Repo) {
+	if issue.IsGitLab(in.Repo) || issue.IsJira(in.Repo) {
 		s.chooseProject(w, store, id, in.Repo)
 		return
 	}

@@ -118,6 +118,8 @@ func readConfig(command string, args []string, getenv func(string) string, out i
 	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
 	setting(&cfg.GitLabURL, "gitlab-url", "IDEAMILL_GITLAB_URL", "", "`address` of the GitLab server; empty means https://gitlab.com")
 	setting(&cfg.GitLabCA, "gitlab-ca", "IDEAMILL_GITLAB_CA", "", "`file` in the format PEM with a private certificate of the GitLab server")
+	setting(&cfg.JiraURL, "jira-url", "IDEAMILL_JIRA_URL", "", "`address` of the Jira server, such as https://example.atlassian.net; empty means no Jira")
+	setting(&cfg.JiraCA, "jira-ca", "IDEAMILL_JIRA_CA", "", "`file` in the format PEM with a private certificate of the Jira server")
 	const remoteEnv = "IDEAMILL_WHISPER_REMOTE"
 	remote := false
 	if v := getenv(remoteEnv); v != "" {

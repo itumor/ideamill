@@ -13,7 +13,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- readiness  score of a ticket, no model
                                  |-- openspec   specification files
                                  |-- speech     audio -> text                  --> whisper.cpp server
-                                 |-- tracker    read a repo, publish, read back --> GitHub, GitLab
+                                 |-- tracker    read a repo, publish, read back --> GitHub, GitLab, Jira
                                  `-- improve    results -> proposals           --> llm
 ```
 
@@ -43,7 +43,7 @@ type Session struct {
 	Title     string    `json:"title"`
 	Stage     string    `json:"stage"`
 	Mode      string    `json:"mode"`            // guided, assisted, autonomous
-	Repo      string    `json:"repo,omitempty"`  // owner/name on GitHub, host/group/project on GitLab
+	Repo      string    `json:"repo,omitempty"`  // owner/name on GitHub, host/group/project on GitLab, jira:host/KEY in Jira
 	Archived  bool      `json:"archived,omitempty"`
 	Created   time.Time `json:"created"`
 	Updated   time.Time `json:"updated"`
@@ -155,7 +155,7 @@ type Fact struct{ What, File string }                               // JSON: wha
 type Issue struct {
 	Repo    string `json:"repo"`
 	Number  int    `json:"number"` // 0 while nobody knows whether the issue was created
-	ID      int64  `json:"id"`     // links need it; not the number on GitHub, the number again on GitLab
+	ID      int64  `json:"id"`     // links need it; not the number on GitHub, the number again on GitLab and in Jira
 	Hash    string `json:"sha256"` // of the title and body that Ideamill wrote last
 	Sending string `json:"sending_sha256,omitempty"` // of a text that is being written; stored before it is sent
 }
@@ -457,7 +457,7 @@ type Session struct {
 }
 ```
 
-`Client` is the interface that `*github.Client` and `*gitlab.Client` share. The types and kinds of errors in it are in `tracker/issue`, which
+`Client` is the interface that `*github.Client`, `*gitlab.Client` and `*jira.Client` share. The types and kinds of errors in it are in `tracker/issue`, which
 imports nothing of Ideamill. `Publish` works in this order: labels, epics, tickets in the waves of
 `plan.Order`, sub-issues, "blocked by", and at the end the stage `published`.
 
@@ -465,7 +465,7 @@ imports nothing of Ideamill. `Publish` works in this order: labels, epics, ticke
   refused when stored issues belong to another repo, or while the same session is being published. If the plan or the repo changes
   while `Publish` runs, the stage stays as it is and `ErrChanged` comes back.
 - **Exactly once.** Every issue ends with the line `<!-- ideamill:<session>:<key> -->`. The stored number is used first, then that last
-  line in issues that the owner of the token wrote. A number is on the disk before the next call. The lock of the session is not held
+  line in issues that the owner of the token wrote. Jira keeps the line beside the text, see below. A number is on the disk before the next call. The lock of the session is not held
   during a call. Existing links are read before links are added. After an error, call `Publish` again: it goes on where it stopped.
 - **Texts of people stay.** An issue is updated only if its title and body still have the hash `sha256` or `sending_sha256`, line
   endings aside. It is read again right before the update. Other issues are named in the result as edited.
@@ -502,6 +502,28 @@ imports nothing of Ideamill. `Publish` works in this order: labels, epics, ticke
 - **Who can read it.** Only the visibility `public` counts as public. `internal` does not.
 - A project is only chosen: its files and issues are not read for the interview. It is never released to Proofmill.
 
+### Jira
+
+`tracker/jira` uses the [REST API](reference/jira-api.md) of Jira Cloud (version 3) and of Jira Data Center (version 2). `deploymentType`
+in `serverInfo` tells the two apart. No call was tried on a real server yet.
+
+- **The name.** A project is written `jira:host/KEY`, such as `jira:example.atlassian.net/SHOP`; the host, with its port and path if there
+  are any, is that of `--jira-url`. `issue.IsJira` holds the rule. No name of a repo on GitHub or GitLab looks like this. Issues are
+  named `SHOP-12` instead of `#12`.
+- **Epics and tickets** are issues of the types `Epic` and `Task`, or `Story`, or the first other type if there is no `Task`. A ticket gets its
+  epic in the field that the server has for it. One that a person put below another epic stays there and is named as not linked.
+- **"Blocked by"** is a link of the type `Blocks`: the ticket that comes first is sent as `inwardIssue`, the one that waits as `outwardIssue`.
+- **Fields.** `ListIssues` first reads which fields the project wants. If one is required that Ideamill cannot fill, or one that it needs is
+  missing, an `*issue.FieldsError` names it and nothing is written. This holds for a dry run too.
+- **Texts.** The client turns the Markdown of `Publish` into the Atlassian Document Format for Cloud and into wiki markup for Data Center.
+  Signs with a meaning in wiki markup are escaped, and `` `code` `` stays code. The boxes of "Done when" become a plain list.
+- **Exactly once.** The hidden line, and hashes that tell whether a person edited the text, are in the property `ideamill` of the
+  issue. They go out in the same call as the text. The search of Jira can lag behind, so the client also looks at the numbers after the last one.
+- **The token** goes only to the scheme, host and port of `--jira-url`. `email:token` is sent as Basic, for Cloud, and a value without a colon
+  as Bearer, for Data Center. Certificates are always checked; `--jira-ca` adds one.
+- **Who can read it.** The project is asked for once without the token. Only if Jira shows it then, it is public.
+- The status of an issue is never changed. A project is only chosen, as on GitLab, and never released to Proofmill.
+
 ## Release to Proofmill
 
 ```go
@@ -537,7 +559,7 @@ func Look(ctx context.Context, client ProgressClient, s Session) (*session.Sessi
 `Look` reads what became of the published issues of the present plan and stores it in `progress` of the session. It uses only
 `github.Reader`, which cannot write. It lists issues and pull requests together, then reads the timeline of each published issue. An error
 stores nothing, so the last known state stays with its time. A result is also dropped if the repo or a number changed meanwhile.
-A project on GitLab has no progress: `Look` returns `ErrNotOnGitHub` without a call, and the page does not ask.
+A project on GitLab or in Jira has no progress: `Look` returns `ErrNotOnGitHub` without a call, and the page does not ask.
 
 | State | When |
 |---|---|
@@ -606,21 +628,21 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
-| `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
+| `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab or in Jira is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url` or `--jira-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
-| `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
+| `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, approved, problems, scores, waves}`, all about the same plan; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256}`; approves exactly this plan and returns the session. 404 without a plan, 409 if the plan has another hash, 422 if it has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors or no criterion with a condition and a result. See above |
-| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab server, or while it is being published; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 if no criterion has a condition and a result; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
-| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if no criterion has a condition and a result; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
-| `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
+| `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
 | `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
 
@@ -635,12 +657,12 @@ The page shows each proposed change with what is there now and what would be the
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
 proposals that belong to another plan than the saved one.
 
-`publish` reads the repo anew each time: `public` is true if GitHub says `private: false` or GitLab `visibility: public`, and an answer without
+`publish` reads the repo anew each time: `public` is true if GitHub says `private: false` or GitLab `visibility: public`, or if Jira shows the project without a token, and an answer without
 that field is an error. The time
 limit grows with the plan: 5 minutes, and 3 seconds for each label, issue and link. The call ends when the browser goes away. The page shows the
 dry run first, says who can read the text, and creates nothing before it has shown both for the present plan and repo. While it works it reads
 the session every 2 seconds; an issue with a number is done, and a ticket that was left out is not counted. For each double the dry run shows
-"looks like #12" with three buttons; after a click the page stores the choice and runs the dry run again. If some issues exist and the stage is not `published`, it offers "Go on", which sends
+"looks like #12", or "looks like SHOP-12", with three buttons; after a click the page stores the choice and runs the dry run again. If some issues exist and the stage is not `published`, it offers "Go on", which sends
 the same call again.
 
 The page calls `progress` when a session with published issues is opened, when its publishing ends, and every 5 minutes while it stays open.
@@ -654,8 +676,9 @@ disk; the session keeps its text as a message of the person.
 Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0.0.1:8480`, `IDEAMILL_LISTEN`), `--data`
 (`./data`, `IDEAMILL_DATA`), `--llm` (`claude`, `IDEAMILL_LLM`), `--llm-url`
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--whisper`
-(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`).
-Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
+(`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`),
+`--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`).
+Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `IDEAMILL_JIRA_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
 
@@ -667,10 +690,10 @@ Ollama model whose name ends in `-cloud` or `:cloud` runs at `ollama.com`, so th
 
 `--gitlab-url` is the address of the GitLab server; empty means `https://gitlab.com`. Plain `http` is only allowed to `localhost` or a loopback IP.
 `--gitlab-ca` is a PEM file with the private certificate of that server, trusted beside those of the system. `serve` does not start with an
-address or a file that it cannot use.
+address or a file that it cannot use. `--jira-url` and `--jira-ca` are the same for the Jira server, but an empty address means that there is none.
 
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It does not check GitLab. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab and Jira. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 

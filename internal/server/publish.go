@@ -81,11 +81,9 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 		writePublishError(w, in.Repo, err)
 		return
 	}
-	if issue.IsGitLab(in.Repo) {
-		if problem := s.otherGitLab(in.Repo); problem != "" {
-			writeError(w, http.StatusConflict, problem)
-			return
-		}
+	if problem := s.otherServer(in.Repo); problem != "" {
+		writeError(w, http.StatusConflict, problem)
+		return
 	}
 	client, err := s.openTracker(in.Repo)
 	if err != nil {
@@ -167,6 +165,7 @@ func publishLimit(p plan.Plan) time.Duration {
 func writePublishError(w http.ResponseWriter, repo string, err error) {
 	at := placeOf(repo)
 	var failed *issue.Error
+	var missing *issue.FieldsError
 	called := errors.As(err, &failed)
 	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: publishing stopped. What is on "+at.name+" already is not created twice."
 	switch {
@@ -176,6 +175,9 @@ func writePublishError(w http.ResponseWriter, repo string, err error) {
 	case errors.Is(err, session.ErrNotFound), errors.Is(err, session.ErrBadID):
 		writeSessionError(w, err)
 		return
+	case errors.As(err, &missing):
+		status, sentence = http.StatusUnprocessableEntity, "Ask who runs "+repo+" to change its fields, because Ideamill cannot fill them: "+
+			strings.Join(missing.Fields, "; ")+". Nothing was written."
 	case errors.Is(err, tracker.ErrNotApproved):
 		status, sentence = http.StatusConflict, "Approve the plan first: nothing is published without an approval of exactly this plan."
 	case errors.Is(err, tracker.ErrBusy):
@@ -196,7 +198,7 @@ func writePublishError(w http.ResponseWriter, repo string, err error) {
 		status, sentence = http.StatusServiceUnavailable, "Go on later: "+at.name+" allows no more calls now. What is there already is not created twice."
 	case called && (failed.Status == http.StatusForbidden || failed.Status == http.StatusNotFound):
 		sentence = at.refused(repo)
-	case called && failed.Status == http.StatusGone:
+	case called && failed.Status == http.StatusGone && !at.jira:
 		sentence = "Turn on the issues of " + repo + " in its settings on GitHub: they are turned off."
 	}
 	writeError(w, status, sentence)
