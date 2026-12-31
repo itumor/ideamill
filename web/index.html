@@ -31,6 +31,7 @@
         <button id="new-cancel" type="button">Cancel</button>
       </div>
     </form>
+    <a id="backlog-link" href="#/backlog">Backlog</a>
     <h2 id="sessions-title">Sessions</h2>
     <ul id="sessions"></ul>
     <p id="empty" class="empty" hidden>No sessions yet.</p>
@@ -40,6 +41,39 @@
     <section id="welcome" aria-labelledby="welcome-title">
       <h2 id="welcome-title" tabindex="-1">Say what you want to build</h2>
       <p>Get tickets that people and coding agents can work on.</p>
+    </section>
+    <section id="backlog" aria-labelledby="backlog-title" hidden>
+      <h2 id="backlog-title" tabindex="-1">Backlog</h2>
+      <p id="backlog-help">Proposals for the next steps of all published products. Accepting one opens a new session with it. Nothing is published before you approve the plan there.</p>
+      <button id="backlog-look" type="button" aria-describedby="backlog-look-help">Look for proposals</button>
+      <p id="backlog-look-help" class="empty">The model gets what is new since the last look: what became of the tickets, and the feedback.</p>
+      <p id="backlog-working" role="status"></p>
+      <p id="backlog-problem" role="alert"></p>
+      <div id="backlog-choices">
+        <div>
+          <label for="backlog-sort">Sort by</label>
+          <select id="backlog-sort">
+            <option value="use" selected>Use, the most useful first</option>
+            <option value="size">Size, the smallest first</option>
+          </select>
+        </div>
+        <div>
+          <label for="backlog-repo">Repo</label>
+          <select id="backlog-repo"></select>
+        </div>
+        <div>
+          <label for="backlog-state">Show</label>
+          <select id="backlog-state">
+            <option value="proposed" selected>Not decided</option>
+            <option value="later">Put off</option>
+            <option value="rejected">Rejected</option>
+            <option value="accepted">Accepted</option>
+            <option value="all">All</option>
+          </select>
+        </div>
+      </div>
+      <p id="backlog-none" class="empty" hidden></p>
+      <ul id="backlog-list" aria-labelledby="backlog-title"></ul>
     </section>
     <section id="session" aria-labelledby="session-title" hidden>
       <h2 id="session-title" tabindex="-1"></h2>
@@ -70,6 +104,10 @@
         <p id="repo-working" role="status"></p>
         <p id="repo-problem" role="alert"></p>
         <div id="repo-read"></div>
+      </section>
+      <section id="start" aria-labelledby="start-title" hidden>
+        <h3 id="start-title">What this session starts from</h3>
+        <div id="start-view"></div>
       </section>
       <div class="interview">
         <section aria-labelledby="chat-title">

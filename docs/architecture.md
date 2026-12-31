@@ -21,9 +21,9 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/doctor` checks the parts for `ideamill doctor`. It stands beside the server: it also imports `speech`, and never `server`.
 
-`internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make` and
-`openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from `server.ProviderFor` and
-passes it on.
+`internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make`,
+`requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
+`server.ProviderFor` and passes it on.
 
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
@@ -74,6 +74,7 @@ type Session struct {
 	LastScenarios map[string]int   `json:"last_scenarios"` // R1 -> the highest number that a scenario of it ever had; never nil
 	Feedback  map[string]Feedback  `json:"feedback"` // F1, F2 and so on -> what a person said about the published result; never nil
 	Proposal  map[string][]ProposalEntry `json:"proposal"` // needs, success, depends, impact, alternatives -> its entries; never nil
+	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
 }
 
 // ProposalEntry is one entry of a part, see "The proposal" below. "There is none" is an entry too.
@@ -81,6 +82,19 @@ type ProposalEntry struct {
 	Text   string `json:"text"`
 	WhyNot string `json:"why_not,omitempty"` // only of an alternative
 }
+
+// Start is an accepted proposal as it was when its session was opened. Nothing in it is a word of the person.
+type Start struct {
+	Session string        `json:"session"` // id of the session that the proposal is about
+	Kind    string        `json:"kind"`
+	Title   string        `json:"title"`
+	Reason  string        `json:"reason"`
+	Use     string        `json:"use"`
+	Size    string        `json:"size"`
+	Sources []StartSource `json:"sources"`
+}
+
+type StartSource struct{ Kind, ID, Text string } // JSON: kind, id, text; the text is empty if the old session has lost the source
 
 // Feedback is what a person said about the result, beside what the model made of it.
 type Feedback struct {
@@ -689,7 +703,12 @@ package improve
 func Open(dataDir string) (*Backlog, error)
 func Propose(ctx context.Context, provider llm.Provider, backlog *Backlog, sessions []*session.Session) ([]Proposal, error)
 func (b *Backlog) List() ([]Proposal, error) // the oldest first
-func (b *Backlog) Decide(id, state string) (Proposal, error) // accepted or rejected
+func (b *Backlog) Decide(id, state string) (Proposal, error) // accepted or rejected, without a session and a reason
+func (b *Backlog) Accept(id string, open func(Proposal) (sessionID string, err error)) (Proposal, error)
+func (b *Backlog) Reject(id, why string) (Proposal, error)
+func (b *Backlog) PutOff(id string) (Proposal, error)
+func (b *Backlog) TakeBack(id string) (Proposal, error)
+func StartOf(sess *session.Session, p Proposal) session.Start // with the texts of its sources
 
 type Proposal struct {
 	ID      string     `json:"id"`      // 16 random hex digits
@@ -700,10 +719,12 @@ type Proposal struct {
 	Use     string     `json:"use"`     // what a person has from it afterwards
 	Size    string     `json:"size"`    // small, medium, large
 	Sources []Source   `json:"sources"` // at least one
-	State   string     `json:"state"`   // proposed, accepted, rejected
+	State   string     `json:"state"`   // proposed, accepted, rejected, later
 	Look    int        `json:"look"`    // number of the look at the sources that led to it
 	Created time.Time  `json:"created"`
 	Decided *time.Time `json:"decided,omitempty"`
+	Why     string     `json:"why,omitempty"`     // why a person rejected it, in their words
+	Started string     `json:"started,omitempty"` // id of the session that accepting it opened
 }
 
 type Source struct {
@@ -713,7 +734,7 @@ type Source struct {
 ```
 
 `Propose` looks at the published sessions that are not archived and asks the model once, for at most 5 proposals in all. An answer
-of the wrong form goes back once, as everywhere. No page and no endpoint uses the package yet, and nothing calls it by itself.
+of the wrong form goes back once, as everywhere. Only the button "Look for proposals" of the page calls it; nothing does so by itself.
 
 - **Sources** are tickets that are `merged` or `stuck`, feedback, and items of `in_scope` and `out_of_scope` that no ticket covers.
   Epics are no source. Feedback with an open question waits for its answer.
@@ -729,6 +750,19 @@ of the wrong form goes back once, as everywhere. No page and no endpoint uses th
 - **Stored** in the one file `<data>/backlog/backlog.json`, as safely as a session: a temporary file that is renamed, folder 0700, file 0600.
   It also has the sources that were looked at, with a hash of what they said, so those without a proposal count too. After an error
   nothing is stored. A person can decide while the model works, and can change the decision. Nothing is deleted.
+
+The page "Backlog" at `#/backlog` shows the proposals of all sessions. It asks the server only when it is opened. It sorts by size or by use,
+filters by repo, and shows those that wait for a decision unless the person chooses the rejected, accepted or put off ones.
+
+- **Sorting by use** takes the order of the model, which names the most useful first, and the newest look first: `use` is a text.
+- **Accept** opens one session in the mode `assisted`, with the title of the proposal, the repo of the old session and the proposal in
+  `start`. `start` is in the first write of the file, and `Accept` holds the lock of the backlog meanwhile. So a second click, or a call
+  after a break, finds that session. No model and no tracker is called: the interview, the plan and both approvals follow as usual.
+- **The start is data.** Each round of the interview gives it to the model as `start`, never as a message of the person, so no quote for a
+  decision can come from it. The page shows it above the interview.
+- **Reject** needs a reason of at most 2,000 characters. It is kept in `why`, and later looks give it to the model.
+- **Take back** makes a rejected proposal, or one that was put off, an open one again and drops the reason. A rejected one has to be taken
+  back before it can be accepted or put off. An accepted one stays accepted, because it has a session; that can be archived.
 
 ## OpenSpec files
 
@@ -821,7 +855,11 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `POST /api/sessions/{id}/feedback` | `{text, ticket}`, with an empty `ticket` for the whole, or `{text, answers}` with the number of the feedback whose question the text answers; runs one round, stores the words with what the model made of them and returns the session. 400 without text or with both `ticket` and `answers`; 404 if the plan has no such ticket or the session no such feedback; 409 before the session is published, if that feedback has no open question, or while the model works for this session; 502 if the model fails. An error changes nothing. See above |
 | `PUT /api/sessions/{id}/doubles` | `{plan_sha256, repo, key, number, choice}`; stores what to do with the ticket `key` that looks like the issue `number`: `create`, `leave` or `link`. Returns the session and does not call GitHub. 400 for another choice, 404 without a plan or such a ticket, 409 if the session has another plan or repo, if the ticket has an issue already, or while the session is being published |
-| `GET /api/backlog`, `POST /api/backlog/{id}/{accept\|reject}` | proposals for improvement |
+| `GET /api/backlog` | `{proposals}`, the oldest first. Each is a `Proposal` with the `text` of each of its `sources`, and with `repo` and `session_title` of its session, both empty if that cannot be read |
+| `POST /api/backlog` | `{}`; looks for proposals with `improve.Propose` and returns the same as `GET`. Without news no model is asked. 409 while another look runs, 502 if the model fails, 503 without a model; all of them change nothing |
+| `POST /api/backlog/{id}/accept` | `{}`; opens the session of the proposal and returns the proposal with the id of that session in `started`. A second call returns the same one. 404 without such a proposal, 409 if it is rejected or if its old session is gone. See above |
+| `POST /api/backlog/{id}/reject` | `{reason}`; returns the proposal with the reason in `why`. 400 without a reason or with one of more than 2,000 characters, 404 without such a proposal, 409 if it is accepted |
+| `POST /api/backlog/{id}/later`, `POST /api/backlog/{id}/back` | `{}`; puts the proposal off, or takes a rejection or putting off back, and returns the proposal. 404 without such a proposal, 409 if it is accepted; `later` also if it is rejected |
 
 `plan_sha256` is the SHA-256 of the plan in Go's JSON encoding. The server computes it and the page sends back the one it showed.
 `spec_sha256` is the same for the specification of the plan; a missing list counts as an empty one.

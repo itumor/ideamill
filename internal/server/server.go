@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itumor/ideamill/internal/improve"
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/speech"
@@ -81,6 +82,9 @@ type Server struct {
 
 	storeMu sync.Mutex     // guards store
 	store   *session.Store // use sessions() to get it
+
+	proposalsMu sync.Mutex       // guards proposals
+	proposals   *improve.Backlog // use backlog() to get it
 }
 
 var parts []func(*Server)

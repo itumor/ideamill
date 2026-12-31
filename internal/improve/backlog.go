@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -22,6 +24,12 @@ var (
 	ErrNotFound = errors.New("proposal not found")
 	// ErrBadState means that a person can only accept or reject a proposal.
 	ErrBadState = errors.New("a proposal can only be accepted or rejected")
+	// ErrNoReason means that a proposal was to be rejected without a reason, or with one that is too long.
+	ErrNoReason = fmt.Errorf("a rejected proposal needs a reason of at most %d characters", MaxReason)
+	// ErrRejected means that a rejected proposal has to be taken back before anything else is decided.
+	ErrRejected = errors.New("the proposal is rejected")
+	// ErrAccepted means that the proposal has a session already, so it cannot be decided anew.
+	ErrAccepted = errors.New("the proposal is accepted")
 )
 
 const fileName = "backlog.json"
@@ -79,14 +87,91 @@ func (b *Backlog) Decide(id, state string) (Proposal, error) {
 	if state != StateAccepted && state != StateRejected {
 		return Proposal{}, fmt.Errorf("%w: %.40q", ErrBadState, state)
 	}
+	return b.decide(id, func(p *Proposal) error {
+		p.decided(state, "")
+		return nil
+	})
+}
+
+// Accept lets open make the session of a proposal, or find the one that it has already, and notes the id that open
+// returns. Nobody else decides meanwhile, so two clicks cannot open two sessions. If the program ends between the two
+// steps, the next call comes to open again. open must not call the backlog, because that would wait for itself.
+func (b *Backlog) Accept(id string, open func(Proposal) (sessionID string, err error)) (Proposal, error) {
+	return b.decide(id, func(p *Proposal) error {
+		if p.State == StateRejected {
+			return ErrRejected
+		}
+		started, err := open(*p)
+		if err != nil {
+			return err
+		}
+		if p.State != StateAccepted {
+			p.decided(StateAccepted, "")
+		}
+		p.Started = started
+		return nil
+	})
+}
+
+// Reject keeps the proposal with the reason of the person. Rejecting it again replaces the reason.
+func (b *Backlog) Reject(id, why string) (Proposal, error) {
+	why = strings.TrimSpace(why)
+	if why == "" || utf8.RuneCountInString(why) > MaxReason {
+		return Proposal{}, ErrNoReason
+	}
+	return b.decide(id, func(p *Proposal) error {
+		if p.State == StateAccepted {
+			return ErrAccepted
+		}
+		p.decided(StateRejected, why)
+		return nil
+	})
+}
+
+// PutOff keeps the proposal for later.
+func (b *Backlog) PutOff(id string) (Proposal, error) {
+	return b.decide(id, func(p *Proposal) error {
+		switch p.State {
+		case StateAccepted:
+			return ErrAccepted
+		case StateRejected:
+			return ErrRejected
+		}
+		p.decided(StateLater, "")
+		return nil
+	})
+}
+
+// TakeBack makes a proposal that was rejected or put off an open one again.
+func (b *Backlog) TakeBack(id string) (Proposal, error) {
+	return b.decide(id, func(p *Proposal) error {
+		if p.State == StateAccepted {
+			return ErrAccepted
+		}
+		p.State, p.Why, p.Decided = StateProposed, "", nil
+		return nil
+	})
+}
+
+func (p *Proposal) decided(state, why string) {
+	at := now()
+	p.State, p.Why, p.Decided = state, why, &at
+}
+
+// decide lets edit change one proposal, under the lock, and returns it. After an error nothing is written.
+func (b *Backlog) decide(id string, edit func(*Proposal) error) (Proposal, error) {
+	if !validID(id) {
+		return Proposal{}, fmt.Errorf("%w: %.40q", ErrBadID, id)
+	}
 	var decided Proposal
 	err := b.change(func(c *content) error {
 		i := slices.IndexFunc(c.Proposals, func(p Proposal) bool { return p.ID == id })
 		if i < 0 {
 			return fmt.Errorf("proposal %s: %w", id, ErrNotFound)
 		}
-		at := now()
-		c.Proposals[i].State, c.Proposals[i].Decided = state, &at
+		if err := edit(&c.Proposals[i]); err != nil {
+			return fmt.Errorf("proposal %s: %w", id, err)
+		}
 		decided = c.Proposals[i]
 		return nil
 	})

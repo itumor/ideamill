@@ -8,6 +8,9 @@ export function sessionID(hash) {
 
 export const sessionHash = (id) => `#/s/${id}`;
 
+// backlogHash is the address of the page with the proposals of all sessions.
+export const backlogHash = "#/backlog";
+
 // active leaves out what is archived and keeps the order of the server, the newest first.
 export const active = (sessions) => sessions.filter((s) => !s.archived);
 
@@ -78,6 +81,14 @@ export const bringSpecification = (id, hash, repo) => call("POST", `${path(id)}/
 // chooseDouble stores what to do with a ticket that looks like an old issue, {plan_sha256, repo, key,
 // number, choice}, and returns the session. It writes nothing to GitHub.
 export const chooseDouble = (id, choice) => call("PUT", `${path(id)}/doubles`, choice);
+
+// readBacklog returns {proposals}, the oldest first. Each has the repo and the title of its session beside it.
+export const readBacklog = () => call("GET", "api/backlog");
+// lookForProposals lets the model propose the next steps from what is new, which can take minutes, and returns the same.
+export const lookForProposals = () => call("POST", "api/backlog", {});
+// decideProposal returns the proposal. decision is accept, later or back, or reject with {reason}. After accept,
+// started is the id of the new session; a second accept returns the same one.
+export const decideProposal = (id, decision, more = {}) => call("POST", `api/backlog/${encodeURIComponent(id)}/${decision}`, more);
 
 // transcribe returns {text} for the bytes of a WAV file, which can take minutes. signal gives up.
 export function transcribe(wav, signal) {

@@ -55,6 +55,31 @@ func NewStore(dataDir string) (*Store, error) {
 
 // Create writes a new, empty session in the stage "interview" and returns it.
 func (s *Store) Create(title, mode, repo string) (*Session, error) {
+	return s.create(title, mode, repo, map[string]Start{})
+}
+
+// CreateFrom is Create for a session that begins with the accepted proposal with that id. The start is in the file from
+// the first write on, so there is never such a session that FindStart does not find.
+func (s *Store) CreateFrom(title, mode, repo, proposal string, start Start) (*Session, error) {
+	return s.create(title, mode, repo, map[string]Start{proposal: start})
+}
+
+// FindStart returns the session that began with the proposal, or ErrNotFound. Broken files are left out and named in
+// the error, as in List; the session is not nil if it was found all the same.
+func (s *Store) FindStart(proposal string) (*Session, error) {
+	list, err := s.List()
+	if list == nil {
+		return nil, err
+	}
+	for _, sess := range list {
+		if _, ok := sess.Start[proposal]; ok {
+			return sess, err
+		}
+	}
+	return nil, errors.Join(fmt.Errorf("session of the proposal %.40q: %w", proposal, ErrNotFound), err)
+}
+
+func (s *Store) create(title, mode, repo string, start map[string]Start) (*Session, error) {
 	id, err := newID()
 	if err != nil {
 		return nil, err
@@ -98,6 +123,7 @@ func (s *Store) Create(title, mode, repo string) (*Session, error) {
 		LastScenarios:  map[string]int{},
 		Feedback:       map[string]Feedback{},
 		Proposal:       map[string][]ProposalEntry{},
+		Start:          start,
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err

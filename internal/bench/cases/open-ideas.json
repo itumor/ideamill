@@ -211,6 +211,343 @@
     {
       "remove": [],
       "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Ideas in the list",
+          "kind": "functional",
+          "text": "When Ideamill opens, its list SHALL show the ideas that have an unanswered question in their last round and no brief.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Question in the last round",
+              "given": [
+                "the last round of an idea has 1 unanswered question"
+              ],
+              "when": [
+                "Ideamill opens"
+              ],
+              "then": [
+                "the list shows that idea"
+              ],
+              "of": [
+                {
+                  "ticket": "open-ideas-on-start",
+                  "text": "Opening Ideamill with one idea whose last round has 1 unanswered question shows that idea in the list: yes/no"
+                }
+              ],
+              "test": "A page test opens Ideamill with one such idea."
+            },
+            {
+              "name": "No question left",
+              "given": [
+                "the last round of an idea has 0 unanswered questions"
+              ],
+              "when": [
+                "Ideamill opens"
+              ],
+              "then": [
+                "the list has no entry for that idea"
+              ],
+              "of": [
+                {
+                  "ticket": "open-ideas-on-start",
+                  "text": "Opening Ideamill with one idea whose last round has 0 unanswered questions shows no entry for it: yes/no"
+                }
+              ],
+              "test": "A page test opens Ideamill with one such idea."
+            },
+            {
+              "name": "Question only in an earlier round",
+              "given": [
+                "an earlier round of an idea has an unanswered question",
+                "the last round of that idea has none"
+              ],
+              "when": [
+                "somebody looks at the list"
+              ],
+              "then": [
+                "that idea is not in it"
+              ],
+              "of": [
+                {
+                  "ticket": "open-ideas-on-start",
+                  "text": "An idea with an unanswered question in an earlier round but none in its last round is not listed: yes/no"
+                }
+              ],
+              "test": "A table test of the rule for open ideas has this case."
+            },
+            {
+              "name": "Brief was made",
+              "given": [
+                "a brief was made for an idea",
+                "that idea has an unanswered question"
+              ],
+              "when": [
+                "somebody looks at the list"
+              ],
+              "then": [
+                "that idea is not in it"
+              ],
+              "of": [
+                {
+                  "ticket": "open-ideas-on-start",
+                  "text": "An idea for which a brief was made is not listed even if it has an unanswered question: yes/no"
+                }
+              ],
+              "test": "A table test of the rule for open ideas has this case."
+            },
+            {
+              "name": "No open ideas",
+              "given": [
+                "there are 0 open ideas"
+              ],
+              "when": [
+                "Ideamill opens"
+              ],
+              "then": [
+                "the list has 0 entries"
+              ],
+              "of": [
+                {
+                  "ticket": "open-ideas-on-start",
+                  "text": "Opening Ideamill with 0 open ideas shows 0 entries in the list: yes/no"
+                }
+              ],
+              "test": "A page test opens Ideamill without an open idea."
+            }
+          ]
+        },
+        {
+          "name": "Oldest idea first",
+          "kind": "functional",
+          "text": "The list SHALL show the open ideas in the order of their start date, with the oldest at the top.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Three ideas",
+              "given": [
+                "three open ideas have the start dates 2026-03-02, 2026-01-15, 2026-02-10"
+              ],
+              "when": [
+                "somebody looks at the list"
+              ],
+              "then": [
+                "the start dates from top to bottom are 2026-01-15, 2026-02-10, 2026-03-02"
+              ],
+              "of": [
+                {
+                  "ticket": "oldest-first-order",
+                  "text": "Three open ideas with start dates 2026-03-02, 2026-01-15, 2026-02-10 appear top to bottom as 2026-01-15, 2026-02-10, 2026-03-02: yes/no"
+                }
+              ],
+              "test": "A test sorts three ideas that are stored in mixed order."
+            },
+            {
+              "name": "Reload",
+              "given": [],
+              "when": [
+                "somebody reloads Ideamill"
+              ],
+              "then": [
+                "the list has the same order as before"
+              ],
+              "of": [
+                {
+                  "ticket": "oldest-first-order",
+                  "text": "Reloading Ideamill shows the same order: yes/no"
+                }
+              ],
+              "test": "A page test compares the order before and after a reload."
+            },
+            {
+              "name": "Other start date",
+              "given": [],
+              "when": [
+                "the start date of one idea is changed to 2026-01-01"
+              ],
+              "then": [
+                "that idea moves to the top of the list"
+              ],
+              "of": [
+                {
+                  "ticket": "oldest-first-order",
+                  "text": "Changing one idea's start date to 2026-01-01 moves it to the top of the list: yes/no"
+                }
+              ],
+              "test": "A test changes the start date of one of three ideas and reads the order."
+            }
+          ]
+        },
+        {
+          "name": "Start date in each entry",
+          "kind": "functional",
+          "text": "Each entry of the list SHALL show the start date of its idea.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Entry with its date",
+              "given": [],
+              "when": [
+                "somebody looks at an entry of the list"
+              ],
+              "then": [
+                "the entry shows its start date"
+              ],
+              "of": [
+                {
+                  "ticket": "oldest-first-order",
+                  "text": "Each entry shows its start date: yes/no"
+                }
+              ],
+              "test": "A page test reads the date in each entry."
+            }
+          ]
+        },
+        {
+          "name": "Closing an idea",
+          "kind": "functional",
+          "text": "Closing an idea with open questions SHALL remove that idea, but no other, from the list.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Leaves at once",
+              "given": [
+                "an idea has open questions"
+              ],
+              "when": [
+                "somebody closes that idea"
+              ],
+              "then": [
+                "the list no longer shows it at once"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "Closing an idea with open questions removes it from the list at once: yes/no"
+                }
+              ],
+              "test": "A page test closes an idea and reads the list without a reload."
+            },
+            {
+              "name": "Restart",
+              "given": [
+                "an idea was closed"
+              ],
+              "when": [
+                "Ideamill restarts"
+              ],
+              "then": [
+                "that idea is still not in the list"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "After restarting Ideamill, the closed idea is still not in the list: yes/no"
+                }
+              ],
+              "test": "A test closes an idea, opens the store again and reads the list."
+            },
+            {
+              "name": "Other ideas",
+              "given": [
+                "there are other open ideas"
+              ],
+              "when": [
+                "somebody closes one idea"
+              ],
+              "then": [
+                "the other open ideas are still in the list",
+                "their order is unchanged"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "Closing one idea leaves the other open ideas and their order unchanged: yes/no"
+                }
+              ],
+              "test": "A test closes one of three ideas and compares the other two."
+            }
+          ]
+        },
+        {
+          "name": "Closed ideas stay archived",
+          "kind": "functional",
+          "text": "Ideamill SHALL keep the stored record of a closed idea and mark it as archived.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Record of the closed idea",
+              "given": [
+                "an idea was closed"
+              ],
+              "when": [
+                "somebody looks at the stored records"
+              ],
+              "then": [
+                "the record of that idea still exists",
+                "the record has the archived marker"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "The stored record of the closed idea still exists with the archived marker: yes/no"
+                }
+              ],
+              "test": "A test closes an idea and reads its record from the store."
+            },
+            {
+              "name": "Number of records",
+              "given": [],
+              "when": [
+                "somebody closes one idea"
+              ],
+              "then": [
+                "the number of stored idea records is the same as before"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "Number of stored idea records is the same before and after closing one idea: yes/no"
+                }
+              ],
+              "test": "A test counts the records before and after closing one idea."
+            }
+          ]
+        },
+        {
+          "name": "No control that deletes",
+          "kind": "functional",
+          "text": "Ideamill SHALL show no delete control on any idea.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Controls of an idea",
+              "given": [],
+              "when": [
+                "somebody looks at the controls of any idea"
+              ],
+              "then": [
+                "none of them is a delete control"
+              ],
+              "of": [
+                {
+                  "ticket": "close-idea-archive",
+                  "text": "No delete control appears on any idea: yes/no"
+                }
+              ],
+              "test": "A page test looks for a delete control on each idea."
+            }
+          ]
+        }
+      ]
     }
   ]
 }
