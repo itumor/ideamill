@@ -29,7 +29,8 @@ browser (web/) --HTTP, JSON--> internal/server
 `server.ProviderFor` and passes it on.
 
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
-`plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
+`evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
+model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
 
 ## Stages of a session
 
@@ -126,8 +127,31 @@ type Code struct {
 	Private  bool       `json:"private"`  // what GitHub said last
 	Allowed  bool       `json:"allowed"`  // a person said that the model may get the code of this private repo
 	Files    []CodeFile `json:"files"`    // the ones that were read
-	LeftOut  []CodeFile `json:"left_out"` // the ones that the model named and that were not read
+	LeftOut  []CodeFile `json:"left_out"` // the ones that the model named and that were not read, and specifications that were not read
 	Evidence []Evidence `json:"evidence"`
+	Specs    []Capability `json:"specs,omitempty"` // the specifications of the repo at the same commit, also the names of the unread ones; missing if there are none
+}
+
+// Capability is one openspec/specs/<name>/spec.md of the repo.
+type Capability struct {
+	Name         string                `json:"name"` // of the folder
+	Unread       string                `json:"unread,omitempty"` // why the file was not read; nobody knows what stands in it then
+	Purpose      string                `json:"purpose"`
+	Requirements []ExistingRequirement `json:"requirements"`
+}
+
+type ExistingRequirement struct {
+	Name      string             `json:"name"` // exactly as it stands there
+	Text      string             `json:"text"` // without comments, but with those in code
+	Scenarios []ExistingScenario `json:"scenarios"`
+}
+
+type ExistingScenario struct {
+	Name  string   `json:"name"`
+	Given []string `json:"given"`
+	When  []string `json:"when"`
+	Then  []string `json:"then"`
+	Text  string   `json:"text,omitempty"` // instead of the steps, if they are not GIVEN, WHEN and THEN in this order
 }
 
 type CodeFile struct{ Path, Reason string } // JSON: path, reason; why it matters, or why it was left out
@@ -319,6 +343,12 @@ type Requirement struct {
 	Critical  bool       `json:"critical"`
 	From      []int      `json:"from"` // numbers of statements
 	Scenarios []Scenario `json:"scenarios"`
+
+	Change    string `json:"change,omitempty"`    // added, modified, removed, renamed; empty means added
+	Spec      string `json:"spec,omitempty"`      // folder of the capability in openspec/specs; empty means the epic
+	Was       string `json:"was,omitempty"`       // the old name of a renamed one
+	Reason    string `json:"reason,omitempty"`    // why it is removed, or why a scenario goes away, which it names
+	Migration string `json:"migration,omitempty"` // what takes the place of a removed one
 }
 
 type Scenario struct {
@@ -362,7 +392,10 @@ type DesignSkip struct{ Topic, Why string } // JSON: topic, why; a topic that do
 - **`plan.CheckSpec(plan, spec)`** returns problems like `plan.Check`; `key` is the number of the requirement or the scenario, or the key of
   the ticket. It finds criteria without a scenario, scenarios and requirements without a source, unknown epics, tickets and criteria,
   equal names in one epic, missing scenarios and steps, texts that are too long or have neither SHALL nor MUST, and wrong or doubled
-  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem. Problems of the design have the key `Design`.
+  numbers. The source of a requirement is `of` of its scenarios; an empty `from` is no problem. It also finds an unknown `change`, a change
+  without `spec`, a renamed one without `was` and a removed one without `reason` or `migration`. A scenario of a `modified` or `renamed`
+  requirement can have no criterion, because it can be one that stays. Whether the target exists is checked by `openspec.Problems`.
+  Problems of the design have the key `Design`.
 - **`plan.MoveSpec(plan, spec)`** returns the specification for a changed plan. The server calls it whenever the hash of the plan changes, also
   for a plan that is made anew, and drops the entry of the old plan. References to criteria that are gone go away, then requirements
   without any criterion, and `Complete` adds what is new. So a criterion that is reworded and stood alone gets a requirement with a new number;
@@ -534,6 +567,13 @@ evidence, see below; the plan does not.
 
 - **Limits.** `Reader.ReadCode` in `tracker/github` reads at most 12 files and 120,000 bytes, and no file above 40,000 bytes. The first ones
   that the model named win. All are read at the commit that is the newest of the default branch at that moment.
+- **Specifications.** `ReadCode` also reads every `openspec/specs/<capability>/spec.md` from the same commit, without a question to the
+  model. They have the same limits, 12 files and 120,000 bytes, but of their own, so that they take no room from the code. One that does not fit, or
+  whose folder has another name than small letters, digits and hyphens, or that must not be requested, see the next point, stands in `left_out`.
+  `Collect` also keeps its name in `specs`, with the reason in `unread`, because the repo has it all the same. If GitHub does not list all files of
+  the repo, the folder `openspec/specs/` is listed on its own. `openspec.Parse` takes purpose, requirements and
+  scenarios out of them, without HTML comments. A comment in code, or one that does not end where it has to, is text
+  and stays. `Collect` keeps these in `specs` of `code`, also when no code file was read.
 - **Never requested** is a name that is not in the list, a file that can hold secrets, a symlink, and a file whose ending says that it is
   binary. A file that turns out to be no UTF-8 text goes no further. All of them stand in `left_out` with the reason.
 - **Private code needs a yes.** Before the first question to the model, GitHub is asked whether the repo is private. If it is and `allowed` is
@@ -584,7 +624,8 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (p
 
 A step of its own after the plan. The model words the acceptance criteria as requirements with scenarios. It is asked once for each epic
 that has a criterion without a scenario or with only a plain one, and gets the tickets of the epic, these criteria, the statements with
-their numbers, the evidence and the names and texts of the requirements that exist, all as data.
+their numbers, the evidence and the names and texts of the requirements that exist in the plan, all as data. If the repo has specifications, it also gets
+their requirements in `existing`, and says in `change` what happens to one of them.
 
 - **Nothing is lost, nothing is invented.** An answer goes back once with the reasons of `plan.CheckSpec` if it leaves out a criterion or
   names one that does not exist. A criterion that was not asked for, a statement that does not exist or is gone, an unknown kind and a missing
@@ -595,7 +636,15 @@ their numbers, the evidence and the names and texts of the requirements that exi
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
 - **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
   confirmed decision in `from`.
-- **Evidence of a private repo** goes to the model only while `allowed` is set for it.
+- **Evidence and specifications of a private repo** go to the model only while `allowed` is set for it.
+- **Existing requirements** are in the same one question for the epic, those that share the most words with it first, at most 60,000 bytes.
+  One that a requirement of the plan changes already is not offered again. `existing.md` and the fields for a change join the rules and the schema only then.
+- **Go checks the change.** The target exists by its exact name, an added or new name does not exist, and a scenario that goes away is named in
+  `reason`. A scenario that is not as before names a criterion. Otherwise the answer goes back once, as above.
+- **What stays is copied by Go**, not by the model: a scenario with an old name and without steps gets the old steps, and an empty text the old text
+  with its paragraphs and lists. The text of a `modified` requirement can have 500 characters all the same, because `openspec` refuses a longer one.
+- **An unread specification** is not in the question. A change of it goes back. New requirements of an epic with its name stay as the model
+  words them, and the export refuses them.
 
 The button "Write the specification" below the plan runs the list `steps` of `web/writespec.mjs` and says which step runs: first "read the
 code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements", then
@@ -912,12 +961,14 @@ filters by repo, and shows those that wait for a decision unless the person choo
 `openspec.Files(sessionID, brief, plan)` returns the files of the change `openspec/changes/ideamill-<session id>/` in the
 [format of OpenSpec](reference/openspec-format.md), and `openspec.Zip` packs them. The package writes nothing to the disk or into a repo.
 
-- **One capability for each epic**, named by its key. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
+- **One capability for each epic**, named by its key, and one for each existing capability that a requirement changes. `tasks.md` has a group for each ticket, in the order of `plan.Order`.
 - **With a specification** the server calls
-  `openspec.SpecFilesWithDesignAndChecks(sessionID, brief, plan, spec, statements, proposal, checks, designCode)` instead, with the result of
-  `plan.Complete`; the download, the pull request and the new repo all do. `SpecFiles` is the same without a proposal, without checks and
-  without the code of the design; `SpecFilesWithProposal` and `SpecFilesWithChecks` add only one of these, `SpecFilesWithProposalAndChecks` the
-  first two, and `SpecFilesWithDesign` the proposal and the code of the design. See below. The next two points are about a plan without a
+  `openspec.SpecFilesWithDesignAndExisting(sessionID, brief, plan, spec, statements, proposal, checks, designCode, existing)` instead, with
+  the result of `plan.Complete` and `specs` of the code of the present repo; the download, the pull request and the new repo all do.
+  `SpecFilesWithDesignAndChecks` is the same for a repo without specifications, and `SpecFilesWithExisting` the same without the code of the
+  design. `SpecFiles` has no proposal, no checks, no code of the design and no specifications of the repo; `SpecFilesWithProposal` and
+  `SpecFilesWithChecks` add only one of these, `SpecFilesWithProposalAndChecks` the first two, and `SpecFilesWithDesign` the proposal and
+  the code of the design. See below. The next two points are about a plan without a
   specification.
 - **Requirements.** Only a criterion that itself states one condition and one result, such as "When X, Y", "If X, Y" or "Y when X",
   becomes a requirement with SHALL and a scenario, in its own words. `plan.Split` decides this with fixed English rules, not a model.
@@ -927,11 +978,29 @@ filters by repo, and shows those that wait for a decision unless the person choo
   requirement is `ErrNoRequirement`.
 - **`openspec.Check`** holds the rules of the format, also those of `--strict`, and the names that a file can have. It runs on every result
   before it is returned. If the program `openspec` is installed, a test also runs its `validate`.
-- **Texts of models** become one line that starts no heading, list or HTML: a `<` before a letter becomes `&lt;`.
+- **Texts of models** become one line that starts no heading, list or HTML: a `<` before a letter becomes `&lt;`. The text, the scenario names
+  and the steps that a changed requirement has already are no such texts: they are written as they stand in the repo.
+
+Changes of a specification that the repo has already, with `Code.Specs`:
+
+- **Four parts.** The `spec.md` of an existing capability has `ADDED`, `MODIFIED`, `REMOVED` and `RENAMED Requirements`, only those that it needs,
+  and no `## Purpose`. A modified requirement stands there as a whole. A renamed one has FROM and TO; if its text or a scenario is
+  another one too, it also stands below `MODIFIED` with its new name. A text that stays keeps its paragraphs, lists and blocks of code, because this part replaces
+  the old one. `proposal.md` lists the capability below `### Modified Capabilities`, and names each
+  scenario that goes away with the reason below What Changes.
+- **Numbers.** A requirement that is removed or only renamed has no number in `spec.md`; `traceability.md` names it.
+- **Refused** with an `openspec.SpecError` that names it: a target that does not exist, a name in two parts, an added or new name that exists, a
+  scenario whose name does not stand in `reason` with the same letters and as words of its own, a removed requirement without reason or migration. Only the new name of a renamed
+  requirement can stand in two parts. `openspec.CheckSpecFilesWithExisting` finds the same in the files.
+- **An unread specification** is refused too, with the reason: every requirement that belongs to a capability with `unread`, added or changed.
+  Nobody can tell which names and scenarios exist there.
+- **A plan without a specification** can only add: `openspec.FilesWithExisting` writes the files of `Files`, but an existing capability gets no
+  purpose, and a name that exists gets a number behind it. `plan.Complete` cannot know these names, so the export does the same for a plain requirement.
+- **Without specifications in the repo** all files are as they were before.
 
 The files of a plan with a specification:
 
-- **`spec.md`** has every requirement of the epic with all its scenarios, and `<!-- R1 -->` below the text. The steps are `GIVEN`, `WHEN` and
+- **`spec.md`** has every requirement of the capability with all its scenarios, and `<!-- R1 -->` below the text. The steps are `GIVEN`, `WHEN` and
   `THEN`; each further one of a kind is `AND`. Names have no numbers. A plain text that gets too long only because `<` is written as
   `&lt;` becomes the sentence that points to its scenario.
 - **`tasks.md`** has the requirements and the groups that it waits for in the heading of each group: `## 3. Title (key) (R1, R4), waits for 1, 2`.
@@ -989,7 +1058,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
-| `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
+| `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
@@ -1000,7 +1069,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
-| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible. See above |
+| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 for the same reasons as `openspec.zip`; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |

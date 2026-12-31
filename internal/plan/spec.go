@@ -36,6 +36,43 @@ type Requirement struct {
 	Critical  bool       `json:"critical"`
 	From      []int      `json:"from"` // numbers of statements
 	Scenarios []Scenario `json:"scenarios"`
+
+	// The rest says what happens to a requirement that the repo has already.
+	Change    string `json:"change,omitempty"`    // one of the kinds below; empty means added
+	Spec      string `json:"spec,omitempty"`      // folder of the capability in openspec/specs; empty means the epic
+	Was       string `json:"was,omitempty"`       // the old name of a renamed one
+	Reason    string `json:"reason,omitempty"`    // why it is removed, or why a scenario goes away, which it names
+	Migration string `json:"migration,omitempty"` // what takes the place of a removed one
+}
+
+// The kinds of a change of a requirement. A renamed one can have another text and other scenarios too.
+const (
+	Added    = "added"
+	Modified = "modified"
+	Removed  = "removed"
+	Renamed  = "renamed"
+)
+
+// Folder returns the name of the capability to which the requirement belongs.
+func (r Requirement) Folder() string {
+	if r.Spec != "" {
+		return r.Spec
+	}
+	return r.Epic
+}
+
+// IsNew reports whether the requirement is added.
+func (r Requirement) IsNew() bool { return r.Change == "" || r.Change == Added }
+
+// Target returns the name of the existing requirement that changes, or "" for one that is added.
+func (r Requirement) Target() string {
+	switch {
+	case r.IsNew():
+		return ""
+	case r.Change == Renamed:
+		return r.Was
+	}
+	return r.Name
 }
 
 // Scenario is one case that shows whether a requirement is met.
@@ -67,6 +104,8 @@ func Complete(plan Plan, spec Spec) Spec {
 			spec.Last = max(spec.Last, n)
 		}
 		names[nameKey(r.Epic, r.Name)] = true
+		names[nameKey(r.Folder(), r.Name)] = true
+		names[nameKey(r.Folder(), r.Was)] = true
 		for _, s := range r.Scenarios {
 			for _, c := range s.Of {
 				carried[c] = true
