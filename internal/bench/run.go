@@ -89,6 +89,7 @@ func produce(ctx context.Context, c Case, provider llm.Provider) (product, error
 		sess.Brief = round.Brief
 		sess.NumberStatements(message, round.Replaced)
 		sess.Quotes = round.Quotes
+		sess.Proposal = round.Proposal
 		if content, ok := sess.Repos[sess.Repo]; ok {
 			content.Facts = round.Facts
 			sess.Repos = maps.Clone(sess.Repos)

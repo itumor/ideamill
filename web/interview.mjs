@@ -138,6 +138,9 @@ export function startInterview(changed) {
     draw("questions", questions, drawCard);
     $("accept-all").hidden = questions.length === 0;
     draw("brief", briefParts(brief), drawPart);
+    const missing = missingParts(session.proposal);
+    draw("missing-parts", missing, (name) => make("li", name));
+    $("missing").hidden = missing.length === 0;
     drawState();
   }
 
@@ -269,6 +272,24 @@ function sendButtons(element) {
 
 // openPointMark starts a risk that is an open point. internal/session writes it.
 const openPointMark = "Open point: ";
+
+// proposalParts names the parts of the proposal in order. internal/session has the same keys.
+const proposalParts = {
+  needs: "Users and their needs",
+  success: "How success is measured",
+  depends: "What it depends on",
+  impact: "Impact on what exists",
+  alternatives: "Rejected alternatives",
+};
+
+// missingParts names the parts without an entry, by the rule of Session.MissingProposal. "There is
+// none" is an entry. Without a proposal nothing is known, so nothing is named.
+export function missingParts(proposal) {
+  if (!proposal) return [];
+  return Object.entries(proposalParts)
+    .filter(([key]) => !proposal[key]?.some(({ text }) => text.trim() !== ""))
+    .map(([, name]) => name);
+}
 
 // briefParts lists what the brief shows, in order. A part has a text or items.
 export function briefParts(brief) {

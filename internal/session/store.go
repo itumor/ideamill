@@ -97,6 +97,7 @@ func (s *Store) Create(title, mode, repo string) (*Session, error) {
 		Specs:          map[string]plan.Spec{},
 		LastScenarios:  map[string]int{},
 		Feedback:       map[string]Feedback{},
+		Proposal:       map[string][]ProposalEntry{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err

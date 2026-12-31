@@ -60,7 +60,7 @@ func Files(sessionID string, brief session.Brief, p plan.Plan) ([]File, error) {
 
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
-		{folder + "proposal.md", proposal(brief, p, capabilities)},
+		{folder + "proposal.md", proposal(brief, p, capabilities, nil)},
 		{folder + "design.md", designWithout(brief, p, capabilities, others)},
 		{folder + "tasks.md", tasks(waves, nil)},
 	}
@@ -143,12 +143,14 @@ func sortCriteria(p plan.Plan) ([]capability, []leftOut, error) {
 
 func nameKey(epic, name string) string { return epic + "\n" + strings.ToLower(name) }
 
-func proposal(brief session.Brief, p plan.Plan, capabilities []capability) string {
+// proposal returns the text of proposal.md. Without entries it is that of the brief and the plan.
+func proposal(brief session.Brief, p plan.Plan, capabilities []capability, more entries) string {
 	d := document{}
 	d.line("# Proposal")
 	d.line("## Why")
 	d.line(first(block(brief.Problem), block(p.Summary), "The brief names no problem."))
 	d.labelled("Outcome", brief.Outcome)
+	more.writeWhy(&d)
 
 	d.line("## What Changes")
 	d.line(block(p.Summary))
@@ -168,7 +170,7 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability) strin
 
 	d.line("## Impact")
 	d.labelled("Users", brief.Users)
-	impact := prefixed("Constraint: ", brief.Constraints)
+	impact := append(more.impact(brief), prefixed("Constraint: ", brief.Constraints)...)
 	for _, t := range p.Tickets {
 		if t.Risk == "high" {
 			impact = append(impact, "High risk: "+inline(joined(t.Key, t.Title)))
@@ -182,7 +184,7 @@ func proposal(brief session.Brief, p plan.Plan, capabilities []capability) strin
 }
 
 // design returns what both kinds of a plan say. Its last part is Risks / Trade-offs.
-func design(brief session.Brief, p plan.Plan) document {
+func design(brief session.Brief, p plan.Plan, more entries) document {
 	d := document{}
 	d.line("# Design")
 	d.line("## Context")
@@ -216,6 +218,7 @@ func design(brief session.Brief, p plan.Plan) document {
 		}
 	}
 	d.listOr(decisions, "The brief names none.")
+	more.writeAlternatives(&d)
 
 	d.line("## Risks / Trade-offs")
 	risks := blocks(brief.Risks)
@@ -228,7 +231,7 @@ func design(brief session.Brief, p plan.Plan) document {
 
 // designWithout is the design.md of a plan without a specification. It names what is no requirement.
 func designWithout(brief session.Brief, p plan.Plan, capabilities []capability, others []leftOut) string {
-	d := design(brief, p)
+	d := design(brief, p, nil)
 	if len(others) > 0 {
 		d.line("These acceptance criteria are not requirements in the specification, because they do not state one condition and one result, or are too long:")
 		var items []string

@@ -435,12 +435,14 @@ fieldset label {
 }
 
 #brief ul,
+#missing ul,
 #repo-read ul {
   margin: 0;
   padding-left: 1.25rem;
 }
 
 #brief li,
+#missing li,
 #repo-read li {
   margin: 0.25rem 0;
 }

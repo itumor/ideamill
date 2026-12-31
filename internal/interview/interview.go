@@ -102,6 +102,8 @@ type Result struct {
 	Replaced  []session.Replacement // for Session.NumberStatements
 
 	Quotes map[string]session.Quote // replace the quotes of the session
+
+	Proposal map[string][]session.ProposalEntry // replaces the proposal of the session
 }
 
 // answer is what the model returns.
@@ -122,6 +124,8 @@ type answer struct {
 	Settled    []settled `json:"settled"`
 
 	Replaced []session.Replacement `json:"replaced"`
+
+	Proposal map[string][]entry `json:"proposal"` // by the part; nil if the answer has none
 }
 
 // reason says why Ideamill made an assumption.
@@ -141,6 +145,8 @@ type question struct {
 	Title       string `json:"title"`
 	Text        string `json:"text"`
 	Recommended string `json:"recommended"`
+
+	AsksFor []string `json:"asks_for"` // parts of the proposal
 }
 
 // contradiction is two statements of which only one can be true.
@@ -214,6 +220,7 @@ func Round(ctx context.Context, provider llm.Provider, sess *session.Session, te
 		Facts:     newFacts(a.Facts),
 		Replaced:  a.Replaced,
 		Quotes:    newQuotes(sess, text, a),
+		Proposal:  newProposal(sess, text, a),
 	}, nil
 }
 
@@ -248,6 +255,9 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Brief         session.Brief      `json:"brief"`
 		Repo          *repoData          `json:"repo,omitempty"`
 		NewMessage    string             `json:"new_message"`
+
+		Proposal map[string][]session.ProposalEntry `json:"proposal"`
+		Missing  []string                           `json:"missing"`
 	}{
 		Mode:          modeOf(sess),
 		Title:         sess.Title,
@@ -256,6 +266,8 @@ func buildPrompt(sess *session.Session, text string) (string, error) {
 		Brief:         sess.Brief,
 		Repo:          repoOf(sess),
 		NewMessage:    text,
+		Proposal:      newProposal(sess, text, answer{}),
+		Missing:       sess.MissingProposal(),
 	}
 	for _, m := range sess.Messages {
 		data.Messages = append(data.Messages, message{m.Role, m.Text})
@@ -390,6 +402,7 @@ func check(sess *session.Session, text string, a answer) error {
 	broken = append(broken, checkConfirmed(sess, text, a)...)
 	broken = append(broken, checkAssumptions(sess, a)...)
 	broken = append(broken, checkOpenPoints(sess, text, a, points)...)
+	broken = append(broken, checkProposal(sess, text, a)...)
 	return errors.Join(broken...)
 }
 

@@ -38,6 +38,12 @@ func (e *SpecError) Error() string {
 // are those of the session. The result has passed CheckSpecFiles. A problem that a person can
 // correct in the specification is a *SpecError.
 func SpecFiles(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement) ([]File, error) {
+	return SpecFilesWithProposal(sessionID, brief, p, spec, statements, nil)
+}
+
+// SpecFilesWithProposal is SpecFiles with the entries of Session.Proposal in proposal.md and
+// design.md. Without an entry the files are those of SpecFiles.
+func SpecFilesWithProposal(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spec, statements map[string]session.Statement, more map[string][]session.ProposalEntry) ([]File, error) {
 	waves, err := plan.Order(p)
 	if err != nil {
 		return nil, fmt.Errorf("write the OpenSpec files: %w", err)
@@ -61,8 +67,8 @@ func SpecFiles(sessionID string, brief session.Brief, p plan.Plan, spec plan.Spe
 
 	folder := "openspec/changes/ideamill-" + sessionID + "/"
 	files := []File{
-		{folder + "proposal.md", proposal(brief, p, capabilities)},
-		{folder + "design.md", designWith(brief, p, capabilities, len(requirements))},
+		{folder + "proposal.md", proposal(brief, p, capabilities, more)},
+		{folder + "design.md", designWith(brief, p, capabilities, len(requirements), more)},
 		{folder + "tasks.md", tasks(waves, groupNotes(waves, spec))},
 		{folder + "traceability.md", traceability(spec, requirements, statements)},
 	}
@@ -165,8 +171,8 @@ func readSpec(p plan.Plan, spec plan.Spec) ([]requirement, error) {
 // isPlain reports whether plan.Complete made the requirement from one criterion.
 func isPlain(r plan.Requirement) bool { return len(r.Scenarios) == 1 && r.Scenarios[0].Plain }
 
-func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int) string {
-	d := design(brief, p)
+func designWith(brief session.Brief, p plan.Plan, capabilities []capability, requirements int, more entries) string {
+	d := design(brief, p, more)
 	if requirements > manyRequirements {
 		d.line(fmt.Sprintf("This change has %d requirements. More than %d in one change are hard to review, so think about splitting it.", requirements, manyRequirements))
 	}
