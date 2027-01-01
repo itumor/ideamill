@@ -494,12 +494,44 @@
         <form id="quick-form" aria-label="Your idea">
           <label class="spoken" for="quick-text">What you want to build</label>
           <textarea id="quick-text" rows="1" placeholder="Describe your idea" aria-describedby="quick-keys"></textarea>
+          <div id="quick-listen" hidden>
+            <span id="quick-time" role="timer"></span>
+            <meter id="quick-level" aria-label="Level of the sound" min="0" max="1" value="0"></meter>
+          </div>
           <label class="spoken" for="quick-repo">Repo as owner/name, may stay empty</label>
           <input id="quick-repo" type="text" placeholder="Repo (optional)" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button id="quick-mic" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM6 11v1a6 6 0 0 0 12 0v-1M12 18v3M8 21h8"></path></svg>
+            <span id="quick-mic-words" class="spoken">Tap or hold to speak</span>
+          </button>
           <button id="quick-send" type="submit">Send</button>
           <button id="quick-stop" type="button" hidden>Stop</button>
         </form>
         <p id="quick-keys" class="empty">Enter sends, Shift and Enter makes a new line.</p>
+        <div id="quick-voice" class="voice" role="group" aria-label="Speak">
+          <p id="quick-mic-news" role="status"></p>
+          <p id="quick-mic-off"></p>
+          <p id="quick-mic-problem" role="alert"></p>
+          <div id="quick-mic-hint" class="hint" role="alert"></div>
+          <div id="quick-mic-kept" role="group" aria-label="Recording that was not written down" hidden>
+            <p>Your recording is still here, only in this page and until you close or reload it.</p>
+            <div class="buttons">
+              <button id="quick-mic-again" type="button">Try again</button>
+              <button id="quick-mic-discard" type="button">Discard</button>
+            </div>
+          </div>
+          <button id="quick-hush" type="button" hidden>Stop reading</button>
+          <div id="quick-switches">
+            <div class="choice">
+              <input id="quick-mic-send" type="checkbox" role="switch">
+              <label for="quick-mic-send">Send at once</label>
+            </div>
+            <div id="quick-read-choice" class="choice" hidden>
+              <input id="quick-read" type="checkbox" role="switch">
+              <label for="quick-read">Read answers aloud</label>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
     <p id="done" role="status"></p>
