@@ -299,7 +299,7 @@ type Session struct {
 	Lessons map[string]bool `json:"lessons"`           // ids of the rules that the plan was made with, see "Rules from results"
 	Approvals map[string]time.Time `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue     `json:"issues"`    // key of an epic or a ticket -> its issue
-	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there; only the entry of Repo counts
+	Repos     map[string]RepoContent `json:"repos"`  // owner/name -> what was read there, or the names of what Ideamill wrote into a new one; only the entry of Repo counts
 	Quotes    map[string]Quote     `json:"quotes"`   // what of a decision -> the words of the person; never nil
 	Doubles   map[string]Double    `json:"doubles,omitempty"` // key of a ticket -> what a person chose, as long as it holds
 	Specifications map[string]Specification `json:"specifications"` // owner/name -> the pull request with the OpenSpec files; never nil
@@ -327,6 +327,7 @@ type Session struct {
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
 	Recommendations map[string]Recommendation `json:"recommendations"` // id of an open question -> what the model recommends; never nil
 	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
+	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -547,6 +548,13 @@ type NewRepo struct {
 	Base    string `json:"base_commit,omitempty"`    // the first commit, made by GitHub
 	Commit  string `json:"commit,omitempty"`         // the one with the files that is surely on the default branch
 	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
+}
+
+// CreatedRepo is what Ideamill wrote into a repo that it created, without the text of a file.
+type CreatedRepo struct {
+	Commit string   `json:"commit"`        // the one with the files
+	Paths  []string `json:"paths"`         // all files at that commit, also the licence
+	Readme string   `json:"readme_sha256"` // of the text of README.md
 }
 
 // Progress is what became of an issue when Ideamill looked last.
@@ -1223,6 +1231,12 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
 - **The repo.** Without a repo the category `repository` is not counted, and the points of the others are scaled to whole numbers that add up to
   100; what a finding costs is not scaled. A repo that is named and was not read counts with 0 points. This includes every project on GitLab
   and in Jira.
+- **A new repo** counts like none while `RepoIsNew` of the session holds: Ideamill created it, and nothing else is known in it. That ends when `code` has
+  another commit than `created_repos`, or when `repos` has a file that Ideamill did not write or another README. Then the code has to be read as in every
+  repo. A session of an older version has no entry in `created_repos`. If its creation was finished, nothing in it tells who created the repo, and the repo has
+  to be read. If it was not finished, the repo is new while `new_repos` has it with an `id` and a `commit` and nothing was read there. An `id` alone is
+  not enough: a creation also stops because somebody else wrote into the repo. When it finds such a commit, `commit` leaves `new_repos`.
+  This is worked out at each call and not stored. The page names the new repo as the reason why the category is not counted.
 - **The rubric** is `internal/quality/rubric.json`, or the file of `--rubric`. `points` has the points of each category, together 100, and one
   that is left out has none. `deductions` has a whole number or `"all"` for each severity: `blocker` `"all"`, `major` 4, `minor` 1.
   `threshold` is 90; below it no ticket is released.
@@ -1231,7 +1245,7 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
 |---|---|---|
 | `intent` | 15 | no outcome (blocker), problem, users, needs or success criterion; one that cannot be measured; an open question of the interview |
 | `scope` | 10 | nothing in scope (blocker) or out of scope; no dependencies or impact; an open point |
-| `repository` | 10 | the repo (blocker) or its code was not read; the design says something about a file that was read, or about the current state, without evidence that exists |
+| `repository` | 10 | the repo (blocker) or its code was not read; the design says something about a file that was read, or about the current state, without evidence that exists. Nothing of this for a new repo |
 | `design` | 15 | no design (blocker); what `plan.CheckDesign` finds, such as a missing topic; no alternatives |
 | `specification` | 20 | no valid files of OpenSpec (blocker); what `plan.CheckSpec` finds; a plain scenario; the gaps `not_specified` and `double` |
 | `acceptance` | 15 | no scenario at all (blocker); a vague criterion; the gap `not_tested` |
@@ -1429,6 +1443,9 @@ In a Quick start the button of the card is this confirmation, see "The roadmap a
   `docs/roadmap.md` from the plan, and the OpenSpec files, which the server passes on because `tracker` does not import `openspec`.
 - **Created once.** What was confirmed is in `new_repos` before the repo is created, and the `id` of the repo is there before the next call.
   After an error the same call goes on. When everything is there, the repo becomes `repo` of the session and leaves `new_repos`.
+- **What stands in it is known.** The same write gives the repo an entry in `repos` with the names of the files, and one in `created_repos` with the commit,
+  the names and the hash of the README. No model is asked, and neither entry has the text of a file or a token. So the score stays as it was, see
+  [Quality of a specification](#quality-of-a-specification). A creation that stopped halfway has neither entry.
 - **No repo of somebody else.** A name that exists is refused, and nothing changes. If the answer to the creation got lost, a repo with that
   name is only taken when its description ends with the id of the session. Later the `id` has to be the same.
 - **Work of people stays.** If the default branch has a commit that is neither the first one nor from the session, nothing is written.

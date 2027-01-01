@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/session"
@@ -82,7 +84,8 @@ func CheckNewRepo(sess *session.Session, r NewRepoRequest) error {
 }
 
 // CreateRepo creates a repo, adds one commit with the brief, the plan and the OpenSpec files, and makes it the repo of
-// the session. Each step is stored, so after an error it can be called again: it goes on with the same repo.
+// the session, which then knows the names of these files and that nothing else is there. Each step is stored, so after an
+// error it can be called again: it goes on with the same repo.
 func CreateRepo(ctx context.Context, client NewRepoClient, s Session, r NewRepoRequest) (NewRepoResult, error) {
 	c := &repoCreator{client: client, handle: s, name: r.Repo}
 	result, err := c.create(ctx, r)
@@ -138,9 +141,35 @@ func (c *repoCreator) create(ctx context.Context, r NewRepoRequest) (NewRepoResu
 			return ErrHasRepo
 		}
 		v.Repo, v.NewRepos = repo.Name, nil
+		noteCreated(v, result.Commit, r.License, files)
 		return nil
 	})
 	return result, err
+}
+
+// noteCreated stores what stands in the new repo of the session: the names of the files and no text of them.
+func noteCreated(v *session.Session, commit, license string, files []github.NewFile) {
+	paths, readme := []string{}, ""
+	for _, f := range files {
+		paths = append(paths, f.Path)
+		if f.Path == "README.md" {
+			readme = f.Text
+		}
+	}
+	if license != "" {
+		paths = append(paths, "LICENSE") // GitHub wrote it into the first commit
+	}
+	if v.Repos == nil { // a file of an older version
+		v.Repos = map[string]session.RepoContent{}
+	}
+	v.Repos[v.Repo] = session.RepoContent{
+		Read: time.Now().UTC().Round(0), Languages: []string{}, Files: []session.RepoFile{}, Names: paths,
+		Issues: []session.RepoIssue{}, Facts: []session.Fact{},
+	}
+	if v.CreatedRepos == nil {
+		v.CreatedRepos = map[string]session.CreatedRepo{}
+	}
+	v.CreatedRepos[v.Repo] = session.NewCreatedRepo(commit, slices.Clone(paths), readme)
 }
 
 // repo returns the repo of the session: the one that it created before, or a new one.
@@ -257,7 +286,12 @@ func (c *repoCreator) commit(ctx context.Context, repo github.Repo, files []gith
 	} else {
 		top, err = c.client.InitialTree(ctx, repo.Name, tip)
 		if errors.Is(err, github.ErrNotInitial) {
-			return "", fmt.Errorf("%w: %s is at %s", ErrForeignCommit, repo.DefaultBranch, tip)
+			err = fmt.Errorf("%w: %s is at %s", ErrForeignCommit, repo.DefaultBranch, tip)
+			if next.Commit != "" { // it is not the newest any more, so the session must not take the repo for new
+				next.Commit = ""
+				err = errors.Join(err, c.store(&next))
+			}
+			return "", err
 		}
 		if err != nil {
 			return "", err
