@@ -64,6 +64,10 @@ type ReleaseRequest struct {
 	Repo  string
 	Keys  []string
 	Ready map[string]bool // keys of the tickets whose readiness has the result ready
+
+	// Check can refuse the session for a reason that this package does not know. It is asked for the approved plan before
+	// the keys are looked at, each time that the session is read. Nil refuses nothing.
+	Check func(*session.Session) error
 }
 
 // Held is a ticket that was not released. It got no label.
@@ -110,6 +114,11 @@ func CheckRelease(sess *session.Session, r ReleaseRequest) error {
 	for key, issue := range sess.Issues {
 		if !strings.EqualFold(issue.Repo, sess.Repo) {
 			return fmt.Errorf("%w: %s is in %s, and the session names %s", ErrOtherRepo, key, issue.Repo, sess.Repo)
+		}
+	}
+	if r.Check != nil {
+		if err := r.Check(sess); err != nil {
+			return err
 		}
 	}
 	for _, key := range r.Keys {

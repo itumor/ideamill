@@ -262,6 +262,7 @@ export function startPublish(changed) {
     for (const button of choosing) disable(button, working !== "");
     write("publish-state", stateText(session));
     write("publish-public", found ? readersOf(found.report) : "");
+    write("publish-warning", found?.report.warning ?? ""); // it does not stop the publishing
     $("publish-look").hidden = $("publish-send").hidden = !able;
     write("publish-send", isBroken(session) ? "Go on" : `Create the issues on ${trackerOf(session.repo)}`);
     // The buttons stay enabled for the focus; they do nothing while a call runs.

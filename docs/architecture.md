@@ -15,7 +15,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
-                                 |-- quality    score of the whole specification with reasons, no model
+                                 |-- quality    score of the whole specification with reasons, mandatory checks for a release, no model
                                  |-- quality/review  finished specification -> gaps and contradictions with quotes --> llm
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
@@ -570,7 +570,7 @@ decided against. An answer of the interview may have these parts in `proposal`; 
 - **One question.** A question names in `asks_for` the parts that it asks for. Two such questions in a round are refused, and so is one
   for a part that has an entry. The question counts in the limit of the mode. That it comes once in the whole talk is a rule of the
   prompt only. In `autonomous` a `ready` answer with a `proposal` must leave no part empty.
-- **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It blocks nothing.
+- **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It does not block the plan; without a success criterion no ticket is released.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 
@@ -748,7 +748,7 @@ func Of(sess *session.Session) Trace // links, gaps, needed, covered
 ```
 
 `Of` in `internal/trace` follows each statement: `from` of a requirement, its scenarios, `of` and `test` of a scenario, and the issue of the ticket. It asks no
-model, stores nothing and blocks nothing. Without a plan or its specification both lists are empty.
+model and stores nothing. `quality.Ready` refuses a release because of a critical gap, see below. Without a plan or its specification both lists are empty.
 
 - **A link** has `statement`, `requirement`, `scenario`, `ticket`, `test` and `issue`, and is one path as far as it goes; what is missing is
   empty. A requirement without a known statement and a ticket that no scenario names have links of their own.
@@ -775,6 +775,8 @@ package quality
 
 func Load(path string) (Rubric, error) // the embedded rubric for an empty path
 func Check(input Input, rubric Rubric, findings []Finding) Report
+func Ready(sess *session.Session, rubric *Rubric) []Reason // every reason against a release, as place and text
+func MandatoryChecks(sess *session.Session, rubric *Rubric) []Mandatory // name, text, ok, reasons
 
 type Input struct{ Session *session.Session } // its present plan with the specification of that plan
 
@@ -790,11 +792,11 @@ type Report struct { // JSON: small letters
 	Score, Threshold int
 	Categories       []Category // name, points, of, counted
 	Findings         []Finding  // the worst first
-	Failed           []string   // what is wrong according to each mandatory check that failed: the blockers
+	Failed           []string   // what is wrong according to each blocker
 }
 ```
 
-`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model, stores nothing and blocks nothing. `findings` are further
+`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model and stores nothing. `findings` are further
 ones beside those that Go makes, which are those of the [review](#another-look-at-the-specification); their `Lost` is ignored, so no number of a model counts. The score of a single ticket is that of
 `readiness` and stays apart.
 
@@ -805,7 +807,7 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
   and in Jira.
 - **The rubric** is `internal/quality/rubric.json`, or the file of `--rubric`. `points` has the points of each category, together 100, and one
   that is left out has none. `deductions` has a whole number or `"all"` for each severity: `blocker` `"all"`, `major` 4, `minor` 1.
-  `threshold` is 90; the page only says whether the score reaches it.
+  `threshold` is 90; below it no ticket is released.
 
 | Category | Points | Findings from Go |
 |---|---|---|
@@ -825,7 +827,35 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
 - **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point is not counted again in the
   tickets that repeat it, and a refuted assumption not again as the question that it became.
 
-The page shows score, categories and findings below the coverage, in the order of the server.
+The page shows score, mandatory checks, categories and findings below the coverage, in the order of the server.
+
+### Mandatory checks
+
+`quality.Ready` decides whether a factory may get tickets of the plan. The score is one of its checks and never outweighs another one, and there
+is no switch to go around it. It asks no model and stores nothing.
+
+| Check | Fails if |
+|---|---|
+| `specification` | the plan has no specification. `score`, `requirements`, `scenarios`, `trace` and `files` are left out then |
+| `score` | the score, with the findings of the present review as in `GET /quality`, is below the threshold, or there is no rubric that can be used |
+| `requirements` | a critical requirement has no text or no scenario, or the trace has the gap `not_specified`, critical or not. One that is removed needs no text, but a scenario that leads to its ticket |
+| `scenarios` | a scenario of a critical requirement has no `when`, `then` or `test`, or is plain. Steps that stay as they stand in the repo count |
+| `success` | there is no success criterion. "There is none" is no criterion |
+| `open` | a question of the interview, an open point of the brief or a question in `open` of a ticket is left |
+| `assumptions` | a critical assumption is refuted or unknown. One that was not compared with the code is unknown, and critical if a critical requirement or a ticket of high risk rests on it |
+| `trace` | there is another critical gap. A scenario of a changed requirement that stays with its name and steps as it stands in the repo needs no criterion, a new or changed one does |
+| `plan` | `plan.Check` finds a problem, so the order of the tickets is not sure |
+| `files` | no OpenSpec files can be made that pass their check |
+
+A requirement is critical as in the trace: it is called so, or rests on the outcome or a decision. A blocker of the score is not a mandatory
+check by itself: it stops a release through the score or through one of these checks.
+
+- **`server.Run` always turns the gate on.** A server that a test makes with `newServer` is without it, because older tests release plans
+  without a specification.
+- **Publishing** without a ready specification stays possible. The answer has a `warning` with the reasons, and the page shows it.
+- **A draft** can be exported, see [OpenSpec files](#openspec-files).
+- **The page** shows each check with yes or no and a link that scrolls to the place. It does not change the address, because the part behind the
+  `#` opens sessions.
 
 ### Another look at the specification
 
@@ -1000,10 +1030,11 @@ func Key(repo string, number int) string // KEY of an issue, see reference/proof
 
 The release is the second approval: without it no ticket gets a label that starts a factory. `ReleaseRequest` has the hash of the plan,
 the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`, with the sizes of the specification, as
-the page shows it. Epics are never released.
+the page shows it. `Check` in it can refuse the session: the server asks `quality.Ready` there, see [above](#mandatory-checks). Epics are never released.
 
 - **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
-  repo is the one shown and on GitHub, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
+  repo is the one shown and on GitHub, no mandatory check fails, and every key is a ticket that is `ready`. `Release` asks all of this again for
+  the session that it reads itself. Publishing and releasing the same session exclude each other.
 - **`factory` is the last write for each ticket**, in a call of its own. Before it the labels are created in the repo and `after:KEY` is
   added for every key in `after`. The tickets go in the waves of `plan.Order`. A break before `factory` starts nothing.
 - **Released** is what has the label `factory`, `proofmill-review` or `proofmill-done`, or is closed. This is read from GitHub each time
@@ -1237,6 +1268,9 @@ The files of a plan with a specification:
   Behind each assumption with an entry in `checks` stands its state and the place in the code: `State: refuted (critical). Code: shop.go:3: …`.
 - **`traceability.md`** is a table with one row for each scenario: statement, requirement, scenario, ticket and test. The statements are the
   ones in `from` of the requirement; `-` stands for what is not known.
+- **A draft.** If `quality.Ready` has reasons, `openspec.Draft` puts a line below the title of `proposal.md` in the download, the pull request and
+  the new repo: that it is a DRAFT, and the failed checks. The files are checked again after that. Files of a plan without a specification stay
+  the same.
 - **`openspec.CheckSpecFiles`** is the check of these files, with the limits of `Check`. It also wants one number for each requirement,
   the steps in order and the numbers in `traceability.md`. The number does not count for the 500 characters.
 - **`openspec.SpecError`** lists what makes valid files impossible, such as a scenario without a `then`. The server answers with 422 and
@@ -1290,14 +1324,14 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
-| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
-| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
-| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. `proposal.md` of a specification that is not ready says DRAFT and the failed checks. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`, and with `warning` if the specification is not ready for a release. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 for the same reasons as `openspec.zip`; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
-| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, 409 with all reasons if a mandatory check fails, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 for the same reasons as `openspec.zip`; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `POST /api/sessions/{id}/feedback` | `{text, ticket}`, with an empty `ticket` for the whole, or `{text, answers}` with the number of the feedback whose question the text answers; runs one round, stores the words with what the model made of them and returns the session. 400 without text or with both `ticket` and `answers`; 404 if the plan has no such ticket or the session no such feedback; 409 before the session is published, if that feedback has no open question, or while the model works for this session; 502 if the model fails. An error changes nothing. See above |

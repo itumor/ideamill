@@ -27,6 +27,7 @@ type qualityReport struct {
 	Hash     string `json:"plan_sha256"`
 	SpecHash string `json:"spec_sha256"`
 	quality.Report
+	Checks []quality.Mandatory `json:"checks"` // all of them, also those that pass
 }
 
 // getQuality computes the report anew at each call and stores nothing.
@@ -63,7 +64,11 @@ func (s *Server) qualityOf(sess *session.Session) (qualityReport, error) {
 		return qualityReport{}, errNoRubric
 	}
 	present, _ := sess.PresentReview() // none has no findings
-	return qualityReport{hash, plan.HashSpec(spec), quality.Check(quality.Input{Session: sess}, *s.rubric, review.ForQuality(present))}, nil
+	return qualityReport{
+		Hash: hash, SpecHash: plan.HashSpec(spec),
+		Report: quality.Check(quality.Input{Session: sess}, *s.rubric, review.ForQuality(present)),
+		Checks: quality.MandatoryChecks(sess, s.rubric),
+	}, nil
 }
 
 func writeQualityError(w http.ResponseWriter, err error) {

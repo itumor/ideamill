@@ -79,6 +79,12 @@ type Server struct {
 
 	rubric *quality.Rubric // nil if the file of it cannot be used
 
+	// gated makes the server ask quality.Ready before it releases a ticket, warn when it publishes, and mark drafts. Run
+	// always sets it, and nothing else may: there is no setting for it, so nobody can go around the gate. A server that a
+	// test makes with newServer is without it, because older tests release plans without a specification and compare
+	// whole files.
+	gated bool
+
 	openGitHub func() (*github.Reader, error) // reads the token at each use, so that no field holds it
 
 	openPublisher func() (*github.Client, error) // the same for the client that writes
@@ -169,6 +175,7 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 
 	s := newServer(cfg, addr)
 	s.life = ctx
+	s.gated = true
 	srv := &http.Server{
 		Handler:           s.handler(),
 		ReadHeaderTimeout: readHeaderTimeout,

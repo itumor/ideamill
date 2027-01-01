@@ -36,6 +36,8 @@ type publishReport struct {
 	tracker.Result
 	Repo   string `json:"repo"`
 	Public bool   `json:"public"` // everybody can read the issues
+
+	Warning string `json:"warning,omitempty"` // why no factory gets these tickets yet
 }
 
 // publishPlan publishes the plan with the hash and to the repo that the page showed. Nothing
@@ -97,7 +99,7 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
-	report := publishReport{Repo: in.Repo}
+	report := publishReport{Repo: in.Repo, Warning: s.publishWarning(sess)}
 	report.Public, err = client.IsPublic(ctx, in.Repo)
 	if err == nil {
 		still := func() error { _, err := check(); return err }

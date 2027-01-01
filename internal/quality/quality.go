@@ -26,7 +26,7 @@ func Categories() []string {
 	return []string{Intent, Scope, Repository, Design, Specification, Acceptance, Tasks, Trace}
 }
 
-// Severities of a finding. A blocker is a mandatory check that failed.
+// Severities of a finding. A blocker takes a whole category. What stops a release is decided by Ready, not by a severity.
 const (
 	Blocker = "blocker"
 	Major   = "major"
@@ -60,7 +60,7 @@ type Report struct {
 	Threshold  int        `json:"threshold"`  // a good specification has at least this score
 	Categories []Category `json:"categories"` // in the order of Categories
 	Findings   []Finding  `json:"findings"`   // the worst first; their lost points add up to 100 - Score
-	Failed     []string   `json:"failed"`     // what is wrong according to each mandatory check that failed
+	Failed     []string   `json:"failed"`     // what is wrong according to each blocker
 }
 
 // Category is what one category got.
