@@ -114,6 +114,7 @@ func readConfig(command string, args []string, getenv func(string) string, out i
 	setting(&cfg.Listen, "listen", "IDEAMILL_LISTEN", "127.0.0.1:8480", "`address` on which the page is served")
 	setting(&cfg.Data, "data", "IDEAMILL_DATA", "./data", "`folder` of the sessions")
 	modelFlags(fs, getenv, &cfg)
+	setting(&cfg.ReviewModel, "review-model", "IDEAMILL_REVIEW_MODEL", "", "`name` of the model of the same provider that reviews a specification; empty means the one of --model")
 	setting(&cfg.Whisper, "whisper", "IDEAMILL_WHISPER", "http://127.0.0.1:8178", "`address` of the whisper.cpp server")
 	setting(&cfg.GitLabURL, "gitlab-url", "IDEAMILL_GITLAB_URL", "", "`address` of the GitLab server; empty means https://gitlab.com")
 	setting(&cfg.GitLabCA, "gitlab-ca", "IDEAMILL_GITLAB_CA", "", "`file` in the format PEM with a private certificate of the GitLab server")

@@ -45,10 +45,15 @@ export const writeSpec = (id, hash) => call("POST", `${path(id)}/spec`, { plan_s
 // readSpec returns {plan_sha256, spec_sha256, spec, problems} of the saved plan, which must have requirements.
 export const readSpec = (id) => call("GET", `${path(id)}/spec`);
 // saveSpec stores the edited spec if the saved plan and its spec still have these hashes, and returns the same.
-export const saveSpec = (id, hash, specHash, spec) => call("PUT", `${path(id)}/spec`, { plan_sha256: hash, spec_sha256: specHash, spec });
+// takenOut has the reason for each requirement that the person took out, by its number.
+export const saveSpec = (id, hash, specHash, spec, takenOut = {}) =>
+  call("PUT", `${path(id)}/spec`, { plan_sha256: hash, spec_sha256: specHash, spec, ...(Object.keys(takenOut).length ? { taken_out: takenOut } : {}) });
 // writeDesign lets the model write the technical design of the plan with that hash, which can take minutes. It returns
 // the same as writeSpec; after a failure nothing new is stored, and failed says so.
 export const writeDesign = (id, hash) => call("POST", `${path(id)}/design`, { plan_sha256: hash });
+// reviewSpec lets a model that does not know how the specification of the plan with that hash was made look for gaps in it,
+// which can take minutes. It stores what was found and returns the same as readQuality.
+export const reviewSpec = (id, hash) => call("POST", `${path(id)}/review`, { plan_sha256: hash });
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
 // {plan_sha256, changes} and stores nothing.
 export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
