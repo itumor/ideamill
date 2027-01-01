@@ -11,7 +11,7 @@ const (
 	QuickStopped = "stopped" // a person or the end of the program stopped it
 )
 
-// quickLatest is the only key of Session.Quick.
+// quickLatest is the only key of Session.Quick and of Session.QuickInputs.
 const quickLatest = "latest"
 
 // Quick is such a run and how far it is.
@@ -39,3 +39,27 @@ func (s *Session) LatestQuick() (Quick, bool) {
 
 // SetQuick stores run in place of the one before.
 func (s *Session) SetQuick(run Quick) { s.Quick = map[string]Quick{quickLatest: run} }
+
+// QuickInput is what a run needs beside its state to go on after it ended.
+type QuickInput struct {
+	Text string `json:"text"` // what the person said
+	Repo string `json:"repo"` // owner/name of the repo that the run reads; empty for none
+
+	// Messages is how many messages the session had when the run began. So an interview is known that was stored just
+	// before the program was cut off.
+	Messages int `json:"messages"`
+
+	// Plan is the hash of the plan that the run made last, or of the one before it. Another plan was made or changed by a person.
+	Plan string `json:"plan_sha256"`
+}
+
+// LatestQuickInput returns the input of the newest run. A run of an older version has none.
+func (s *Session) LatestQuickInput() (QuickInput, bool) {
+	in, ok := s.QuickInputs[quickLatest]
+	return in, ok
+}
+
+// SetQuickInput stores in in place of the one before.
+func (s *Session) SetQuickInput(in QuickInput) {
+	s.QuickInputs = map[string]QuickInput{quickLatest: in}
+}

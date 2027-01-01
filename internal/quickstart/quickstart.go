@@ -45,6 +45,22 @@ type Drop struct{ Reason string }
 
 func (d *Drop) Error() string { return "advised against the idea: " + d.Reason }
 
+// NoAnswer is the error of a step in which the model gave no usable answer or was too slow. A step that is needed is
+// tried once more after it, and after no other error.
+type NoAnswer struct {
+	Err error
+
+	// Stored is what the step says after the second try if something was stored with which the run can go on all the same.
+	// If it is empty, the run ends.
+	Stored string
+}
+
+func (n *NoAnswer) Error() string { return n.Err.Error() }
+func (n *NoAnswer) Unwrap() error { return n.Err }
+
+// cutShort is what a step says that had no result when the run was stopped. First knows such a step by it.
+const cutShort = "The run ended before this step was done."
+
 type step struct {
 	name   string
 	needed bool // an error ends the run; the other steps are only a help
@@ -79,8 +95,69 @@ func New(steps Steps) session.Quick {
 	return run
 }
 
+// First returns the name of the step with which a run goes on that ended or was cut off: the one where it ended, or the
+// next one if that has its result. It is empty if all steps are done. A step that is only a help is done also with a problem.
+func First(run session.Quick) string {
+	last := -1 // the one that began last
+	for i, one := range run.Steps {
+		if one.Began != nil {
+			last = i
+		}
+	}
+	for i, one := range run.Steps {
+		if one.Ended == nil || one.Says == cutShort || run.State == session.QuickFailed && i == last {
+			return one.Name
+		}
+	}
+	return ""
+}
+
+// Done returns run with the step of that name as done, for a result that was stored although the run does not know it.
+func Done(run session.Quick, name, says string) session.Quick {
+	run.Steps = slices.Clone(run.Steps)
+	for i := range run.Steps {
+		if at := &run.Steps[i]; at.Name == name {
+			if at.Began == nil {
+				at.Began = ptr(now())
+			}
+			at.Ended, at.Says = ptr(now()), says
+		}
+	}
+	return run
+}
+
+// Resume returns the state with which Run goes on with an ended run at the step first: those before it stay as they
+// are, and it and all after it have not begun. With an empty first all steps are done.
+func Resume(run session.Quick, steps Steps, first string) session.Quick {
+	next := New(steps)
+	next.Began = run.Began
+	for i := range next.Steps {
+		if next.Steps[i].Name == first {
+			break
+		}
+		for _, old := range run.Steps {
+			if old.Name == next.Steps[i].Name {
+				next.Steps[i] = old
+			}
+		}
+	}
+	return next
+}
+
+// CutOff returns the final state of a run that the end of the program cut off before it could store one.
+func CutOff(run session.Quick, reason string) session.Quick {
+	run.Steps = slices.Clone(run.Steps)
+	for i := range run.Steps {
+		if at := &run.Steps[i]; at.Began != nil && at.Ended == nil {
+			at.Ended, at.Says = ptr(now()), cutShort
+		}
+	}
+	run.State, run.Reason, run.Ended = session.QuickStopped, reason, ptr(now())
+	return run
+}
+
 // Run does the steps one after the other until the last one, a drop, an error of a step that is needed, or the end of
-// ctx. run is the state that New returned for the same steps. save gets each new state, the final one also after the end
+// ctx. run is the state that New or Resume returned for the same steps; what is done in it is not done again. save gets each new state, the final one also after the end
 // of ctx. explain turns the error of a step, and the cause for which ctx ended, into one sentence that says what to do.
 func Run(ctx context.Context, run session.Quick, steps Steps, explain func(error) string, save func(session.Quick)) session.Quick {
 	store := func() {
@@ -99,9 +176,19 @@ func Run(ctx context.Context, run session.Quick, steps Steps, explain func(error
 			break
 		}
 		at := &run.Steps[i]
+		if at.Ended != nil {
+			continue
+		}
 		at.Began = ptr(now())
 		store()
 		says, err := one.do(ctx)
+		var none *NoAnswer
+		if one.needed && ctx.Err() == nil && errors.As(err, &none) {
+			says, err = one.do(ctx)
+			if ctx.Err() == nil && errors.As(err, &none) && none.Stored != "" {
+				says, err = none.Stored, nil
+			}
+		}
 		at.Ended = ptr(now())
 		var drop *Drop
 		switch {
@@ -111,7 +198,7 @@ func Run(ctx context.Context, run session.Quick, steps Steps, explain func(error
 			at.Says = "Ideamill advises against the idea, so no plan is made."
 			return end(session.QuickDropped, drop.Reason)
 		case ctx.Err() != nil:
-			at.Says = "The run ended before this step was done."
+			at.Says = cutShort
 		default:
 			at.Says = explain(err)
 			if one.needed {

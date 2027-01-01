@@ -110,15 +110,25 @@ gets the steps as functions, so its tests need no model and no server. `internal
 - **The context** is that of the program, not of the request, so the run goes on when the page is closed. Each step keeps its own time limit. The run holds the
   lock of `startRound` from start to end: another step of the session gets 409.
 - **`interview`, `plan` and `requirements` are needed.** An error there ends the run as `failed`, and `reason` names the step and what the person can do. If the model
-  fails at the requirements but the plain ones were stored, that is no error: the sentence of the step says it.
+  gives no usable answer or takes too long in one of them, the run tries the step once more first, but not after a stop or another error. If it
+  fails again at the requirements but the plain ones were stored, that is no error: the sentence of the step says it.
 - **The other steps are a help.** Their problem stands in their sentence, and the run goes on.
 - **`drop`** of the interview ends the run as `dropped` with the reason of the model. No plan is made.
 - **A stop** ends the step that works, and no further one starts. What was stored stays, and improving still stores its best revision.
-- **After a restart** nothing goes on by itself. `GET` shows a run that was cut off as `stopped`.
+- **After a restart** nothing goes on by itself, because that would use the model without anybody asking. Before it serves, `server.Run` stores each run that
+  was cut off as `stopped`, with the sentence that Ideamill was closed meanwhile. A session file that is broken is logged and does not prevent the start.
+- **Going on:** `POST` without `text` goes on with a run that is `failed` or `stopped`, at the step where it ended. Steps that are done keep their times and
+  sentences and are not run again, also those of the other steps that had a problem. Improving that was stopped goes on from its best revision. A
+  message or a plan that was stored just before the program was cut off is found and not made again.
+- **If a person made or changed the plan** since the run made it, all steps after `plan` run again for the plan as it is now. Requirements that still fit stay,
+  because that step asks only for criteria without one or with a plain one.
+- **A run that is `ready` or `dropped`** does not go on: 409 says so, and nothing changes.
 - **At most two runs** work at the same time in all sessions together.
 - **Nothing is approved or published**, and the run never allows the code of a private repo: only what the person allowed before counts.
 
-The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it.
+The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it. `quick_inputs` has under the same key what
+the run needs to go on: its text, its repo, how many messages there were before it, and the hash of its plan. A run of an older version has none: it can go on
+after the interview, and before that it needs the text again.
 
 ## Stages of a session
 
@@ -176,6 +186,7 @@ type Session struct {
 	Reports   map[string]Report    `json:"reports"`  // hash over plan_sha256 and spec_sha256 -> how good that revision was, the newest 40; never nil
 	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
 	Quick     map[string]Quick     `json:"quick"`    // latest -> the newest run from one message to a finished specification; never nil
+	QuickInputs map[string]QuickInput `json:"quick_inputs"` // latest -> what that run needs to go on; never nil
 }
 
 // Quick is the newest run from one message to a finished specification, see "One run for all steps".
@@ -192,6 +203,14 @@ type QuickStep struct {
 	Began *time.Time `json:"began,omitempty"`
 	Ended *time.Time `json:"ended,omitempty"`
 	Says  string     `json:"says"` // one sentence with the result or the problem; empty until the step ended
+}
+
+// QuickInput is what the newest run needs beside its state to go on.
+type QuickInput struct {
+	Text     string `json:"text"`        // what the person said
+	Repo     string `json:"repo"`        // the repo that the run reads; empty for none
+	Messages int    `json:"messages"`    // how many messages the session had when the run began
+	Plan     string `json:"plan_sha256"` // the plan that the run made last, or the one before it
 }
 
 // Review counts only for the present plan with its present specification, see "Another look at the specification".
@@ -1563,7 +1582,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
-| `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. 400 without text or for a wrong repo, 404 without the session, 409 while the model works for this session, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
+| `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
 | `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. 404 without the session |
 | `POST /api/sessions/{id}/quick/stop` | ends that run; what was stored stays. Returns the same as `GET`, also if nothing runs, and can still say `running` until the step has ended |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
