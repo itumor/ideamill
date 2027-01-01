@@ -640,6 +640,8 @@ type Provider interface {
 
 Providers: `claude` (the program Claude Code on this machine, see [reference](reference/claude-cli.md)), `anthropic` (API key),
 `openai` (every server with that API, such as Ollama), and `fake` (answers from a file, for tests and for the demo).
+`claude` runs without the settings of the person (`WithoutSettings` of `llm.Claude`), so their `CLAUDE.md`, plugins and default model do not
+reach a question. The log names the model after the first answer and when it changes, and never holds text of a question or an answer.
 `anthropic` calls the Messages API with one forced tool whose `input_schema` is the schema. At status 429 and 529 it waits, at most
 one minute each time, and sends the request again at most three times. One question with all its tries has a limit of 5 minutes.
 `--llm` accepts `claude`, `anthropic`, `openai` and `fake` and refuses every other name at the start. With `fake`, `--model` is the path of the file:

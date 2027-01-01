@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"maps"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,12 +28,23 @@ const (
 // ANTHROPIC_API_KEY it would use that key instead of the login on the machine.
 var secretEnv = []string{"IDEAMILL_GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"}
 
+// modelName also fits names such as "claude-opus-5-6[1m]" and those of other clouds.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,199}$`)
+
 // Claude is a Provider that runs Claude Code with the login on this machine.
 // See docs/reference/claude-cli.md. The zero value is ready to use. The program is
 // always the "claude" in PATH; no setting and no data can name another one.
 type Claude struct {
 	Model   string        // empty means the default of the program
 	Timeout time.Duration // limit for one call; 0 means 5 minutes
+
+	// WithoutSettings keeps the settings of the person out of the question: their
+	// CLAUDE.md, their plugins and their default model. A login that is made only
+	// in these settings, such as apiKeyHelper, is not seen then.
+	WithoutSettings bool
+
+	mu       sync.Mutex
+	answered string // the models that the log named last
 }
 
 func (c *Claude) timeLimit() time.Duration {
@@ -45,6 +60,7 @@ type claudeOutput struct {
 	IsError          bool            `json:"is_error"`
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
+	ModelUsage       json.RawMessage `json:"modelUsage"` // only for the log, see modelNames
 }
 
 // Complete runs the program once, without tools and in an empty temporary folder.
@@ -68,7 +84,11 @@ func (c *Claude) Complete(ctx context.Context, r Request) (json.RawMessage, erro
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
 	}
-	args = append(args, "--tools", "", "--setting-sources", "user", "--strict-mcp-config", "--no-session-persistence")
+	sources := "user"
+	if c.WithoutSettings {
+		sources = ""
+	}
+	args = append(args, "--tools", "", "--setting-sources", sources, "--strict-mcp-config", "--no-session-persistence")
 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(runCtx, "claude")
@@ -118,7 +138,37 @@ func (c *Claude) Complete(ctx context.Context, r Request) (json.RawMessage, erro
 	if len(out.StructuredOutput) == 0 || string(out.StructuredOutput) == "null" {
 		return nil, errors.New("claude: the output has no structured_output")
 	}
+	c.logModel(modelNames(out.ModelUsage))
 	return out.StructuredOutput, nil
+}
+
+// logModel names the models of an answer in the log, if they are not those that it
+// named last. An answer that names none changes nothing.
+func (c *Claude) logModel(names string) {
+	if names == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if names == c.answered {
+		return
+	}
+	c.answered = names
+	log.Printf("The model %s answers.", names)
+}
+
+// modelNames returns the names in modelUsage, sorted and with commas between them.
+// The answer is good without them, so another form than expected is no error. What
+// does not look like the name of a model is left out, to keep other text out of the log.
+func modelNames(usage json.RawMessage) string {
+	var models map[string]json.RawMessage
+	if json.Unmarshal(usage, &models) != nil {
+		return ""
+	}
+	names := slices.DeleteFunc(slices.Sorted(maps.Keys(models)), func(name string) bool {
+		return !modelName.MatchString(name)
+	})
+	return strings.Join(names, ", ")
 }
 
 // safeDetail returns ": " and a short form of what the program said, for an error

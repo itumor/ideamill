@@ -60,7 +60,7 @@ func ProviderFor(cfg Config, getenv func(string) string) (llm.Provider, error) {
 func providerFrom(cfg Config, getenv func(string) string) (llm.Provider, error) {
 	switch cfg.LLM {
 	case "", "claude":
-		return &llm.Claude{Model: cfg.Model, Timeout: modelTimeout}, nil
+		return &llm.Claude{Model: cfg.Model, Timeout: modelTimeout, WithoutSettings: true}, nil
 	case "anthropic":
 		p, err := llm.NewAnthropic(getenv(llm.AnthropicKeyVariable), cfg.Model)
 		if err != nil {
