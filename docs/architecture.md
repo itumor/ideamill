@@ -33,6 +33,8 @@ browser (web/) --HTTP, JSON--> internal/server
 `requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
 `server.ProviderFor` and passes it on. For the planted defects it also uses `quality`, `quality/review`, `plan` and `evidence`, the last one with
 a reader that has only the files of an invented repo.
+Its test `way_test.go` goes further than the command, see [From an idea to a ready specification](#from-an-idea-to-a-ready-specification), so only the
+test imports `design`, `quality/loop`, `trace`, `tracker` and `demo` too.
 
 `internal/demo` has what `ideamill demo` and the test of the whole way share: a GitHub with one repo that lives in memory behind a server on
 `127.0.0.1`, the recorded answers of the model in `answers.json`, and a prepared session, which it makes with the first answer. It imports
@@ -50,6 +52,27 @@ they say. `quality/review` imports `quality`, whose findings it does not repeat,
 `quality/loop` imports both, and `trace` and `openspec`, to judge each revision, and `interview` for the number of questions that a mode allows. It is
 a package of its own because `quality/review` imports `quality`. The package `improve` is another thing: it makes proposals for the backlog.
 `quality/compare` imports only `session` and `plan`: it compares what was stored and judges nothing anew.
+
+## From an idea to a ready specification
+
+[specification.md](specification.md) explains the way, the score, the gate and the numbers in simple words. These are the parts behind it, in
+the order in which they run:
+
+| Step | Package | Leaves in the session |
+|---|---|---|
+| Interview | `interview` | `brief`, `statements`, `proposal`, `questions` |
+| Plan | `plan/make`, checked by `plan` and `readiness` | `plan` |
+| Reading | `evidence` | `code`, `checks` |
+| Requirements | `requirements` | `specs` |
+| Design | `design` | `design` in `specs`, `design_code` |
+| Review | `quality/review` | `reviews` |
+| Improvement | `quality/loop` | the best of `plan` and `specs`, `revisions`, `reports`, new `questions` |
+| Trace, score, gate | `trace`, `quality` | nothing: they are computed at each look |
+| Files and issues | `openspec`, `tracker` | `specifications`, `issues` |
+
+`internal/bench/way_test.go` proves that they keep the promise together. It takes each case of the benchmark through all of them, with recorded
+answers and the GitHub of `internal/demo`. What a case needs beyond the benchmark stands in `internal/bench/way/<case>.json`. A change of what a step asks
+the model can need new answers there.
 
 ## Stages of a session
 
