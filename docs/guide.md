@@ -49,6 +49,9 @@ Choose one:
 
 `NAME` is the name of a model of that provider. Keys come only from the environment: there is no flag for them, and Ideamill never stores them.
 
+With Claude Code, Ideamill does not use your own settings of it: your `CLAUDE.md`, plugins and default model do not count. The default model of your
+account answers, or the one you name with `--model NAME`. After the first answer the terminal names it, as in `The model claude-opus-5-6 answers.`
+
 ## 4. GitHub token
 
 Without a token Ideamill reads public repos only and publishes nothing. Make a
@@ -168,7 +171,8 @@ usable answer. The session is as it was before, and your message is still in the
 
 1. Look at the terminal in which Ideamill runs: it names the reason.
 2. Run `./ideamill doctor` with the same variables and flags. It finds a wrong key, an unknown model and a server that is not running.
-3. With Claude Code, run `claude` once: the doctor cannot see whether you are logged in.
+3. With Claude Code, run `claude` once: the doctor cannot see whether you are logged in. A login that is made only in its settings, such as
+   `apiKeyHelper`, does not count here: log in with `claude`, or take a model with a key from [step 3](#3-model).
 4. With a local model, try another one: it may be too slow, or unable to answer in the form that Ideamill needs.
 
 ### Publishing stopped in the middle
