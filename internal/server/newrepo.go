@@ -29,8 +29,58 @@ var licenses = []string{"", "apache-2.0", "mit", "bsd-2-clause", "bsd-3-clause",
 
 func init() {
 	register(func(s *Server) {
+		s.handle("GET /api/sessions/{id}/newrepo", s.proposeOwner)
 		s.handle("POST /api/sessions/{id}/newrepo", s.createRepo)
 	})
+}
+
+// proposeOwner says to whom a new repo would belong if the person names nobody else: the owner of the token. It only
+// reads, with the client that cannot write.
+func (s *Server) proposeOwner(w http.ResponseWriter, r *http.Request) {
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	if _, err := store.Get(r.PathValue("id")); err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	if s.cfg.GitHubURL == "" && strings.TrimSpace(os.Getenv(github.TokenVariable)) == "" { // a stand-in needs no token
+		writeError(w, http.StatusServiceUnavailable, noRepoToken())
+		return
+	}
+	reader, err := s.openGitHub()
+	if err != nil {
+		log.Printf("owner of a new repo: %v", err) // names the variable, never the token
+		writeError(w, http.StatusServiceUnavailable, noRepoToken())
+		return
+	}
+	ctx, cancel := s.stepContext(r.Context(), targetTimeout)
+	defer cancel()
+	viewer, err := reader.Viewer(ctx)
+	if err != nil {
+		if r.Context().Err() == nil {
+			log.Printf("owner of a new repo: %v", err)
+		}
+		status, sentence := http.StatusBadGateway, "Write the owner yourself: GitHub did not say to whom the token belongs."
+		if errors.Is(err, github.ErrToken) {
+			sentence = "Check " + github.TokenVariable + " and start Ideamill again: GitHub does not accept the token."
+		}
+		writeError(w, status, sentence)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Owner string `json:"owner"`
+	}{viewer.Login})
+}
+
+// noRepoToken is the sentence when no client can be made for a new repo.
+func noRepoToken() string {
+	if strings.TrimSpace(os.Getenv(github.TokenVariable)) != "" {
+		return "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token."
+	}
+	return "Set " + github.TokenVariable + " to a token that may create repos and start Ideamill again: the variable is missing."
 }
 
 // createRepo creates a repo for the approved plan and makes it the repo of the session. After a break the same call
@@ -109,11 +159,7 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 	client, err := s.openPublisher()
 	if err != nil {
 		log.Printf("new repo: %v", err) // names the variable, never the token
-		sentence := "Set " + github.TokenVariable + " to a token that may create repos and start Ideamill again: the variable is missing."
-		if strings.TrimSpace(os.Getenv(github.TokenVariable)) != "" {
-			sentence = "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token."
-		}
-		writeError(w, http.StatusServiceUnavailable, sentence)
+		writeError(w, http.StatusServiceUnavailable, noRepoToken())
 		return
 	}
 

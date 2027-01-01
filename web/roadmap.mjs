@@ -2,6 +2,7 @@
 // Nothing here touches the page or the server.
 import { leftOutOf } from "./doubles.mjs";
 import { plainWords } from "./interview.mjs";
+import { fullName, nameProblem } from "./newrepo.mjs";
 import { issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
 import { progressOf, readersOf } from "./publish.mjs";
 
@@ -69,7 +70,7 @@ export function summaryText({ session, report } = {}) {
 
 // targetText says to which repo the issues go and who can read them. target.public is missing if nobody knows.
 export function targetText({ repo, public: open }) {
-  if (!repo) return "No repo is chosen yet. Write below to which one the issues go.";
+  if (!repo) return "No repo is chosen yet. Name one that exists, or create a new one.";
   const readers = typeof open === "boolean" ? readersOf({ repo, public: open })
     : "Ideamill could not find out who can read them. It looks again before it creates anything.";
   return `The issues go to ${repo} on ${trackerOf(repo)}. ${readers}`;
@@ -78,11 +79,13 @@ export function targetText({ repo, public: open }) {
 const progress = ({ issues, doubles }, plan) => progressOf({ plan: listsOf(plan), issues, doubles });
 
 // buttonText names exactly what the button does, or is "" if it can do nothing. session has the issues, the stage and the
-// choices, report is the plan with its hash, and target the repo.
-export function buttonText({ session, report, target }) {
-  if (!report?.plan_sha256 || !target?.repo || target.problem || report.problems?.length || session.stage === "published") return "";
+// choices, report is the plan with its hash, target the repo, and wanted the new repo to create if there is none, or null.
+export function buttonText({ session, report, target, wanted = null }) {
+  const fresh = !target?.repo && wanted && !nameProblem(wanted);
+  if (!report?.plan_sha256 || !(target?.repo || fresh) || target?.problem || report.problems?.length || session.stage === "published") return "";
   const { done, total } = progress(session, report.plan);
   if (!total) return "";
+  if (fresh) return `Create the ${fullName(wanted)} and ${count(total, "issue")} in it`;
   if (!done) return `Create ${count(total, "issue")} in ${target.repo}`;
   // After a break, or when the plan changed after it was published.
   return done < total ? `Create the other ${count(total - done, "issue")} in ${target.repo}` : `Bring ${count(total, "issue")} in ${target.repo} up to date`;
@@ -93,6 +96,7 @@ export function stateText({ session, report, working }) {
   const { done, total } = progress(session, report?.plan);
   const there = `${done} of ${count(total, "issue exists", "issues exist")}`;
   if (working === "approve") return "Ideamill is storing your approval.";
+  if (working === "create") return "Ideamill is creating the repo and its first files. This takes a few seconds.";
   if (working === "look") return "Ideamill is looking at what is in the repo already. Nothing is written yet.";
   if (working === "choose") return "Ideamill is storing your choice.";
   if (working === "repo") return "Ideamill is reading the repo.";
@@ -100,6 +104,10 @@ export function stateText({ session, report, working }) {
   if (session.stage === "published") return `The plan is published: ${there}. Each epic and ticket above links to its issue.`;
   return done ? `${there}. The button goes on, and nothing is created twice.` : "";
 }
+
+// canHaveNewRepo: neither a repo nor issues belong to the session, so the card offers to create one.
+export const canHaveNewRepo = ({ session, report, target }) =>
+  Boolean(report) && !target?.repo && Object.keys(session?.issues ?? {}).length === 0;
 
 // surpriseOf returns what the dry run found and the card did not show, or null: {doubles, open}. doubles are the tickets that
 // look like an old issue for which no choice is stored, and open says that everybody can read the repo.

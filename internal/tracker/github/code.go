@@ -54,6 +54,11 @@ func (r *Reader) IsPublic(ctx context.Context, repo string) (bool, error) {
 	return r.client.IsPublic(ctx, repo)
 }
 
+// Viewer returns the owner of the token. It needs one, also where the rest of the Reader works without.
+func (r *Reader) Viewer(ctx context.Context) (User, error) {
+	return r.client.Viewer(ctx)
+}
+
 // ReadCode reads files of the newest commit of the default branch, at most 12 of them and 120,000 bytes. The first
 // ones in paths win. Files that can hold secrets, symlinks, binary files and files above 40,000 bytes are left out.
 // The specifications of OpenSpec are read from the same commit. They have the same limits, but of their own, so that

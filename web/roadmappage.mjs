@@ -1,14 +1,16 @@
 // The card at the end of a Quick start: the roadmap, and one button that approves exactly this plan and creates its issues.
 // The rules are in roadmap.mjs. Nothing is approved or written before the button is pressed. What can follow is in quickbuild.mjs.
 import { doublesOf, drawDoubles } from "./doubles.mjs";
+import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } from "./newrepo.mjs";
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
 import { startQuickBuild } from "./quickbuild.mjs";
 import { repoIn } from "./repo.mjs";
-import { assumptionsOf, buttonText, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
-import { approvePlan, chooseDouble, publishPlan, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
+import { assumptionsOf, buttonText, canHaveNewRepo, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
+import { approvePlan, chooseDouble, createRepo, publishPlan, readNewRepo, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
 
 const lookEvery = 2000; // milliseconds between two looks at how many issues exist
+const newFields = ["owner", "name", "visibility", "license"]; // of a new repo
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,7 +49,11 @@ export function startRoadmap({ reload, announce }) {
     if (!states.has(id)) {
       states.set(id, {
         session: null, report: null, target: null, // what the card shows
-        working: "", // approve, look, send, choose, repo or files while a call runs
+        typed: null, // the values of the form for a new repo, or null before the first look
+        owner: "", // "asked" while the server looks who owns the token, then "known"
+        ownerProblem: "", // why nobody knows
+        wrote: false, // the present press reached the tracker, so something can exist
+        working: "", // approve, create, look, send, choose, repo or files while a call runs
         asking: null, // {doubles, open, dry} while the card asks once more
         problem: "", done: "",
         unread: "", // why the card could not be read
@@ -88,6 +94,7 @@ export function startRoadmap({ reload, announce }) {
     if (!isOpen(id)) return null;
     if (report) build.open({ session, report, target: state.target });
     draw();
+    if (report) proposeOwner(id);
     return report && { session, report };
   }
 
@@ -97,6 +104,36 @@ export function startRoadmap({ reload, announce }) {
     build.leave();
   }
 
+  // wantedIn returns the new repo that the button would create: the one that was begun, or what stands in the form. It is
+  // null if the session needs none.
+  function wantedIn(state) {
+    if (!canHaveNewRepo(state)) return null;
+    state.typed ??= { owner: "", name: nameFrom(state.session.title), visibility: "private", license: "" };
+    return unfinishedOf(state.session) ?? wantedOf(state.typed);
+  }
+
+  // proposeOwner puts the owner of the token into the form, unless the person wrote one. Without an answer the field stays empty.
+  async function proposeOwner(id) {
+    const state = stateOf(id);
+    if (state.owner || !wantedIn(state) || unfinishedOf(state.session)) return;
+    Object.assign(state, { owner: "asked", ownerProblem: "" });
+    try {
+      const { owner } = await readNewRepo(id);
+      state.owner = "known";
+      state.typed.owner ||= owner ?? "";
+    } catch (error) {
+      Object.assign(state, { owner: "", ownerProblem: error.message }); // the next look at the card asks again
+    }
+    if (isOpen(id)) draw();
+  }
+
+  function typing() {
+    const state = stateOf(shown);
+    if (state.working || !state.typed) return;
+    state.typed = Object.fromEntries(newFields.map((field) => [field, $(`roadmap-new-${field}`).value]));
+    draw();
+  }
+
   // work runs one call at a time. The person may open another chat meanwhile. After an error the card is read again, because
   // the plan, the repo or the issues can be others now.
   async function work(kind, call) {
@@ -104,19 +141,24 @@ export function startRoadmap({ reload, announce }) {
     const state = stateOf(id);
     if (state.working || !state.session) return;
     const before = hashesOf(state.report);
-    Object.assign(state, { working: kind, problem: "", done: "" });
+    Object.assign(state, { working: kind, problem: "", done: "", wrote: false });
+    let refused = false;
     drawNews(id);
     try {
       await call(id, state);
       state.working = "";
     } catch (error) {
-      const began = state.working === "send"; // then some issues can exist, and the server says what to do
+      const { wrote } = state; // then the repo or some issues can exist, and the server says what to do
+      const creating = state.working === "create";
       if (isOpen(id)) await reload(id);
-      const changed = !began && hashesOf(state.report) !== before;
-      const problem = changed ? "The plan changed after this card was drawn, so this press created nothing. Look at the new card." : error.message;
+      const changed = !wrote && hashesOf(state.report) !== before;
+      const problem = changed ? "The plan changed after this card was drawn, so this press created nothing. Look at the new card." : error.message.replace("“Go on”", "the button below");
       Object.assign(state, { working: "", asking: null, problem });
+      // Nothing was begun, so the server refused these values, such as a name that is taken.
+      refused = creating && error.status === 409 && wantedIn(state) && !unfinishedOf(state.session);
     }
     drawNews(id);
+    if (refused && isOpen(id)) $("roadmap-new-name").focus();
   }
 
   function drawNews(id) {
@@ -127,26 +169,36 @@ export function startRoadmap({ reload, announce }) {
     if (news) announce(news);
   }
 
-  // create is the one decision: it approves the plan and the specification of the card, makes a dry run, and creates the
-  // issues. If the dry run finds what the card did not show, it asks, and the next press is the answer.
+  // create is the one decision: it approves the plan and the specification of the card, creates the repo if the button names a
+  // new one, makes a dry run, and creates the issues. If the dry run finds what the card did not show, it asks, and the next press is the answer.
   function create() {
     work("approve", async (id, state) => {
-      const { report: { plan, plan_sha256: hash, spec_sha256: specHash }, target } = state;
-      const { repo } = target;
-      if (!buttonText(state)) return;
+      const { report: { plan, plan_sha256: hash, spec_sha256: specHash } } = state;
+      const wanted = wantedIn(state);
+      if (!buttonText({ ...state, wanted })) return;
+      let { target } = state;
+      let { repo } = target;
       if (state.asking) {
         for (const { key, number } of state.asking.doubles) { // without a choice the ticket is created
           if (state.session.doubles?.[key]?.number === number) continue;
           state.session = await chooseDouble(id, { plan_sha256: hash, repo, key, number, choice: "create" });
         }
-        if (state.asking.open) state.target = { ...target, public: true };
+        if (state.asking.open) state.target = target = { ...target, public: true };
         state.asking = null;
       }
       state.session = await approvePlan(id, hash, specHash);
+      if (wanted) { // after a break the same call goes on with the same repo
+        Object.assign(state, { working: "create", wrote: true });
+        drawNews(id);
+        const made = await createRepo(id, hash, wanted);
+        repo = made.repo;
+        state.target = target = { repo, public: !made.private };
+        state.session = { ...state.session, repo, new_repos: {} };
+      }
       state.working = "look";
       drawNews(id);
       const dry = await publishPlan(id, hash, repo, true);
-      const surprise = surpriseOf(dry, state.target, state.session);
+      const surprise = surpriseOf(dry, target, state.session);
       if (surprise) {
         state.asking = { ...surprise, dry, plan };
         state.working = "";
@@ -156,7 +208,7 @@ export function startRoadmap({ reload, announce }) {
         }
         return;
       }
-      state.working = "send";
+      Object.assign(state, { working: "send", wrote: true });
       drawNews(id);
       const stop = follow(id, state);
       let result;
@@ -249,12 +301,14 @@ export function startRoadmap({ reload, announce }) {
       $("roadmap-repo").dataset.of = shown;
       $("roadmap-repo").value = target.repo;
     }
+    const wanted = wantedIn(state);
+    drawNew(state, wanted);
     drawQuestion(state);
     build.update({ session, report, target });
     write("roadmap-state", report ? stateText(state) : "");
     write("roadmap-done", state.done);
 
-    const name = report ? buttonText(state) : "";
+    const name = report ? buttonText({ ...state, wanted }) : "";
     const button = $("roadmap-create");
     const focused = document.activeElement === button;
     button.hidden = !name;
@@ -264,6 +318,22 @@ export function startRoadmap({ reload, announce }) {
     card.hidden = false;
     if (focused && button.hidden) $("roadmap-title").focus();
     if (follow) card.scrollIntoView?.({ block: "start" }); // its beginning, because it can be longer than the window
+  }
+
+  // drawNew draws the form for a new repo, or the one that was begun, whose values cannot change any more.
+  function drawNew({ session, typed, owner, ownerProblem, working }, wanted) {
+    $("roadmap-new").hidden = !wanted;
+    if (!wanted) return;
+    const begun = unfinishedOf(session);
+    $("roadmap-new-fields").hidden = Boolean(begun);
+    for (const field of newFields) {
+      const control = $(`roadmap-new-${field}`);
+      if (control.value !== typed[field]) control.value = typed[field];
+      control.disabled = working !== "";
+    }
+    const problem = nameProblem(wanted);
+    write("roadmap-new-about", begun ? begunText(begun, "the button below") : contentsOf(wanted));
+    write("roadmap-new-hint", !problem || owner === "asked" ? "" : [wanted.owner ? "" : ownerProblem, problem].filter(Boolean).join(" "));
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
@@ -368,6 +438,7 @@ export function startRoadmap({ reload, announce }) {
   }
 
   $("roadmap-create").addEventListener("click", create);
+  for (const field of newFields) $(`roadmap-new-${field}`).addEventListener("input", typing);
   $("roadmap-files").addEventListener("click", download);
   $("roadmap-form").addEventListener("submit", (event) => {
     event.preventDefault();

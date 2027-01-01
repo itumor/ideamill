@@ -110,9 +110,11 @@ Do you want a plan with tickets, and then the issues, without answering question
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
    apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
-6. The card says to which repo the issues go and whether everybody can read it. Without a repo, write one into the field and press **Use this repo**. If the token is missing, the
-   card names the variable. **Download as OpenSpec files** works without one.
-7. Press the button, such as **Create 12 issues in owner/name**. That is your approval of exactly this plan and its specification, and the issues are created at once. Ideamill asks
+6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
+   **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
+   If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
+7. Press the button, such as **Create 12 issues in owner/name**, or **Create the private repo owner/name and 12 issues in it**. That is your approval of exactly this plan and
+   its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
    once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
 8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
    other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. If the specification is not good enough, none gets it and the card says why:
@@ -177,9 +179,9 @@ The top of the page says who gets your words for the model. These are all the wa
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
 | Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
 | The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation**, or **Read answers aloud** in Quick start |
-| The name of the repo | GitHub, or GitLab or Jira if you chose that | you read the repo or look at what will be created, in a run with a repo, and when you open a **Quick start** that is ready |
-| Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub**, or **Create 12 issues in owner/name** in Quick start |
-| Brief and plan as files | GitHub | you press **Create the repo** or **Bring the specification into the repo** |
+| The name of the repo | GitHub, or GitLab or Jira if you chose that | you read the repo or look at what will be created, in a run with a repo, and when you open a **Quick start** that is ready. Without a repo that only asks GitHub whose token it is |
+| Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub**, or in Quick start the button that names them, such as **Create 12 issues in owner/name** |
+| Brief and plan as files | GitHub | you press **Create the repo**, in Quick start **Create the private repo owner/name and 12 issues in it**, or **Bring the specification into the repo** |
 | Labels | GitHub | you press **Build with Proofmill**, on the page of a session or in Quick start |
 
 - **The model** is Anthropic for Claude Code and for `--llm anthropic`, and the server in `--llm-url` for `--llm openai`; without an address that is OpenAI. With Ollama on this
@@ -233,7 +235,8 @@ Nothing is lost, and no issue is created twice. Ideamill notes each issue before
 2. Open the session and press **Go on**. It shows what is still missing and writes nothing yet.
 3. Press **Go on** again. It creates the rest.
 
-In **Quick start** open the chat again and press the same button: it says how many issues are missing and creates only those. Leave the page open while it works, because closing
+In **Quick start** open the chat again and press the same button: it says how many issues are missing and creates only those. If a new repo was not
+finished, it goes on with that one and creates no second. Leave the page open while it works, because closing
 it stops the publishing.
 
 Do not change the plan in between: a changed plan needs a new approval first. Giving tickets to Proofmill can be repeated in the same way: what has the label already is left alone.
