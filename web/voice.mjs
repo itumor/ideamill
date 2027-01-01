@@ -3,11 +3,11 @@
 // reads its answers aloud and opens the microphone by itself. A second button does the same for
 // an instruction about the plan, and a third one for feedback about the result. Their words are never
 // sent by themselves and are no part of a conversation.
-import { inPieces, meaningOf, startConversation, textToRead, watchSilence } from "./conversation.mjs";
+import { meaningOf, startConversation, watchSilence } from "./conversation.mjs";
 import { onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
 import { sessionID, transcribe } from "./sessions.mjs";
-import { missingSpeech, showHint } from "./speech.mjs";
+import { microphoneProblem, missingSpeech, showHint, utterancesOf } from "./speech.mjs";
 import { toWav } from "./wav.mjs";
 
 const holdTime = 500; // ms; a shorter press is a tap, and the next tap stops
@@ -135,15 +135,7 @@ function cancel() {
 
 // read says an answer and its questions. The microphone opens after the last piece.
 function read(answer) {
-  const { text, lang } = textToRead(answer);
-  // A voice on this machine is better: the others send the text to their maker.
-  const voice = synth.getVoices().find((v) => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
-  const mine = inPieces(text).map((piece) => {
-    const utterance = new SpeechSynthesisUtterance(piece);
-    utterance.lang = voice?.lang ?? lang;
-    if (voice) utterance.voice = voice;
-    return utterance;
-  });
+  const mine = utterancesOf(answer, synth);
   if (mine.length === 0) {
     conversation.tell("spoken");
     return;
@@ -263,22 +255,6 @@ function discard(at) {
   at.button.focus(); // as above
   showKept();
   say("The recording is discarded.", "", at);
-}
-
-function microphoneProblem({ name }) {
-  if (!navigator.mediaDevices) {
-    return "Open Ideamill at localhost to speak: the browser gives no microphone to this address. You can still type.";
-  }
-  switch (name) {
-    case "NotAllowedError":
-    case "SecurityError":
-      return "Allow the microphone for this page in the browser and try again: it is forbidden. You can still type.";
-    case "NotFoundError":
-      return "Connect a microphone and try again: none was found. You can still type.";
-    case "NotReadableError":
-      return "Close other programs that use the microphone and try again: it does not start. You can still type.";
-  }
-  return "Load the page again and try once more: the recording failed. You can still type.";
 }
 
 // reply sends what was said in a conversation at once: the silence was the waiting.

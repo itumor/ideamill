@@ -103,10 +103,13 @@ started; `--data` names another one. `./ideamill serve -h` shows all flags.
 
 Do you only want a plan with tickets, without answering questions? Press **Quick start** in the navigation, or open `#/quick`.
 
-1. Type your idea into the field. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
+1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
 2. Watch the steps. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
 3. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 4. **Details** opens the page of the session. Read the plan there, change it, approve it and publish it, as described below. Quick start approves and publishes nothing.
+
+Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
+typed meanwhile. **Read answers aloud** reads how the run ended; **Stop reading**, Escape or speaking ends that.
 
 The side bar has your earlier Quick starts. Sending another text in one of them starts a new run in the same session.
 
@@ -149,12 +152,12 @@ The top of the page says who gets your words for the model. These are all the wa
 | What | Goes to | When |
 |---|---|---|
 | Your recording | the whisper.cpp server on this machine. To another one only if you start with `--whisper-remote` | you stop speaking |
-| What you say or type, notes, and the brief | the model | you send a message or start from notes, or you send an idea in **Quick start** (`#/quick`) or press **Go on** there, or a program does that with `POST /api/sessions/{id}/quick`. With "Send what I said after 2 seconds", and in a conversation, this happens without another press |
+| What you say or type, notes, and the brief | the model | you send a message or start from notes, or you send an idea in **Quick start** (`#/quick`) or press **Go on** there, or a program does that with `POST /api/sessions/{id}/quick`. With "Send what I said after 2 seconds" or **Send at once**, and in a conversation, this happens without another press |
 | README, `AGENTS.md` or `CLAUDE.md`, names of files and open issues of the repo, **also of a private one** | the model | with each message after **Read the repo**, and in a run with a repo |
 | Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them. What you started goes on when the page is closed. A run does all of it after one message |
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
 | Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
-| The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation** |
+| The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation**, or **Read answers aloud** in Quick start |
 | The name of the repo | GitHub | you read the repo or look at what will be created, and in a run with a repo |
 | Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub** |
 | Brief and plan as files | GitHub | you press **Create the repo** or **Bring the specification into the repo** |
@@ -170,7 +173,7 @@ The top of the page says who gets your words for the model. These are all the wa
 
 ### There is no microphone, or speech does not work
 
-You can always type. To speak, go by what the page says below the button:
+You can always type. To speak, go by what the page says below the button. In **Quick start** the button is off meanwhile; press it to try again:
 
 - **The microphone is forbidden:** allow it for this page in the settings of the browser, and of the system.
 - **None was found, or it does not start:** connect one, or close other programs that use it.

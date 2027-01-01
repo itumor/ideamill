@@ -153,6 +153,15 @@ run, and the page of the session stays as it is: "Details" leads there.
 - **"Go on"** after `failed` and `stopped` is the `POST` without `text`, so nothing that is done is paid for again.
 - **Looking:** the page asks every two seconds, only while the run works and this chat is open. A late answer for another chat is ignored.
 - **The side bar** lists the sessions that have a `quick_state` and are not archived, newest first. It is closed at first on a window of 40rem or less.
+- **Speaking:** `web/quickvoice.mjs` has the microphone button, with the recorder and the rules of the page of a session: tap or hold, 5 minutes at most, Escape
+  cancels, and a recording that was not written down is kept for its chat. `web/voice.mjs` belongs to the page of a session and has no part in this. The words go
+  into the field. With the switch "Send at once" they are sent like typed ones, except when the person typed meanwhile or a run works. Nothing that is said
+  approves or publishes. Leaving the chat ends recording and reading.
+- **Without speech** the button has `aria-disabled`, and its name says why and what to do. The page looks when a chat is opened, without asking for the microphone,
+  and again when the button is pressed.
+- **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending, but only if the run ended while the page
+  watched it, and never into a recording. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
+  `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
 
 ## Stages of a session
@@ -1790,4 +1799,4 @@ is set. An empty `--whisper` turns speech off. A recording is held in memory onl
 Before each recording the page asks `GET /api/health` with `missingSpeech` of `web/speech.mjs`, which every page with a microphone button can
 use. Only `"speech": false` stops it: then no microphone is asked for, and `showHint` shows what `GET /api/speech` says. An error, or no answer
 within 2 seconds, lets the person speak. A recording that was not written down stays in the memory of the page, for its session and its field,
-until its words came, a new recording starts or the person discards it.
+until its words came, a new recording starts or the person discards it. The chat also asks when it is opened, to show its button as off.

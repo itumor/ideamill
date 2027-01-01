@@ -1196,7 +1196,7 @@ body:has(#quick:not([hidden])) > main {
 
 #quick-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.5rem;
   align-items: center;
   padding: 0.75rem;
@@ -1224,6 +1224,79 @@ body:has(#quick:not([hidden])) > main {
 #quick-send,
 #quick-stop {
   border-radius: 1rem;
+}
+
+#quick-listen {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+
+#quick-time {
+  font-variant-numeric: tabular-nums;
+}
+
+#quick-level {
+  flex: 1;
+  height: 1rem;
+}
+
+#quick-mic {
+  display: flex;
+  position: relative; /* keeps its name for screen readers inside */
+  align-items: center;
+  justify-content: center;
+  border-radius: 1rem;
+  /* A long touch is a hold, not a scroll or a selection. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#quick-mic svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#quick-mic[data-state="listening"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#quick-mic[data-state="off"] {
+  color: var(--quiet);
+  cursor: pointer; /* a press looks again */
+}
+
+#quick-voice {
+  padding-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+#quick-hush {
+  justify-self: center;
+}
+
+#quick-switches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.5rem;
+}
+
+#quick-mic-off {
+  color: var(--quiet);
+}
+
+#quick-mic-problem {
+  color: var(--problem);
 }
 
 #quick-send {
