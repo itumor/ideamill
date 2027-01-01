@@ -31,6 +31,7 @@
         <button id="new-cancel" type="button">Cancel</button>
       </div>
     </form>
+    <a id="quick-link" href="#/quick">Quick start</a>
     <a id="backlog-link" href="#/backlog">Backlog</a>
     <a id="lessons-link" href="#/rules">Rules</a>
     <h2 id="sessions-title">Sessions</h2>
@@ -466,6 +467,40 @@
         <p id="specification-problem" role="alert"></p>
         <p id="specification-link" hidden></p>
       </section>
+    </section>
+    <section id="quick" aria-labelledby="quick-title" hidden>
+      <div id="quick-top">
+        <button id="quick-toggle" type="button" aria-expanded="false" aria-controls="quick-side">Side bar</button>
+        <h2 id="quick-title" tabindex="-1">Quick start</h2>
+      </div>
+      <aside id="quick-side" aria-label="Chats">
+        <a id="quick-new" href="#/quick">New chat</a>
+        <h3 id="quick-chats-title">Earlier Quick starts</h3>
+        <ul id="quick-chats" aria-labelledby="quick-chats-title"></ul>
+        <p id="quick-none" class="empty">There is none yet.</p>
+        <a id="quick-all" href="#/">All sessions</a>
+      </aside>
+      <div id="quick-chat">
+        <div id="quick-scroll" role="region" aria-label="Course of the chat" tabindex="0" hidden>
+          <ol id="quick-lines"></ol>
+          <div id="quick-next" class="buttons">
+            <button id="quick-goon" type="button" hidden>Go on</button>
+            <a id="quick-details" href="#/" hidden>Details</a>
+          </div>
+        </div>
+        <p id="quick-news" class="spoken" role="status"></p>
+        <h3 id="quick-question">What do you want to build?</h3>
+        <p id="quick-problem" role="alert"></p>
+        <form id="quick-form" aria-label="Your idea">
+          <label class="spoken" for="quick-text">What you want to build</label>
+          <textarea id="quick-text" rows="1" placeholder="Describe your idea" aria-describedby="quick-keys"></textarea>
+          <label class="spoken" for="quick-repo">Repo as owner/name, may stay empty</label>
+          <input id="quick-repo" type="text" placeholder="Repo (optional)" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button id="quick-send" type="submit">Send</button>
+          <button id="quick-stop" type="button" hidden>Stop</button>
+        </form>
+        <p id="quick-keys" class="empty">Enter sends, Shift and Enter makes a new line.</p>
+      </div>
     </section>
     <p id="done" role="status"></p>
   </main>

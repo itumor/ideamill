@@ -136,6 +136,10 @@ type Session struct {
 	// QuickInputs has what the run in Quick needs to go on, see LatestQuickInput: one at most. Like Quotes the map is
 	// never nil once a session was created, written or read.
 	QuickInputs map[string]QuickInput `json:"quick_inputs"`
+
+	// QuickText has what the person typed for the run in Quick, as the chat shows it, see SetQuickText: one at most. Like
+	// Quotes the map is never nil once a session was created, written or read.
+	QuickText map[string]string `json:"quick_text"`
 }
 
 // TakenOut is why a person took a requirement out, and the criteria that it carried then.
@@ -352,7 +356,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs and their inputs into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs and their texts into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -420,11 +424,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.QuickInputs == nil {
 		s.QuickInputs = map[string]QuickInput{}
 	}
+	if s.QuickText == nil {
+		s.QuickText = map[string]string{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs and their inputs into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs and their texts into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -489,6 +496,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.QuickInputs == nil {
 		s.QuickInputs = map[string]QuickInput{}
+	}
+	if s.QuickText == nil {
+		s.QuickText = map[string]string{}
 	}
 	return nil
 }

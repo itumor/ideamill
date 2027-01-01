@@ -129,6 +129,23 @@ gets the steps as functions, so its tests need no model and no server. `internal
 The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it. `quick_inputs` has under the same key what
 the run needs to go on: its text, its repo, how many messages there were before it, and the hash of its plan. A run of an older version has none: it can go on
 after the interview, and before that it needs the text again.
+`quick_text` has under the same key what the person typed, for the chat. It is written when the run starts, because `messages` gets the text only after the
+interview. Going on keeps it.
+
+### Quick start, the run as a chat
+
+`#/quick` is a new chat and `#/quick/{id}` the one of a session. `web/quick.mjs` has the rules and `web/quickpage.mjs` the page. It uses only the calls of the
+run, and the page of the session stays as it is: "Details" leads there.
+
+- **Sending** creates a session in the mode `autonomous` with the first line of the text as its title, at most 200 characters, and starts the run. If the start
+  is refused, the sentence is shown, the text stays in the field, and the next try takes the same session. In a chat whose run ended, sending starts
+  a new run in its session, which replaces the one before.
+- **The lines** are the text of the person, each step that began, and the ending. The run does not mark a problem of a step that is only a help, so its line
+  shows the sentence like any other. A step is shown as a problem only if the run ended at it as `dropped`, `failed` or `stopped`.
+- **"Go on"** after `failed` and `stopped` is the `POST` without `text`, so nothing that is done is paid for again.
+- **Looking:** the page asks every two seconds, only while the run works and this chat is open. A late answer for another chat is ignored.
+- **The side bar** lists the sessions that have a `quick_state` and are not archived, newest first. It is closed at first on a window of 40rem or less.
+- **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
 
 ## Stages of a session
 
@@ -188,6 +205,7 @@ type Session struct {
 	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
 	Quick     map[string]Quick     `json:"quick"`    // latest -> the newest run from one message to a finished specification; never nil
 	QuickInputs map[string]QuickInput `json:"quick_inputs"` // latest -> what that run needs to go on; never nil
+	QuickText map[string]string    `json:"quick_text"` // latest -> what the person typed for that run; never nil
 }
 
 // Quick is the newest run from one message to a finished specification, see "One run for all steps".
@@ -1603,7 +1621,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | Call | Does |
 |---|---|
 | `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic", "demo": true}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine; `demo` is missing unless this is `ideamill demo` |
-| `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
+| `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}`. An entry of the list has `quick_state`, the state of the newest run as `GET .../quick` says it, if there was one |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
