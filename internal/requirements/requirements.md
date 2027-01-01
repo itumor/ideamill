@@ -7,7 +7,7 @@ The prompt is one JSON object:
 - `tickets`: all tickets of this epic.
 - `criteria`: the acceptance criteria that need a requirement, each with the key of its `ticket` and its `text`.
 - `statements`: what is settled about the idea, each with its `number` and its `kind`. A person confirmed those with
-  `confirmed`.
+  `confirmed`, and said of a decision with `needs_requirement` that a requirement has to carry it.
 - `evidence`: what the code of the repo says today, each with a quote. It is missing if no code was read.
 - `requirements`: the requirements that exist already. They stay as they are.
 
@@ -31,7 +31,7 @@ yours was refused, the reason stands behind the object. Correct exactly that and
   is no source of a requirement.
 - `critical`: true if a confirmed decision, security, privacy or the outcome depends on it, otherwise false.
 - `from`: the numbers of the statements on which the requirement rests. Take only numbers from `statements`. The list is
-  empty if there is none.
+  empty if there is none. Never name a statement as the source of a requirement that says something else.
 
 # A scenario
 
@@ -46,6 +46,18 @@ yours was refused, the reason stands behind the object. Correct exactly that and
   name" becomes WHEN "somebody opens the list of plants" THEN "each plant in it has a name".
 - `of`: the criteria that the scenario carries.
 - `test`: in one short sentence, how somebody checks it.
+
+# Decisions without a requirement
+
+`no_requirement` has the decisions that are not about what the program does, such as how the people work, when somebody
+uses it, or what is built later. Each entry has the number of the `statement` and a `reason`: one sentence that says why
+the decision is not about what the program does.
+
+- Only a statement of the kind `decision` can stand here. An outcome, an item of the scope and a constraint always need a
+  requirement.
+- A decision about the program stays out of the list, also if its requirement belongs to another epic or is still missing.
+- A statement with `needs_requirement`, or one that a requirement names in `from`, never stands here.
+- Write the reason in the language of the tickets. The list is empty if there is no such decision.
 
 # The size of a ticket
 

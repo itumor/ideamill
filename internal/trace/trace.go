@@ -16,7 +16,7 @@ import (
 
 // Kinds of gaps.
 const (
-	NotSpecified  = "not_specified"  // a confirmed statement without a requirement
+	NotSpecified  = "not_specified"  // a confirmed statement without the requirement that it needs
 	NotBuilt      = "not_built"      // a requirement without a ticket
 	NotTested     = "not_tested"     // a scenario without a test
 	WithoutSource = "without_source" // a requirement, scenario, ticket or criterion that nothing leads to
@@ -63,8 +63,9 @@ type tracer struct {
 	tickets  map[string]bool
 	criteria map[plan.Criterion]bool
 	carried  map[plan.Criterion]bool
-	named    map[string]bool // keys of tickets that a scenario names, also of missing ones
-	critical map[string]bool // those that a critical requirement names
+	named    map[string]bool   // keys of tickets that a scenario names, also of missing ones
+	critical map[string]bool   // those that a critical requirement names
+	excused  map[string]string // number of a decision that needs no requirement -> why
 	trace    Trace
 }
 
@@ -82,7 +83,7 @@ func Of(sess *session.Session) Trace {
 	if !ok {
 		return t.trace
 	}
-	t.plan, t.spec = *sess.Plan, spec
+	t.plan, t.spec, t.excused = *sess.Plan, spec, sess.WithoutRequirement(spec)
 	for _, ticket := range t.plan.Tickets {
 		t.tickets[ticket.Key] = true
 		for _, text := range ticket.Acceptance {
@@ -133,7 +134,7 @@ func (t *tracer) link() {
 	}
 	needed := map[string]bool{}
 	for _, st := range t.sess.ConfirmedStatements() {
-		if needsRequirement(st) {
+		if t.needsRequirement(st) {
 			needed[st.ID] = true
 			if n, err := strconv.Atoi(strings.TrimPrefix(st.ID, "S")); err == nil {
 				if _, ok := from[n]; !ok {
@@ -200,7 +201,7 @@ func (t *tracer) checkStatements() {
 		}
 	}
 	for _, st := range t.sess.ConfirmedStatements() {
-		if needsRequirement(st) && !specified[st.ID] {
+		if t.needsRequirement(st) && !specified[st.ID] {
 			t.gap(NotSpecified, isWeighty(st), []string{st.ID}, "Write a requirement for %s, or name %s as the source of one that fits: no requirement says %q.", st.ID, st.ID, st.Text)
 		}
 	}
@@ -392,8 +393,12 @@ func isWeighty(st session.Statement) bool {
 	return st.Kind == session.KindOutcome || st.Kind == session.KindDecision
 }
 
-// needsRequirement leaves out what is confirmed and asks for nothing, such as what is out of scope.
-func needsRequirement(st session.Statement) bool {
+// needsRequirement leaves out what is confirmed and asks for nothing, such as what is out of scope, and a decision that is
+// not about what the program does.
+func (t *tracer) needsRequirement(st session.Statement) bool {
+	if _, ok := t.excused[st.ID]; ok {
+		return false
+	}
 	return isWeighty(st) || st.Kind == session.KindInScope || st.Kind == session.KindConstraint
 }
 

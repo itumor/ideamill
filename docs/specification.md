@@ -11,7 +11,7 @@ What happens between the first sentence and the first ticket that a factory buil
 | Plan | The brief becomes epics and tickets. Each ticket has acceptance criteria that can be checked with yes or no | model |
 | Open questions | What the plan left open gets a recommended answer. In the mode `autonomous` Ideamill settles the small ones itself, and you see each answer as an assumption with its reason. All others wait for you. Improvement can bring new ones, which are settled in the same way | model and you, and Go checks that the answer stands in the tickets and nothing else is lost |
 | Reading | Ideamill reads the code that the plan touches and keeps quotes as evidence. Assumptions are compared with the code | model, and Go checks each quote |
-| Requirements | Each criterion is worded as a scenario of a requirement: GIVEN, WHEN, THEN and a test | model, and Go checks that none is lost |
+| Requirements | Each criterion is worded as a scenario of a requirement: GIVEN, WHEN, THEN and a test. A decision that is not about the program is listed with the reason | model, and Go checks that none is lost |
 | Design | How it will be built, short for a small plan and complete for a risky one | model |
 | Review | A look at the finished text by a model that does not know how it was made. After a change by hand it has to be reviewed again | model, and Go drops what it cannot prove |
 | Improvement | What was found is corrected, and the best version stays. What only you can decide becomes a question | model, and Go refuses a change that loses something |
@@ -69,7 +69,8 @@ it waits for an answer. If the gap is still there after your answer, the finding
 The gate decides whether a factory may get a ticket. It opens only if every mandatory check passes:
 
 - The plan has a specification with at least 90 points.
-- Every confirmed statement that asks for something has a requirement, and every critical requirement has a text and scenarios.
+- Every confirmed statement that asks for something has a requirement, and every critical requirement has a text and scenarios. A decision that is not
+  about what the program does needs none. The page lists each below the requirements with the reason. If you disagree, press **It needs a requirement**.
 - Every critical scenario has a condition, a result and a test, in words of its own.
 - There is a success criterion.
 - No question and no open point is left. `POST /api/sessions/{id}/settle` lists the open questions of the tickets and of the improvement with a recommended

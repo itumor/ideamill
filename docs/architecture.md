@@ -221,6 +221,7 @@ type Session struct {
 	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
 	Quick     map[string]Quick     `json:"quick"`    // latest -> the newest run from one message to a finished specification; never nil
 	QuickInputs map[string]QuickInput `json:"quick_inputs"` // latest -> what that run needs to go on; never nil
+	NoRequirement map[string]NoRequirement `json:"no_requirement"` // S4 -> why that decision needs no requirement; never nil
 	QuickText map[string]string    `json:"quick_text"` // latest -> what the person typed for that run; never nil
 	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
 }
@@ -231,6 +232,13 @@ type Settled struct {
 	Answer   string `json:"answer"`
 	By       string `json:"by"`     // person, ideamill
 	Reason   string `json:"reason"` // can be empty if a person answered
+}
+
+// NoRequirement belongs to a decision that is not about what the program does, see "Writing the requirements".
+type NoRequirement struct {
+	Text   string `json:"text"`   // what the decision said then; an entry for another text does not count
+	Reason string `json:"reason"` // one sentence of the model
+	Needed bool   `json:"needed"` // a person said that it needs a requirement all the same
 }
 
 // Quick is the newest run from one message to a finished specification, see "One run for all steps".
@@ -853,7 +861,8 @@ func CheckAssumptions(ctx context.Context, provider llm.Provider, reader Reader,
 ```
 
 A step of its own after reading the code. The model says of each assumption in the brief whether it is technical and whether the code
-confirms or refutes it. One that is not technical, such as one about the market, gets no entry in `checks`.
+confirms or refutes it. One that is not technical, such as one about the market, gets no entry in `checks`. An assumption about something that
+the plan creates is a choice and not technical: only what exists already can be confirmed or refuted by the code.
 
 - **The files** in `code` are read again, and after them those on which the present checks rest, in as many readings as the limits of
   `ReadCode` need, so that no check lapses for lack of room. The model is asked once. If it names more files out of
@@ -877,6 +886,7 @@ confirms or refutes it. One that is not technical, such as one about the market,
 package requirements
 
 func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, error)
+func WriteAll(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, error)
 ```
 
 A step of its own after the plan. The model words the acceptance criteria as requirements with scenarios. It is asked once for each epic
@@ -897,6 +907,12 @@ their requirements in `existing`, and says in `change` what happens to one of th
   confirmed decision in `from`.
 - **Sizes** of all tickets of the epic come with the same answer and stand in `sizes`. A size that is missing or unknown refuses nothing, and
   the ticket keeps the one that it had. An epic without an open criterion is not asked, so its sizes stay.
+- **Decisions without a requirement.** The same answer can have `no_requirement`: the number of a decision that is not about what the program does,
+  and one sentence why. `WriteAll` returns these entries, and the server stores them in `no_requirement` of the session, also beside an equal specification.
+  Go leaves out an entry for a statement of another kind, without a reason, or for a statement that a requirement names. An answer without the list is
+  accepted. An entry belongs to the text of the decision: the store drops it when that changes, and when a requirement of the present plan names the statement.
+- **A person decides.** `web/norequirement.mjs` lists these decisions below the requirements. The button "It needs a requirement" sets `needed`, so the
+  gap counts again. The model is told so, and Go refuses a new entry for it as long as the decision has the same text.
 - **Evidence and specifications of a private repo** go to the model only while `allowed` is set for it.
 - **Existing requirements** are in the same one question for the epic, those that share the most words with it first, at most 60,000 bytes.
   One that a requirement of the plan changes already is not offered again. `existing.md` and the fields for a change join the rules and the schema only then.
@@ -978,7 +994,8 @@ model and stores nothing. `quality.Ready` refuses a release because of a critica
 - **A link** has `statement`, `requirement`, `scenario`, `ticket`, `test` and `issue`, and is one path as far as it goes; what is missing is
   empty. A requirement without a known statement and a ticket that no scenario names have links of their own.
 - **`needed`** counts the confirmed statements in the brief that need a requirement: the outcome, the scope, the constraints and the
-  decisions. **`covered`** counts those that lead to a ticket and a test on one path.
+  decisions. A decision in `no_requirement` of the session does not count, see [Writing the requirements](#writing-the-requirements).
+  **`covered`** counts those that lead to a ticket and a test on one path.
 - **A gap** has `kind`, `numbers`, `text`, which says what to do, and `critical`: it touches a critical requirement, the outcome or a decision.
 
 | Kind | Means |
@@ -1103,6 +1120,7 @@ that do not fit the evidence, and tickets that are too large. It corrects nothin
 
 - **The reviewer is independent.** It gets the messages of the person, the statements that are in the brief, the evidence, the finished
   OpenSpec files and the list of places. It gets no message of Ideamill, no rules of another step, no score, no rubric and no finding of Go.
+- **It can object** to a decision without a requirement: `no_requirement` has each with its reason. An objection is a finding like every other one.
 - **No number of the model counts.** A score in the answer has no field and is lost. `quality.Check` takes the points for a finding as the
   rubric says.
 - **Go drops a finding** if `quote` or `against` does not stand word for word in one of the texts that the reviewer got, if its place does not
@@ -1705,6 +1723,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. If the person stops the step or the program ends, nothing is stored; closing the page does not end it. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
+| `DELETE /api/sessions/{id}/no_requirement/{statement}` | no body; `statement` is a number such as `S4`. Says that this decision needs a requirement, although the model said that it is not about the program, and returns the session. The gap counts again, and the model cannot put the decision back into the list. The approval stays. 404 without the session or without an entry for that statement |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. A finding with `waits` costs nothing until its question is answered. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
