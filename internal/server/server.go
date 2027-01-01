@@ -62,6 +62,10 @@ type Config struct {
 	ReviewModel string // name of the model that reviews a specification, or its file of answers for fake; empty for Model
 
 	Rubric string // JSON file with the points of a specification, empty for the embedded one
+
+	// These two have no flag: they are for "ideamill demo" and for tests.
+	GitHubURL string // address of a stand-in for GitHub on a loopback IP, which never gets the real token; empty for GitHub itself
+	Demo      bool   // the page says that this is a demo and opens no link to another host
 }
 
 // Server holds what the routes share.
@@ -142,6 +146,9 @@ func (s *Server) handler() http.Handler {
 // Run checks the settings, creates the data folder, listens, writes the address
 // of the page to out and serves until ctx ends. It returns nil after such an end.
 func Run(ctx context.Context, cfg Config, out io.Writer) error {
+	if err := checkStandIn(cfg.GitHubURL); err != nil {
+		return err
+	}
 	if _, err := newSpeech(cfg); err != nil {
 		return err
 	}
