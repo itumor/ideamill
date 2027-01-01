@@ -66,7 +66,8 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 }
 
 // Close takes the answered questions, with all that ask the same, out of the interview and the brief of v, and notes the answers in settled. One of
-// Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. The plan is not touched.
+// Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. One of the person becomes a
+// decision of the brief with a number, which it keeps when the question is answered again. The plan is not touched.
 func Close(v *session.Session, answers []Answer) {
 	v.Questions, v.Brief.Risks = withoutAnswered(v, answers)
 	v.Brief.Assumptions = withoutCorrected(v, answers)
@@ -79,7 +80,13 @@ func Close(v *session.Session, answers []Answer) {
 			if text := assumption(a.Settled); !v.Brief.States(session.KindAssumption, text) {
 				v.Brief.Assumptions = append(v.Brief.Assumptions, text)
 			}
+			continue
 		}
+		same := []string{}
+		for _, text := range a.same {
+			same = append(same, idOf(text))
+		}
+		v.DecideAnswer(a.ID, same...)
 	}
 }
 

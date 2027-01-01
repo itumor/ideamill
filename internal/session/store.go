@@ -146,6 +146,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Recommendations: map[string]Recommendation{},
 		SameQuestions:   map[string][]string{},
 		PointNotes:      map[string]PointNote{},
+		AnswerDecisions: map[string]AnswerDecision{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err
@@ -269,6 +270,7 @@ func (s *Store) read(id string) (*Session, error) {
 	if sess.Statements == nil { // a file of an older version
 		sess.NumberStatements(NoMessage, nil)
 	}
+	sess.decideOldAnswers()
 	return &sess, nil
 }
 
