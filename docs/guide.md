@@ -106,7 +106,7 @@ Do you want a plan with tickets, and then the issues, without answering question
 1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
 2. Watch the steps. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
 3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
-   assumptions of the brief with the reason. What only you can decide, such as money or access, stays open.
+   assumptions of the brief with the reason. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
    apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
@@ -132,8 +132,11 @@ The side bar has your earlier Quick starts. Sending another text in one of them 
    in the field. The browser asks once whether the page may use the microphone.
 4. Answer the questions. Each has a recommended answer that you can accept. On the side grows the **Brief**: what is settled so far. Confirm or correct its assumptions.
 5. Press **Make the plan from the brief**. It gives milestones, epics and tickets with their order. Change them by hand, or under **Change the plan by talking**.
-6. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. It can take long, and new questions can come from it.
-7. Read the result and press **Approve the plan**. If the plan or its specification changes later, it needs a new approval.
+6. Answer what stands under **Still to decide** below the plan. Each open question has a recommended answer with the reason. Press **Take this answer**, type another one first, or press
+   **Take all recommendations**. What Ideamill settled by itself stands there too; **Correct** replaces it. After the page was loaded again, a button asks for the recommendations.
+7. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. The page says how many questions are still open: with answers it gets
+   better, but you can start all the same. It can take long, and new questions can come from it. They stand under **Still to decide** too.
+8. Read the result and press **Approve the plan**. If the plan or its specification changes later, it needs a new approval.
    If you changed the specification after its review, the page says so: press **Review again** under **Quality** before you trust the points.
 
 ## Publish
@@ -152,7 +155,8 @@ Creating a ticket is not the permission to build it, so this is a second approva
 1. Set up [Proofmill](https://github.com/itumor/proofmill) for the repo, with `features.after_labels: { on: true }`. Without that a ticket does not wait for those before it.
 2. Look at **Quality**. Every mandatory check must pass: for example a specification with at least 90 points, no open question, and no change since its review.
    [From an idea to a ready specification](specification.md#the-gate) lists them.
-3. Under **Build**, choose tickets and press **Build with Proofmill**. They get the label `factory`, which starts the work, and labels for the order.
+3. Under **Build**, choose tickets and press **Build with Proofmill**. Until the whole specification is ready, no ticket is offered there: the page says what is missing first and links to it.
+   They get the label `factory`, which starts the work, and labels for the order.
    What Proofmill has already or what is closed stands under **Given already or finished**, as far as **Progress** knows it.
 4. **Progress** shows what became of them. Under **How is it?** say what you think of the result, and **Backlog** proposes the next steps from that.
 
@@ -165,7 +169,7 @@ The top of the page says who gets your words for the model. These are all the wa
 | Your recording | the whisper.cpp server on this machine. To another one only if you start with `--whisper-remote` | you stop speaking |
 | What you say or type, notes, and the brief | the model | you send a message or start from notes, or you send an idea in **Quick start** (`#/quick`) or press **Go on** there, or a program does that with `POST /api/sessions/{id}/quick`. With "Send what I said after 2 seconds" or **Send at once**, and in a conversation, this happens without another press |
 | README, `AGENTS.md` or `CLAUDE.md`, names of files and open issues of the repo, **also of a private one** | the model | with each message after **Read the repo**, and in a run with a repo |
-| Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them, or a program lets Ideamill settle the open questions with `POST /api/sessions/{id}/settle`. What you started goes on when the page is closed. A run does all of it after one message |
+| Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them, or you answer the open questions, or a program does that with `POST /api/sessions/{id}/settle`. After a plan was made and after improving, the page asks for recommended answers by itself if questions are open. What you started goes on when the page is closed. A run does all of it after one message |
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
 | Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
 | The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation**, or **Read answers aloud** in Quick start |

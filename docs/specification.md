@@ -9,7 +9,7 @@ What happens between the first sentence and the first ticket that a factory buil
 |---|---|---|
 | Interview | You say what you want, and Ideamill asks what is missing. A finished brief says the problem, the scope and what was decided | model and you |
 | Plan | The brief becomes epics and tickets. Each ticket has acceptance criteria that can be checked with yes or no | model |
-| Open questions | What the plan left open gets a recommended answer. In the mode `autonomous` Ideamill settles the small ones itself, and you see each answer as an assumption with its reason. All others wait for you. Improvement can bring new ones, which are settled in the same way | model and you, and Go checks that the answer stands in the tickets and nothing else is lost |
+| Open questions | What the plan left open gets a recommended answer. In the mode `autonomous` Ideamill settles the small ones itself, and you see each answer with its reason below the plan, where you can correct it. All others wait for you there, under **Still to decide**. Improvement can bring new ones, which are settled in the same way | model and you, and Go checks that the answer stands in the tickets and nothing else is lost |
 | Reading | Ideamill reads the code that the plan touches and keeps quotes as evidence. Assumptions are compared with the code | model, and Go checks each quote |
 | Requirements | Each criterion is worded as a scenario of a requirement: GIVEN, WHEN, THEN and a test. A decision that is not about the program is listed with the reason | model, and Go checks that none is lost |
 | Design | How it will be built, short for a small plan and complete for a risky one | model |
@@ -73,8 +73,8 @@ The gate decides whether a factory may get a ticket. It opens only if every mand
   about what the program does needs none. The page lists each below the requirements with the reason. If you disagree, press **It needs a requirement**.
 - Every critical scenario has a condition, a result and a test, in words of its own.
 - There is a success criterion.
-- No question and no open point is left. `POST /api/sessions/{id}/settle` lists the open questions of the tickets and of the improvement with a recommended
-  answer for each, and takes your answers.
+- No question and no open point is left. The page lists the open questions of the tickets and of the improvement under **Still to decide**, with a recommended
+  answer for each, and takes your answers. `POST /api/sessions/{id}/settle` does the same for a program.
 - No critical assumption is refuted or unknown.
 - The trace has no critical gap, the plan has no errors, and the OpenSpec files are valid.
 - The specification was not changed after its review. If it was, its points say little, because the findings belong to the older text.
@@ -82,7 +82,7 @@ The gate decides whether a factory may get a ticket. It opens only if every mand
   reviewed is not held back by this.
 
 **The score never outweighs a check.** With 96 points and one critical scenario without a test the gate stays closed. There is no switch to
-go around it. The page names each reason with its place. Publishing issues is still possible then, but no factory gets one.
+go around it. The page names each reason with its place, and **Build** offers no ticket but says what is missing first. Publishing issues is still possible then, but no factory gets one.
 
 Two kinds of ideas stop here on purpose. If the idea is incomplete, or if two wishes exclude each other, Ideamill asks. While the question
 is open, the gate is closed and repeats the question. After the answer the same plan can get through.

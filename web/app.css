@@ -743,6 +743,7 @@ fieldset label {
   color: var(--on-accent);
 }
 
+#settle,
 #code,
 #writespec,
 #trace,
@@ -760,6 +761,7 @@ fieldset label {
   margin-top: 1.5rem;
 }
 
+#settle p,
 #code p,
 #writespec p,
 #trace p,
@@ -776,6 +778,7 @@ fieldset label {
   margin: 0.5rem 0;
 }
 
+#settle p:empty,
 #code p:empty,
 #writespec p:empty,
 #trace p:empty,
@@ -813,6 +816,7 @@ fieldset label {
   white-space: pre-wrap;
 }
 
+#settle ul,
 #trace-gaps,
 #requirements ul,
 #norequirement ul,
@@ -824,6 +828,8 @@ fieldset label {
   padding-left: 1.5rem;
 }
 
+#settle li,
+#settle-questions,
 #trace-gaps li,
 #norequirement li,
 #quality-checks li,
@@ -1001,6 +1007,7 @@ fieldset label {
   margin: 0;
 }
 
+#writespec-open,
 #newrepo-question,
 #quality-outdated,
 #quality-approval,
@@ -1009,6 +1016,7 @@ fieldset label {
   font-weight: 600;
 }
 
+#settle-problem,
 #code-problem,
 #writespec-problem,
 #trace-problem,

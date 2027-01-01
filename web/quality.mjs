@@ -2,6 +2,7 @@
 // of it and puts the worst reason first; the page only shows it.
 import { plainWords } from "./interview.mjs";
 import { readQuality, readSession, reviewSpec, sessionHash } from "./sessions.mjs";
+import { openQuestions } from "./settle.mjs";
 import { noStep } from "./step.mjs";
 
 // nameOf writes a word of the server for people: "intent" becomes "Intent".
@@ -36,13 +37,20 @@ export function sectionOf(check, place = "") {
   return Object.hasOwn(sections, check) ? sections[check] : "quality-title";
 }
 
+// placeOf returns the id of the title where the person can do something about the reason. A question that stands under
+// "Still to decide" is answered there.
+export function placeOf(session, check, { place, text }) {
+  const there = check === "open" && openQuestions(session).some((one) => one.tickets.includes(place) || text.includes(one.text.trim()));
+  return there ? "settle-title" : sectionOf(check, place);
+}
+
 // outdatedText stands beside the score and beside the approval while the specification is another one than the reviewed.
 export const outdatedText = "The last review was for an older text. Review it again before you trust these points.";
 
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
-// signatureOf has all that the score is made from. Of a repo that was read the time is enough.
-const signatureOf = ({
+// signatureOf has all that the score and the checks are made from. Of a repo that was read the time is enough.
+export const signatureOf = ({
   id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews,
   revisions, no_requirement: noRequirement,
 }) =>
@@ -65,6 +73,19 @@ function write(id, text) {
   if ($(id).textContent !== text) $(id).textContent = text; // or a screen reader says it again
 }
 
+// makeLink scrolls to a title. Its address is the one of the open session and not the id of the title, because the
+// part behind the # opens sessions.
+export function makeLink(id, title, text) {
+  const link = make("a", text);
+  link.setAttribute("href", sessionHash(id));
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    $(title).scrollIntoView();
+    $(title).focus({ preventScroll: true });
+  });
+  return link;
+}
+
 // startQuality returns show, which draws a session, or puts it away for null. changed gets the session after a review that
 // the person asked for here; without it only this part draws it. step is the line of step.mjs.
 export function startQuality(changed, step = noStep) {
@@ -83,7 +104,7 @@ export function startQuality(changed, step = noStep) {
     const signature = signatureOf(session);
     if (signature !== seen) {
       seen = signature;
-      load(session.id);
+      load(session);
     }
   }
 
@@ -141,7 +162,8 @@ export function startQuality(changed, step = noStep) {
     else (changed ?? show)(session);
   }
 
-  async function load(id) {
+  async function load(session) {
+    const { id } = session;
     const mine = ++turn;
     let report = null;
     let problem = "";
@@ -158,7 +180,7 @@ export function startQuality(changed, step = noStep) {
     write("quality-state", report ? scoreText(report) : "");
     drawOutdated(id, report);
     const checks = report?.checks ?? [];
-    $("quality-checks").replaceChildren(...checks.map((check) => drawCheck(id, check)));
+    $("quality-checks").replaceChildren(...checks.map((check) => drawCheck(session, check)));
     $("quality-checks").hidden = !checks.length;
     $("quality-categories").replaceChildren(...(report?.categories ?? []).map((one) => make("li", categoryText(one))));
     $("quality-categories").hidden = !report;
@@ -166,34 +188,21 @@ export function startQuality(changed, step = noStep) {
     $("quality-findings").hidden = !report?.findings.length;
   }
 
-  function drawCheck(id, { name, text, ok, reasons }) {
+  function drawCheck(session, { name, text, ok, reasons }) {
     const item = make("li");
     item.append(make("strong", ok ? "Yes" : "No", ok ? "" : "blocker"), ": ");
     if (ok) {
-      item.append(makeLink(id, sectionOf(name), text));
+      item.append(makeLink(session.id, sectionOf(name), text));
       return item;
     }
     const list = make("ul");
     list.append(...reasons.map((reason) => {
       const line = make("li");
-      line.append(makeLink(id, sectionOf(name, reason.place), reason.place), `: ${plainWords(reason.text)}`);
+      line.append(makeLink(session.id, placeOf(session, name, reason), reason.place), `: ${plainWords(reason.text)}`);
       return line;
     }));
     item.append(text, list);
     return item;
-  }
-
-  // makeLink scrolls to a title. Its address is the one of the open session and not the id of the title, because the
-  // part behind the # opens sessions.
-  function makeLink(id, title, text) {
-    const link = make("a", text);
-    link.setAttribute("href", sessionHash(id));
-    link.addEventListener("click", (event) => {
-      event.preventDefault();
-      $(title).scrollIntoView();
-      $(title).focus({ preventScroll: true });
-    });
-    return link;
   }
 
   function drawFinding({ category, severity, place, evidence, wrong, write: instead, lost, waits }) {

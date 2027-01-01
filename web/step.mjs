@@ -13,6 +13,7 @@ const nothingStored = "Nothing of it was stored.";
 const works = {
   interview: { doing: "answering your message", stopped: nothingStored, result: "messages" },
   plan: { doing: "making the plan", stopped: nothingStored, result: "plan" },
+  settle: { doing: "working on the open questions", stopped: nothingStored, result: "settled" },
   code: { doing: "reading the code", stopped: nothingStored, result: "code" },
   assumptions: { doing: "checking the assumptions", stopped: nothingStored, result: "checks" },
   requirements: { doing: "writing the requirements", stopped: nothingStored, result: "specs" },
