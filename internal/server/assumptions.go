@@ -12,7 +12,6 @@ import (
 
 	"github.com/itumor/ideamill/internal/evidence"
 	"github.com/itumor/ideamill/internal/session"
-	"github.com/itumor/ideamill/internal/tracker/github"
 	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
@@ -30,18 +29,12 @@ func init() {
 	})
 }
 
-// checkAssumptions compares the technical assumptions of the brief with the code and stores what came out. If no code
-// may be read, all of them are unknown, and that is no error. An error of GitHub or of the model changes nothing.
+// checkAssumptions compares the technical assumptions of the brief with the code and answers with the session.
 func (s *Server) checkAssumptions(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string `json:"plan_sha256"` // of the plan that the page showed. Without it the present one counts.
 	}
 	if !readJSON(w, r, &in) {
-		return
-	}
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
 		return
 	}
 	id := r.PathValue("id")
@@ -51,47 +44,47 @@ func (s *Server) checkAssumptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
+	extendDeadlines(w, evidenceTimeout+10*time.Second)
+	sess, err := s.assumptionsStep(r.Context(), id, in.Hash)
+	writeStep(w, sess, err)
+}
+
+// assumptionsStep compares the technical assumptions of the brief with the code and stores what came out. shown is the
+// hash of the plan that the caller means, or "" for the present one. If no code may be read, all of them are unknown, and
+// that is no error. An error of GitHub or of the model changes nothing. The caller holds the lock of startRound.
+func (s *Server) assumptionsStep(caller context.Context, id, shown string) (*session.Session, error) {
+	store, sess, err := s.openSession(id)
 	if err != nil {
-		writeSessionError(w, err)
-		return
+		return nil, err
 	}
 	repo, hash := sess.Repo, planHash(sess)
 	switch {
 	case sess.Plan == nil:
-		writePlanError(w, errNoPlan)
-		return
-	case in.Hash != "" && in.Hash != hash:
-		writePlanError(w, errPlanChanged)
-		return
+		return nil, errNoPlan
+	case shown != "" && shown != hash:
+		return nil, errPlanChanged
 	case len(sess.Assumptions()) == 0:
-		writeJSON(w, http.StatusOK, sess)
-		return
+		return sess, nil
 	}
 	if s.provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
-		return
+		return nil, errNoProvider
 	}
 	var reader evidence.Reader // nil if there is no code that Ideamill can read
 	if repo != "" && !issue.IsGitLab(repo) && !issue.IsJira(repo) && len(sess.Repos[repo].Names) > 0 {
 		reader, err = s.openGitHub()
 		if err != nil {
 			log.Printf("check the assumptions: %v", err) // names the variable, never the token
-			writeError(w, http.StatusServiceUnavailable, "Check "+github.TokenVariable+" and start Ideamill again: it does not hold a usable token.")
-			return
+			return nil, noToken(err)
 		}
 	}
 
-	extendDeadlines(w, evidenceTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), evidenceTimeout)
+	ctx, cancel := s.stepContext(caller, evidenceTimeout)
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
 	checks, err := evidence.CheckAssumptions(ctx, s.provider, reader, sess, sess.Code[repo].Allowed)
 	if err != nil {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
-	sess, err = store.Update(id, func(v *session.Session) error {
+	sess, err = storeStep(caller, store, id, func(v *session.Session) error {
 		if v.Repo != repo {
 			return errOtherRepo
 		}
@@ -102,14 +95,9 @@ func (s *Server) checkAssumptions(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if errors.Is(err, errOtherRepo) {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
-	if err != nil {
-		writePlanError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
+	return sess, err
 }
 
 // storeChecks replaces the checks, tells the person about each assumption that is refuted now and was not before, and

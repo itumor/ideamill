@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -117,17 +118,11 @@ func (s *Server) otherServer(repo string) string {
 
 // chooseProject makes a project on GitLab or in Jira the repo of the session. Nothing is read there, and no
 // tracker is called.
-func (s *Server) chooseProject(w http.ResponseWriter, store *session.Store, id, repo string) {
+func (s *Server) chooseProject(caller context.Context, store *session.Store, id, repo string) (*session.Session, error) {
 	if problem := s.otherServer(repo); problem != "" {
-		writeError(w, http.StatusBadRequest, problem)
-		return
+		return nil, &stepError{status: http.StatusBadRequest, sentence: problem}
 	}
-	sess, err := store.Update(id, func(v *session.Session) error { v.Repo = repo; return nil })
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
+	return storeStep(caller, store, id, func(v *session.Session) error { v.Repo = repo; return nil })
 }
 
 // isNoRepo reports whether the tracker shows no such repo.

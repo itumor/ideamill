@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -23,6 +24,7 @@ var (
 	errNoPlan      = errors.New("the session has no plan")
 	errPlanChanged = errors.New("the plan changed meanwhile")
 	errPlanBroken  = errors.New("the plan has errors")
+	errRules       = errors.New("read the accepted rules")
 )
 
 func init() {
@@ -51,9 +53,7 @@ type ticketScore struct {
 	readiness.Result
 }
 
-// makePlan makes the plan from the brief, or proposes changes of it if there is an
-// instruction. The model works outside of the lock of the Store, so a plan that a person
-// saved meanwhile wins.
+// makePlan makes the plan from the brief, or proposes changes of it if there is an instruction.
 func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Instruction *string `json:"instruction"`
@@ -65,11 +65,6 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		s.proposeChanges(w, r, *in.Instruction)
 		return
 	}
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
 	id := r.PathValue("id")
 	// A round changes the brief, so the two never run side by side.
 	if !s.startRound(id) {
@@ -77,30 +72,35 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-	if len(scopeOf(sess)) == 0 {
-		writeError(w, http.StatusConflict, "Go on with the interview first: the brief has no scope yet.")
-		return
-	}
-	if s.provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
-		return
-	}
-
-	lessons, ids, err := s.activeLessons()
-	if err != nil {
+	extendDeadlines(w, planTimeout+10*time.Second)
+	sess, err := s.planStep(r.Context(), id)
+	if errors.Is(err, errRules) {
 		writeLessonsError(w, err)
 		return
 	}
+	writeStep(w, sess, err)
+}
 
-	extendDeadlines(w, planTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), planTimeout)
+// planStep makes the plan from the brief and replaces the present one. The model works outside of the lock of the Store, so
+// a plan that a person saved meanwhile wins. The caller holds the lock of startRound.
+func (s *Server) planStep(caller context.Context, id string) (*session.Session, error) {
+	store, sess, err := s.openSession(id)
+	if err != nil {
+		return nil, err
+	}
+	if len(scopeOf(sess)) == 0 {
+		return nil, &stepError{status: http.StatusConflict, sentence: "Go on with the interview first: the brief has no scope yet."}
+	}
+	if s.provider == nil {
+		return nil, errNoProvider
+	}
+	lessons, ids, err := s.activeLessons()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errRules, err)
+	}
+
+	ctx, cancel := s.stepContext(caller, planTimeout)
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
 	result, err := makeplan.PlanWith(ctx, s.provider, sess, lessons)
 	if err != nil {
 		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
@@ -108,14 +108,12 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 			log.Printf("session %s: %v", id, err)
 		}
 		if late {
-			writeError(w, http.StatusGatewayTimeout, "Try again, or use a faster model: the plan took too long.")
-			return
+			return nil, &stepError{http.StatusGatewayTimeout, "Try again, or use a faster model: the plan took too long.", err}
 		}
-		writeError(w, http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable plan.")
-		return
+		return nil, &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable plan.", err}
 	}
 	before := planHash(sess)
-	sess, err = store.Update(id, func(v *session.Session) error {
+	return storeStep(caller, store, id, func(v *session.Session) error {
 		if planHash(v) != before {
 			return errPlanChanged
 		}
@@ -124,11 +122,6 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 		v.Lessons = ids
 		return nil
 	})
-	if err != nil {
-		writePlanError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
 }
 
 // savePlan stores what the person edited, also with errors, so that no work gets lost. With

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"reflect"
@@ -22,9 +23,8 @@ func init() {
 	})
 }
 
-// writeDesign lets the model write the technical design of the present plan, which must have requirements. If the
-// model fails, the answer says so in failed and nothing is stored. The model works outside of the lock of the Store,
-// so a plan or a specification that a person saved meanwhile wins.
+// writeDesign lets the model write the technical design and answers with the stored specification. If the model fails, the
+// answer says so in failed.
 func (s *Server) writeDesign(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string `json:"plan_sha256"`
@@ -36,11 +36,6 @@ func (s *Server) writeDesign(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Send the plan_sha256 of the plan that you looked at.")
 		return
 	}
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
 	id := r.PathValue("id")
 	// A round, the plan, the evidence and the requirements change what the model gets here, so they never run side by side.
 	if !s.startRound(id) {
@@ -48,31 +43,44 @@ func (s *Server) writeDesign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
+	extendDeadlines(w, designTimeout+10*time.Second)
+	sess, failure, err := s.designStep(r.Context(), id, in.Hash)
 	if err != nil {
-		writeSessionError(w, err)
+		writeStepError(w, err)
 		return
+	}
+	report, err := reportSpec(sess)
+	if err != nil {
+		writePlanError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, writtenSpec{report, writeDesignFailure(failure, report.Spec.Design != nil)})
+}
+
+// designStep lets the model write the technical design of the plan with that hash, which must have requirements. If the
+// model fails, nothing is stored: then failure says why, err is nil, and the session is the one that is stored. The model
+// works outside of the lock of the Store, so a plan or a specification that a person saved meanwhile wins. The caller holds
+// the lock of startRound.
+func (s *Server) designStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error) {
+	store, sess, err := s.openSession(id)
+	if err != nil {
+		return nil, nil, err
 	}
 	before := specHash(sess)
 	switch {
 	case sess.Plan == nil:
-		writePlanError(w, errNoPlan)
-		return
-	case planHash(sess) != in.Hash:
-		writePlanError(w, errPlanChanged)
-		return
+		return nil, nil, errNoPlan
+	case planHash(sess) != hash:
+		return nil, nil, errPlanChanged
 	case before == "":
-		writePlanError(w, errNoSpec)
-		return
+		return nil, nil, errNoSpec
 	}
 
-	extendDeadlines(w, designTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), designTimeout)
+	ctx, cancel := s.stepContext(caller, designTimeout)
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
 	written, code, failure := design.Write(ctx, s.provider, sess)
 	unchanged := func(v *session.Session) error {
-		if planHash(v) != in.Hash {
+		if planHash(v) != hash {
 			return errPlanChanged
 		}
 		if specHash(v) != before {
@@ -82,34 +90,31 @@ func (s *Server) writeDesign(w http.ResponseWriter, r *http.Request) {
 	}
 	if failure != nil {
 		log.Printf("session %s: %v", id, failure)
+		if err := caller.Err(); err != nil {
+			return nil, nil, fmt.Errorf("write the design: %w", err)
+		}
 		if sess, err = store.Get(id); err == nil {
 			err = unchanged(sess)
 		}
 	} else {
-		sess, err = store.Update(id, func(v *session.Session) error {
+		sess, err = storeStep(caller, store, id, func(v *session.Session) error {
 			if err := unchanged(v); err != nil {
 				return err
 			}
-			next := v.Specs[in.Hash]
+			next := v.Specs[hash]
 			next.Design = &written
 			// Other code gives other links in design.md, so that needs a new approval too.
-			if plan.HashSpec(next) != before || !reflect.DeepEqual(v.DesignCode[in.Hash], code) {
+			if plan.HashSpec(next) != before || !reflect.DeepEqual(v.DesignCode[hash], code) {
 				setSpec(v, next)
-				v.DesignCode[in.Hash] = code
+				v.DesignCode[hash] = code
 			}
 			return nil
 		})
 	}
 	if err != nil {
-		writePlanError(w, err)
-		return
+		return nil, nil, err
 	}
-	report, err := reportSpec(sess)
-	if err != nil {
-		writePlanError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, writtenSpec{report, writeDesignFailure(failure, report.Spec.Design != nil)})
+	return sess, failure, nil
 }
 
 // writeDesignFailure returns the sentence for the person, or "" without an error. kept says that there is an older design.
