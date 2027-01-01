@@ -49,7 +49,8 @@ func MoveSpec(plan Plan, spec Spec) Spec {
 // plan. Last never falls below a number that was given. A requirement or a scenario gets a new
 // number if its own is missing, wrong or doubled, or belonged to one that is gone. The design gets the
 // depth that DepthOf chooses. lastScenarios is
-// what LastScenarios returned for the specifications before. It changes none of its arguments.
+// what LastScenarios returned for the specifications before. A plain requirement goes away if worded ones carry all
+// of it, see dropPlainDoubles. It changes none of its arguments.
 func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec, error) {
 	given := highest(old)
 	last := max(given, highest(next))
@@ -78,9 +79,49 @@ func ReplaceSpec(plan Plan, old, next Spec, lastScenarios map[string]int) (Spec,
 			return Spec{}, err
 		}
 	}
+	dropPlainDoubles(old, &next)
 	next = settle(plan, Complete(plan, next))
 	keepSizes(plan, next.Sizes)
 	return next, nil
+}
+
+// dropPlainDoubles takes out each requirement that Go wrote and nobody corrected, if worded ones carry all of its criteria
+// and statements. A mark of a person in old counts too, because next can come without it.
+func dropPlainDoubles(old Spec, next *Spec) {
+	edited := map[string]bool{}
+	for _, r := range old.Requirements {
+		edited[r.ID] = r.Edited
+	}
+	worded := func(s Scenario) bool { return !s.Plain }
+	criteria, statements := map[Criterion]bool{}, map[int]bool{}
+	for _, r := range next.Requirements {
+		if !slices.ContainsFunc(r.Scenarios, worded) {
+			continue
+		}
+		for _, n := range r.From {
+			statements[n] = true
+		}
+		for _, s := range r.Scenarios {
+			for _, c := range s.Of {
+				criteria[c] = criteria[c] || worded(s)
+			}
+		}
+	}
+	next.Requirements = slices.DeleteFunc(next.Requirements, func(r Requirement) bool {
+		if r.Edited || edited[r.ID] || !r.IsNew() || slices.ContainsFunc(r.Scenarios, worded) {
+			return false
+		}
+		carries := false
+		for _, s := range r.Scenarios {
+			for _, c := range s.Of {
+				if !criteria[c] {
+					return false
+				}
+				carries = true
+			}
+		}
+		return carries && !slices.ContainsFunc(r.From, func(n int) bool { return !statements[n] })
+	})
 }
 
 // numberScenarios gives a new number to each scenario of r that cannot keep its own. given is the

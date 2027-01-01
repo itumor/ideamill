@@ -19,7 +19,10 @@ refused, the reasons stand behind the object. Correct exactly those and return t
 Return only what changes. Whatever you leave out stays word for word as it is. Empty lists mean that nothing changes there.
 
 - `requirements`: each changed requirement as a whole, with its `id` and with all of its scenarios, also those that stay. A new one has an
-  empty `id`, and so has a new scenario. A new requirement needs a scenario that carries a criterion of a ticket.
+  empty `id`, and so has a new scenario. A scenario is missing only if `take_out` names it. A new requirement needs a scenario that carries a criterion of a ticket.
+- `take_out`: each requirement or scenario that goes away because another one says the same. `id` is its number, and `stays` the number of the
+  one that stays: a requirement such as R5 for a requirement, a scenario such as R5.1 for a scenario. A requirement goes with all of its
+  scenarios, so leave it out of `requirements`. Leave `take_out` out, or empty, if nothing goes away. See "What says the same".
 - `parts`, `decisions` and `not_needed` of the `design`: each changed entry as a whole. A part takes the place of the one with the same
   `topic`, a decision of the one with the same `what`.
 - `tickets`: each changed ticket as a whole, with its `key`. You cannot add a ticket or take one out.
@@ -34,6 +37,16 @@ Write `title`, `text` and `recommended` of a question in plain words of the lang
 such as R14 or S45, no keys of tickets, no names of files or of code, no SHALL, and no order such as "Add a requirement" or "Add a scenario". Say
 what happens for the people who use it. `recommended` is a sentence that the person could say, such as "Count it as 7 days, and show a note at
 the plant."
+
+# What says the same
+
+- Two requirements say the same: keep the better one and name the other one in `take_out`. Everything stays: each criterion in `of` of the one that
+  goes is in `of` of a scenario that stays, and each number in its `from` is in `from` of the requirement that stays. If something is missing
+  there, return that requirement too, with it. If the two do not say the same, take nothing out.
+- One criterion is in two requirements: keep it in the one where it fits best. In the other one take it out of `of` of the scenario, if the scenario
+  still has another criterion. If the scenario shows nothing else, name it in `take_out`, with the scenario that keeps the criterion in
+  `stays`. If its requirement has no other scenario, take out the whole requirement instead, but only if the other one says the same.
+- Nothing that is `locked` goes away or is named in `stays`. What is named in `stays` is not taken out itself.
 
 # Rules
 

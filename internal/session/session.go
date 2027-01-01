@@ -109,8 +109,8 @@ type Session struct {
 	// map is never nil once a session was created, written or read.
 	Checks map[string]Check `json:"checks"`
 
-	// TakenOut has the requirements that a person took out of the specification, by their number, which is never given
-	// again. Like Quotes the map is never nil once a session was created, written or read.
+	// TakenOut has the requirements that a person or an improvement took out of the specification, by their number, which
+	// is never given again. Like Quotes the map is never nil once a session was created, written or read.
 	TakenOut map[string]TakenOut `json:"taken_out"`
 
 	// Reviews has what the independent reviewer found, by the spec_sha256 of the specification that it looked at. Only
@@ -160,7 +160,8 @@ type Session struct {
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"`
 }
 
-// TakenOut is why a person took a requirement out, and the criteria that it carried then.
+// TakenOut is why a requirement was taken out, and the criteria that it carried then. An improvement names the one that
+// stays as the reason.
 type TakenOut struct {
 	Reason   string           `json:"reason"`
 	Criteria []plan.Criterion `json:"criteria"`
