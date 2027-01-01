@@ -122,8 +122,15 @@ const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export const progressText = ({ round, limit, calls }) =>
   `${round ? `Round ${round} of at most ${limit}` : "The first look, before round 1"}, ${count(calls, "call")} of the model so far.`;
 
-// stopText says why improving ended.
-export function stopText({ stop, rounds }) {
+// stopText says why improving ended. refused is the sentence of the server about what it could not use of an improvement,
+// if there is one. It stands in place of "nothing better", because nobody knows whether that would have been better.
+export function stopText({ stop, rounds, refused }) {
+  if (!refused || stop === "off") return reasonText(stop, rounds);
+  if (stop === "no_gain") return `Improving ended after ${count(rounds, "round")}. ${refused} The best specification was kept.`;
+  return `${reasonText(stop, rounds)} ${refused}`;
+}
+
+function reasonText(stop, rounds) {
   const after = `after ${count(rounds, "round")}`;
   switch (stop) {
     case "passed": return `Improving ended ${after}: the specification is good enough.`;
@@ -138,9 +145,9 @@ export function stopText({ stop, rounds }) {
 }
 
 // endedText says why the last run ended that made the present specification, also after the page was loaded again.
-function endedText({ specs, revisions }) {
-  const one = Object.values(revisions ?? {}).find(({ plan_sha256: hash, spec }) => specs?.[hash] && JSON.stringify(specs[hash]) === JSON.stringify(spec));
-  return one ? stopText(one) : "";
+function endedText({ specs, revisions, refused }) {
+  const [key, one] = Object.entries(revisions ?? {}).find(([, { plan_sha256: hash, spec }]) => specs?.[hash] && JSON.stringify(specs[hash]) === JSON.stringify(spec)) ?? [];
+  return one ? stopText({ ...one, refused: refused?.[key] }) : "";
 }
 
 const $ = (id) => document.getElementById(id);
