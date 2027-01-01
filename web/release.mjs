@@ -44,6 +44,30 @@ export function missingOf(session, checks = []) {
 
 const withoutSpec = { title: "writespec-title", name: "Requirements", text: "Write the specification, then approve and publish the plan again: the plan has none.", more: 0 };
 
+// answerHere stands behind an open question in the chat of a Quick start, where a message is the answer.
+export const answerHere = "Answer it here in the chat.";
+
+// answerText is the same advice behind n open questions at once.
+export const answerText = (n) => (n === 1 ? answerHere : "Answer them here in the chat.");
+
+// readMissing asks what is missing first for the whole specification, for the card of a Quick start: {text, more} as of missingOf,
+// or null if it is ready. It never throws: while the answer cannot be read there is {text, more, unread: true}, because then
+// nobody knows whether a ticket is ready.
+export async function readMissing(session) {
+  try {
+    const { checks } = await readQuality(session.id);
+    const failed = (checks ?? []).filter(({ ok }) => !ok);
+    if (failed[0]?.name !== "open") return missingOf(session, checks);
+    // missingOf leads to places of the long page. In the chat every open question is answered in the same way.
+    const [open, ...others] = failed.map(({ reasons }) => reasons?.length || 1);
+    return { text: `${openText(open)} ${answerText(open)}`, more: others.reduce((sum, n) => sum + n, 0) };
+  } catch (error) {
+    // A server always sends specs, also without any. One that does not knows nothing of specifications, so the tickets alone count.
+    if (error.status === 404) return session.specs ? withoutSpec : null;
+    return { text: `Ideamill could not read whether the specification is ready. ${error.message}`, more: 0, unread: true };
+  }
+}
+
 // outcomeOf returns the lists of what became of the chosen tickets.
 export function outcomeOf(report, plan) {
   const names = new Map(plan.tickets.map((ticket) => [ticket.key, nameOf(ticket)]));

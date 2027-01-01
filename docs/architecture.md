@@ -190,7 +190,8 @@ the session stays as it is: "Details" leads there.
   is refused, the sentence is shown, the text stays in the field, and the next try takes the same session. In a chat whose run ended, sending
   goes on with it: in a session with a plan the message changes that plan.
 - **The turns before** stay above the newest message, from `quick_changes`, also after a reload: the text, what it changed, the ending, and the earlier card. Their steps are not
-  kept. An earlier card is drawn from what was stored of it, and its button is off. None of it is announced.
+  kept. An earlier card is drawn from what was stored of it, and its button is off. Whether the whole
+  specification was ready is not stored, so the card says of no ticket whether it is ready. None of it is announced.
 - **What changed** stands before the ending of the newest run, in a line each for the new, the changed and the removed tickets, and for each wish that was not done.
   While the run of such a chat works, the page reads the session again after each step.
 - **The lines** are the text of the person, each step that began, and the ending. The run does not mark a problem of a step that is only a help, so its line
@@ -207,7 +208,7 @@ the session stays as it is: "Details" leads there.
   and again when the button is pressed.
 - **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending and, after `ready`, a summary of the card, but
   only if the run ended while the page watched it, and never into a recording. `summaryText` in `web/roadmap.mjs` makes the summary from what the card has just
-  drawn: at most three sentences with numbers and no names of tickets. Both are one call of `read`, after the card is there. If the card cannot be read, only the
+  drawn: at most three sentences with numbers and no names of tickets, and what is missing first while the specification is not ready. Both are one call of `read`, after the card is there. If the card cannot be read, only the
   sentence of the ending is read, and without `scores` nothing is said about ready tickets. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
   `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
@@ -218,7 +219,11 @@ When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs
 the page of a session has too, and beside them only `GET /newrepo`. It stores nothing of its own: `new_repos`, `issues`, `doubles` and the stage tell how far it is.
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
-  their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets.
+  their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
+- **No ticket is ready before the specification is.** The card reads `GET /api/sessions/{id}/quality` together with `readiness`, also after each reload and after publishing. `readMissing`
+  in `web/release.mjs` makes of it what is missing first and how many things more, or nothing. While something is missing, the card and the summary that is read aloud say "No ticket can be
+  built yet" with it, and every ticket is marked "not ready yet". An answer that cannot be read counts as missing, and so does a 404, because then the plan has no specification. Only a session
+  without the field `specs`, which a server always sends, is counted by its tickets alone. The issues can be created all the same.
 - **The repo** comes from `target` of `GET /quick`, with who can read it and what is missing, such as the token. `internal/server/quicktarget.go` asks with
   `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card offers two ways: a field for one that exists, which sends `POST /repo`, and a form for a new one.
 - **A new repo** on GitHub has an owner, a name, who can read it and a licence. `nameFrom` in `web/newrepo.mjs` proposes the name from the title of the session, and
@@ -248,7 +253,11 @@ When the plan of the card is `published` on GitHub, the card offers "Build with 
 - **The offer** says how many tickets are `ready` and names each other one with its reasons. Tickets that were left out for an old issue are not in it, nor those that
   Proofmill has by their progress. One that was given and waits for another looks in its progress as if nobody gave it, so after a reload it can be offered again;
   `release` then names it in `already` and starts nothing twice.
-- **The press** sends the keys that are ready, with the hash and the repo of the card, to `POST /release`. A refusal, such as of a specification that is not ready, is shown with
+- **While the quality says that the specification is not ready**, the part says "No ticket can be built yet" with the reason, as the card does. The button stays visible with `aria-disabled`. A press
+  gives nothing and shows the reason; if the quality could not be read, it reads the card again.
+- **The reasons** are those of `readiness` without the advice how to change a ticket by hand, which nobody can do in the chat. Behind the open questions
+  of a ticket stands once "Answer it here in the chat.", or "Answer them here in the chat." for more than one.
+- **The press** sends the keys that are ready, with the hash and the repo of the card, to `POST /release`. A refusal, such as of a specification that became worse meanwhile, is shown with
   the sentence of the route. `not_released` is shown with its blockers or its reason: a ready ticket can wait for one that is not.
 - **What became of them** comes from `POST /progress`, which writes nothing to GitHub. The page asks when a published chat is opened, after a release, and every 5 minutes while it
   is open, but not right after publishing. A look that fails keeps the last known states and says why below them. Leaving the chat ends the looking.
