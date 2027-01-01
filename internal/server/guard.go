@@ -23,9 +23,10 @@ func secureHeaders(next http.Handler) http.Handler {
 
 // self knows the names under which this server may be addressed.
 type self struct {
-	hosts map[string]bool
-	port  string
-	all   bool // listens on every address of the machine
+	hosts   map[string]bool
+	port    string
+	outside string // another port that leads here, such as that of a container; empty for none
+	all     bool   // listens on every address of the machine
 }
 
 func newSelf(listen string, addr *net.TCPAddr) self {
@@ -68,7 +69,8 @@ func (s self) is(r *http.Request, hostport string) bool {
 		host, port = strings.Trim(hostport, "[]"), "80"
 	}
 	host = normalHost(host)
-	if port != s.port {
+	// An address such as "localhost:" has an empty port, which must not match an empty setting.
+	if port != s.port && (s.outside == "" || port != s.outside) {
 		return false
 	}
 	if s.hosts[host] {

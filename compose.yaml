@@ -7,6 +7,8 @@ services:
     environment:
       # All addresses inside the container. Only "ports" decides who reaches it.
       IDEAMILL_LISTEN: 0.0.0.0:8480
+      # The port outside the container, the same as in "ports". IDEAMILL_PORT changes both.
+      IDEAMILL_OUTSIDE_PORT: "${IDEAMILL_PORT:-8480}"
       IDEAMILL_DATA: /data
       IDEAMILL_WHISPER: http://127.0.0.1:8178
       # The container has no Claude Code: use anthropic, or openai for a local model.
@@ -33,7 +35,7 @@ services:
       # How often a specification is improved at most: 0 for never, 3 without a value.
       IDEAMILL_SPEC_ROUNDS:
     ports:
-      - "127.0.0.1:8480:8480"
+      - "127.0.0.1:${IDEAMILL_PORT:-8480}:8480"
     extra_hosts:
       - "host.docker.internal:host-gateway" # for a model on this machine
     volumes:

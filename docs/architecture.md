@@ -1912,7 +1912,8 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--review-model` (empty, `IDEAMILL_REVIEW_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`),
 `--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`),
-`--rubric` (empty, `IDEAMILL_RUBRIC`), `--spec-rounds` (empty, `IDEAMILL_SPEC_ROUNDS`).
+`--rubric` (empty, `IDEAMILL_RUBRIC`), `--spec-rounds` (empty, `IDEAMILL_SPEC_ROUNDS`),
+`--outside-port` (empty, `IDEAMILL_OUTSIDE_PORT`).
 Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `IDEAMILL_JIRA_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
@@ -1938,8 +1939,12 @@ an unknown category or severity, a negative number, and a file in which the thre
 `--spec-rounds` is how often a run [improves](#improving-a-specification) a specification at most, from 0 to 20. Empty means 3, and 0 turns it off. `serve` does not start
 with another value.
 
+`--outside-port` is the port under which a browser reaches Ideamill, when it is another one than that of `--listen`, such as the published port
+of a container. The check of `Host` and `Origin` accepts it beside the port of `--listen`, for the same names of hosts, and the address printed
+at the start has it. Empty means no other port. `serve` does not start with anything but a whole number from 1 to 65535.
+
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It does not check GitLab, Jira, the rubric and `--spec-rounds`. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab, Jira, the rubric, `--spec-rounds` and `--outside-port`. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models, but only about that of `--model`. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 

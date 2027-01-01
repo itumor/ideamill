@@ -66,6 +66,8 @@ type Config struct {
 
 	SpecRounds string // how often a specification is improved at most, 0 for never; empty if nobody said it, which means 3
 
+	OutsidePort string // port under which a browser reaches this server, when it is another one than that of Listen; empty for none
+
 	// These two have no flag: they are for "ideamill demo" and for tests.
 	GitHubURL string // address of a stand-in for GitHub on a loopback IP, which never gets the real token; empty for GitHub itself
 	Demo      bool   // the page says that this is a demo and opens no link to another host
@@ -136,6 +138,7 @@ func newServer(cfg Config, addr *net.TCPAddr) *Server {
 		cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr),
 		life: context.Background(), rounds: make(map[string]*work), problems: make(map[string]string), quicks: make(map[string]*quickRun),
 	}
+	s.self.outside = cfg.OutsidePort
 	for _, part := range parts {
 		part(s)
 	}
@@ -187,6 +190,10 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	if _, err := specRounds(cfg); err != nil {
 		return fmt.Errorf("check --spec-rounds: %w", err)
 	}
+	outside, err := outsidePort(cfg)
+	if err != nil {
+		return fmt.Errorf("check --outside-port: %w", err)
+	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)
 	}
@@ -212,7 +219,11 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 		IdleTimeout:       idleTimeout,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
-	if _, err := fmt.Fprintf(out, "Ideamill is ready: %s\n", pageURL(addr)); err != nil {
+	page := *addr
+	if outside != 0 {
+		page.Port = outside
+	}
+	if _, err := fmt.Fprintf(out, "Ideamill is ready: %s\n", pageURL(&page)); err != nil {
 		return fmt.Errorf("print the address: %w", err)
 	}
 
@@ -238,6 +249,19 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 		return fmt.Errorf("stop the server: %w", err)
 	}
 	return nil
+}
+
+// outsidePort returns the port of --outside-port, or 0 if it is empty. The guard compares the text of it with that of a
+// header, so there is only one way to write each port.
+func outsidePort(cfg Config) (int, error) {
+	if cfg.OutsidePort == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(cfg.OutsidePort)
+	if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != cfg.OutsidePort {
+		return 0, fmt.Errorf("use a whole number from 1 to 65535, such as 8486, not %q", cfg.OutsidePort)
+	}
+	return n, nil
 }
 
 // pageURL is the address to open in the browser on this machine.
