@@ -55,8 +55,13 @@ type settledReport struct {
 func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Answers []questionEntry `json:"answers"`
+		Again   bool            `json:"again"` // ask the model for all open questions, also for those with a recommendation
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Again && len(in.Answers) > 0 {
+		writeError(w, http.StatusBadRequest, "Send the answers first, and ask for new recommendations after that: both at once do not work.")
 		return
 	}
 	id := r.PathValue("id")
@@ -67,7 +72,7 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer step.end()
 	extendDeadlines(w, settleTimeout+10*time.Second)
-	sess, report, err := s.settleStep(step.ctx, id, in.Answers, nil)
+	sess, report, err := s.settleOpen(step.ctx, id, in.Answers, nil, in.Again)
 	if err != nil {
 		step.fail(w, err)
 		return
@@ -79,14 +84,19 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 	}{sess, report})
 }
 
-// settleStep brings the open questions of the plan, of improving and of its open points to an end. Without given the model
-// recommends an answer for each, and in the mode autonomous the small ones are settled with it; no model is asked if nothing
-// is open. With given exactly these answers of the person are stored, also in place of one that Ideamill gave by itself. The
-// answers are written into the tickets, all or none.
+// settleStep brings the open questions of the plan, of improving and of its open points to an end. Without given each one gets
+// a recommended answer: the stored one, or else one of the model, which is stored at once. In the mode autonomous the small
+// ones are settled with it. No model is asked if every question has a recommendation. With given exactly these answers of the
+// person are stored, also in place of one that Ideamill gave by itself. The answers are written into the tickets, all or none.
 //
 // leave has the ids of questions that the model left to the person before: they stay open and it is not asked again. The model
 // works outside of the lock of the Store, so a plan that a person saved meanwhile wins. The caller holds the lock of startRound.
 func (s *Server) settleStep(caller context.Context, id string, given []questionEntry, leave map[string]bool) (*session.Session, settledReport, error) {
+	return s.settleOpen(caller, id, given, leave, false)
+}
+
+// settleOpen is settleStep. With again the model is asked for all open questions, and its answers replace the stored ones.
+func (s *Server) settleOpen(caller context.Context, id string, given []questionEntry, leave map[string]bool, again bool) (*session.Session, settledReport, error) {
 	fail := func(err error) (*session.Session, settledReport, error) { return nil, settledReport{}, err }
 	store, sess, err := s.openSession(id)
 	if err != nil {
@@ -96,52 +106,77 @@ func (s *Server) settleStep(caller context.Context, id string, given []questionE
 		return fail(errNoPlan)
 	}
 	open := settle.Collect(sess)
-	report := settledReport{Questions: []questionEntry{}}
-	ask, answers := []settle.Open{}, []settle.Answer{}
+	answers := []settle.Answer{}
+	ask := []settle.Open{}
 	if len(given) > 0 {
 		if answers, err = answersOf(sess, open, given); err != nil {
 			return fail(err)
 		}
-	}
-	for _, one := range open {
-		switch {
-		case slices.ContainsFunc(answers, func(a settle.Answer) bool { return a.ID == one.ID }):
-		case len(given) > 0 || leave[one.ID]:
-			report.Questions = append(report.Questions, questionEntry{ID: one.ID, Question: one.Text, For: forPerson, Tickets: one.Tickets})
-		default:
-			ask = append(ask, one)
+	} else {
+		for _, one := range open {
+			if _, stored := sess.Recommendations[one.ID]; !leave[one.ID] && (again || !stored) {
+				ask = append(ask, one)
+			}
 		}
-	}
-	if len(ask) == 0 && len(answers) == 0 {
-		return sess, report, nil
-	}
-	if s.provider == nil {
-		return fail(errNoProvider)
 	}
 
 	ctx, cancel := s.stepContext(caller, settleTimeout)
 	defer cancel()
-	proposals, err := settle.Recommend(ctx, s.provider, sess, ask)
-	if err != nil {
-		return fail(s.settleError(caller, id, err))
-	}
-	small := []questionEntry{}
-	for _, p := range proposals {
-		one := questionEntry{ID: p.ID, Question: p.Question, Answer: p.Answer, Reason: p.Reason, For: forPerson, Tickets: p.Tickets}
-		if p.Small {
-			one.For = forSmall
+	if len(ask) > 0 {
+		if s.provider == nil {
+			return fail(errNoProvider)
 		}
-		if !p.Small || sess.Mode != modeAutonomous {
-			report.Questions = append(report.Questions, one)
+		proposals, err := settle.Recommend(ctx, s.provider, sess, ask)
+		if err != nil {
+			return fail(s.settleError(caller, id, err))
+		}
+		// They are stored before anything is written into the tickets, so they are there also if that fails. An entry belongs to
+		// its question, so it is good for another plan too, but nothing is settled then: the model did not see that plan.
+		shown, mode := planHash(sess), sess.Mode
+		var changed error
+		if sess, err = storeStep(caller, store, id, func(v *session.Session) error {
+			if v.Plan == nil {
+				return errPlanChanged
+			}
+			for _, p := range proposals {
+				v.Recommendations[p.ID] = recommendationOf(p)
+			}
+			if planHash(v) != shown {
+				changed = errPlanChanged
+			} else if v.Mode != mode {
+				changed = errModeChanged
+			}
+			return nil
+		}); err != nil {
+			return fail(err)
+		}
+		if changed != nil {
+			return fail(changed)
+		}
+		open = settle.Collect(sess)
+	}
+
+	report := settledReport{Questions: []questionEntry{}}
+	left := []questionEntry{} // what is open if the answers cannot be written
+	for _, one := range open {
+		if slices.ContainsFunc(answers, func(a settle.Answer) bool { return a.ID == one.ID }) {
 			continue
 		}
-		small = append(small, one)
-		answers = append(answers, settle.Answer{Open: p.Open, Settled: session.Settled{
-			Question: p.Question, Answer: p.Answer, By: session.ByIdeamill, Reason: p.Reason,
+		entry := entryOf(sess, one)
+		left = append(left, entry)
+		if len(given) > 0 || leave[one.ID] || entry.For != forSmall || sess.Mode != modeAutonomous {
+			report.Questions = append(report.Questions, entry)
+			continue
+		}
+		answers = append(answers, settle.Answer{Open: one, Settled: session.Settled{
+			Question: entry.Question, Answer: entry.Answer, By: session.ByIdeamill, Reason: entry.Reason,
 		}})
 	}
 	if len(answers) == 0 {
 		return sess, report, nil
+	}
+	if s.provider == nil {
+		return fail(errNoProvider)
 	}
 
 	next, err := settle.Write(ctx, s.provider, sess, answers)
@@ -151,7 +186,7 @@ func (s *Server) settleStep(caller context.Context, id string, given []questionE
 			return fail(err)
 		}
 		// Nothing changed, and the person can answer all of them.
-		report.Questions = append(report.Questions, small...)
+		report.Questions = left
 		report.Failed = quickSentence(err)
 		return sess, report, nil
 	}
@@ -172,6 +207,27 @@ func (s *Server) settleStep(caller context.Context, id string, given []questionE
 	}
 	report.Settled = len(answers)
 	return sess, report, nil
+}
+
+func recommendationOf(p settle.Proposal) session.Recommendation {
+	r := session.Recommendation{Text: p.Text, Question: p.Question, Answer: p.Answer, Reason: p.Reason, For: forPerson}
+	if p.Small {
+		r.For = forSmall
+	}
+	return r
+}
+
+// entryOf returns the question with its stored recommendation, or only its text. What is small can have become a matter of
+// the person since, because the interview wrote it too.
+func entryOf(sess *session.Session, one settle.Open) questionEntry {
+	entry := questionEntry{ID: one.ID, Question: one.Text, For: forPerson, Tickets: one.Tickets}
+	if r, ok := sess.Recommendations[one.ID]; ok {
+		entry.Question, entry.Answer, entry.Reason = r.Question, r.Answer, r.Reason
+		if r.For == forSmall && !one.Person {
+			entry.For = forSmall
+		}
+	}
+	return entry
 }
 
 // answersOf joins what the person sent with the open questions, or with one that Ideamill settled by itself. Their own
