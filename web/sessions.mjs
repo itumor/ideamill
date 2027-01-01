@@ -63,7 +63,7 @@ export const readImproving = (id) => call("GET", `${path(id)}/improve`);
 // stopImproving ends improveSpec, which then stores the best specification so far and answers.
 export const stopImproving = (id) => call("POST", `${path(id)}/improve/stop`, {});
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
-// {plan_sha256, changes} and stores nothing.
+// {plan_sha256, changes, left_out} and stores nothing. left_out has {wish, why} for each part that was not done.
 export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
 // takeOver applies the changes to the plan with that hash and returns the session.
 export const takeOver = (id, hash, changes) => call("POST", `${path(id)}/plan/changes`, { plan_sha256: hash, changes });
