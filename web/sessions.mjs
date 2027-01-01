@@ -129,6 +129,13 @@ export const lookForProposals = () => call("POST", "api/backlog", {});
 // started is the id of the new session; a second accept returns the same one.
 export const decideProposal = (id, decision, more = {}) => call("POST", `api/backlog/${encodeURIComponent(id)}/${decision}`, more);
 
+// readWatch returns {working, repos, log}: the settings of the looks by itself with what was used, and the log, the newest first.
+export const readWatch = () => call("GET", "api/watch");
+// saveWatch stores {repo, on, every, calls, open, publish} and returns the same as readWatch.
+export const saveWatch = (settings) => call("PUT", "api/watch", settings);
+// stopWatch ends what runs, turns everything off for all repos and returns the same.
+export const stopWatch = () => call("POST", "api/watch/stop", {});
+
 // readLessons returns {rules, comparison}, the oldest rule first. Each has how the tickets did before and after it.
 export const readLessons = () => call("GET", "api/lessons");
 // lookForLessons lets the model propose rules from the results of the tickets, which can take minutes, and returns the same.
