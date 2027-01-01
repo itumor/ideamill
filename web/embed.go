@@ -18,6 +18,7 @@ import "embed"
 //go:embed conversation.mjs
 //go:embed design.mjs
 //go:embed doubles.mjs
+//go:embed draft.mjs
 //go:embed feedback.mjs
 //go:embed interview.mjs
 //go:embed lessons.mjs
@@ -40,6 +41,7 @@ import "embed"
 //go:embed sessions.mjs
 //go:embed specification.mjs
 //go:embed speech.mjs
+//go:embed step.mjs
 //go:embed trace.mjs
 //go:embed voice.mjs
 //go:embed watch.mjs

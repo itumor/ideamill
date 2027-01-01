@@ -138,6 +138,12 @@
     <section id="session" aria-labelledby="session-title" hidden>
       <h2 id="session-title" tabindex="-1"></h2>
       <p id="session-archived" class="empty" hidden>This session is archived.</p>
+      <div id="step" role="group" aria-label="What Ideamill is doing" hidden>
+        <p><span id="step-name"></span> <span id="step-time"></span></p>
+        <button id="step-stop" type="button" aria-describedby="step-name">Stop</button>
+      </div>
+      <p id="step-news" class="spoken" role="status"></p>
+      <p id="step-problem" role="alert"></p>
       <form id="rename-form" aria-label="Rename the session">
         <label for="rename-name">Name</label>
         <input id="rename-name" type="text" required maxlength="200" autocomplete="off">

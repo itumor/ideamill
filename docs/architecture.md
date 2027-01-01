@@ -102,6 +102,16 @@ func (s *Server) improveStep(ctx context.Context, id, hash string, progress func
 - **Who comes too early** gets 409 with the name of what works: "Wait until the plan is made, then send this again."
 - **An error that nobody received**, because the request had ended, is kept in memory and said once by `GET /api/sessions/{id}/step`. The start of other named
   work of the session drops it. Nothing goes on after a restart of the program.
+- **The page shows what runs.** `web/step.mjs` has one line with the name of the step, the time since it began and "Stop". Parts of the page that start a step tell
+  it with `begin`, and ask with `busy` whether their buttons would be refused. When an idea is opened, the page reads `GET /api/sessions/{id}/step` before
+  the session. Only while a step runs that this page did not start, it asks again every 2 seconds, and not while it is hidden. At the end it reads the session
+  again. After "Stop" the session, not the answer of the stop, says whether the step was done before it: then its result is new there, or the new revision has
+  another reason than `stopped`. Only the begin and the end are in the live region, not the time. For an improvement of another page it also reads `GET /api/sessions/{id}/improve`, and
+  `web/writespec.mjs` shows the round and "Stop improving". "Stop" of a run through all steps uses `POST /api/sessions/{id}/quick/stop`; feedback and proposals for
+  changes of the plan can be stopped only in the page that sent them, which gives up the request.
+- **Words that were not sent** stay in the page: `web/draft.mjs` keeps the message field of each idea in `sessionStorage`, typed or spoken, until the message
+  is answered. If the answer comes only after the page was loaded again, the field loses the words when they are in the messages of the session. Without the storage
+  only the keeping is missing.
 - **A step does not take the lock**, so that a caller can hold it for several steps in a row. Whoever calls a step takes it first. Only reading a
   repo works without it, because a person can choose another repo while the model works.
 - **A step ends** with the context of its caller, with the program and at its own time limit. If that context is cancelled, nothing is stored, also if the model has

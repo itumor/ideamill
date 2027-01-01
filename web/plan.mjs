@@ -2,6 +2,7 @@
 // work, and the approval. The person edits a draft; only the saved plan can be approved.
 import { count, drawChanges, drawLeftOut, listFields, make, makeList, nameOf } from "./planchanges.mjs";
 import { approvePlan, instructPlan, makePlan, readOpenSpec, readReadiness, readSession, savePlan, takeOver } from "./sessions.mjs";
+import { noStep, stoppedHere } from "./step.mjs";
 
 // The changes of a plan. They work on the plan they get and need no page.
 
@@ -147,8 +148,8 @@ function saveFile(blob, name) {
 }
 
 // startPlan connects the controls. changed gets each session that a call returns while that
-// session is open. The result's show draws a session, or puts it away for null.
-export function startPlan(changed) {
+// session is open. step is the line of step.mjs. The result's show draws a session, or puts it away for null.
+export function startPlan(changed, step = noStep) {
   const states = new Map(); // id of a session -> what the page knows of its plan
   let shown = null;
   let drawnFor = null; // the state that stands in the page
@@ -174,6 +175,7 @@ export function startPlan(changed) {
         loading: null, // the promise of the question that runs
         conflict: false, // the saved plan is another one than base
         working: "", problem: "", done: "",
+        asksModel: false, // what works holds the session in the server, and the line of step.mjs shows it
         keyProblem: "", // why a typed key was not taken; saving does not hide it
         instruction: "", // what stands in the field while another session is open
         proposal: null, // {hash, instruction, changes, leftOut, chosen} until each change is decided
@@ -248,12 +250,15 @@ export function startPlan(changed) {
     Object.assign(state, { report: { ...report, texts }, base: text, conflict: false });
   }
 
-  // work runs one call at a time. The person may open another session meanwhile.
-  async function work(words, done, call) {
+  // work runs one call at a time. The person may open another session meanwhile. name is the one of step.mjs for a call that
+  // the server refuses while another step runs, and stop ends it.
+  async function work(words, done, call, name = "", stop = undefined) {
     const { id } = shown;
     const state = stateOf(id);
-    if (state.working) return;
-    Object.assign(state, { working: words, problem: "", done: "" });
+    if (state.working || (name && step.busy(id))) return;
+    Object.assign(state, { working: words, asksModel: name !== "", problem: "", done: "" });
+    const ended = name ? step.begin(id, name, stop) : () => {};
+    let failure = null;
     drawState();
     try {
       const session = await call(id, state);
@@ -262,11 +267,13 @@ export function startPlan(changed) {
         await arrived(id, session);
       }
     } catch (error) {
+      failure = error;
       state.problem = error.message;
       // Something changed meanwhile: get it, so that the person can look at it.
       if (error.status === 409) await readSession(id).then((session) => arrived(id, session)).catch(() => { state.seen = ""; });
     }
     state.working = "";
+    ended(failure);
     if (isOpen(id)) drawState();
   }
 
@@ -277,7 +284,7 @@ export function startPlan(changed) {
 
   function askForPlan() {
     const state = stateOf(shown.id);
-    if (state.working) return;
+    if (state.working || step.busy(shown.id)) return;
     const loss = isDirty(state) ? " and the changes that you did not save" : "";
     if (shown.plan && !window.confirm(`Make a new plan from the brief? It replaces the present plan${loss}.`)) return;
     const before = JSON.stringify(state.draft);
@@ -285,7 +292,7 @@ export function startPlan(changed) {
       const session = await makePlan(id);
       if (JSON.stringify(state.draft) === before) state.base = before; // the person gave these edits up
       return session;
-    });
+    }, "plan");
   }
 
   function save() {
@@ -341,7 +348,7 @@ export function startPlan(changed) {
   // instruct asks what the words in the field would change. The plan stays as it is.
   function instruct() {
     const state = stateOf(shown.id);
-    if (!state.report || state.working) return;
+    if (!state.report || state.working || step.busy(shown.id)) return;
     const instruction = $("instruct").value.trim();
     const problem = instruction === "" ? "Say or type first what should be different." : isDirty(state) ? "Save your changes or drop them first, then say what should be different." : "";
     if (problem) {
@@ -350,8 +357,11 @@ export function startPlan(changed) {
       return;
     }
     state.said = "";
+    const giveUp = new AbortController(); // the work in the server ends with its request
     work("Ideamill is looking for what has to change. This can take minutes.", "", async (id) => {
-      const { plan_sha256: hash, changes, left_out: leftOut = [] } = await instructPlan(id, instruction);
+      const { plan_sha256: hash, changes, left_out: leftOut = [] } = await instructPlan(id, instruction, giveUp.signal).catch((error) => {
+        throw giveUp.signal.aborted ? new Error(stoppedHere, { cause: error }) : error;
+      });
       // The page can show an older plan than the one that the model saw.
       if (hash !== state.report?.plan_sha256) await arrived(id, await readSession(id));
       if (isOpen(id) && hash !== state.report?.plan_sha256) Object.assign(state, { proposal: null, said: outdated });
@@ -361,14 +371,14 @@ export function startPlan(changed) {
         if (changes.length) state.said = `${count(changes.length, "change is", "changes are")} proposed. Decide about each one. The plan stays as it is until you have decided about all of them.`;
       }
       return null;
-    });
+    }, "changes", () => giveUp.abort());
   }
 
   // choose keeps a decision. The last one sends all changes that were taken over in one call.
   function choose(i, taken) {
     const state = stateOf(shown.id);
     const { proposal } = state;
-    if (!proposal || state.working) return;
+    if (!proposal || state.working || step.busy(shown.id)) return;
     const { changes, chosen } = proposal;
     chosen.set(i, taken);
     Object.assign(state, { problem: "", done: "", said: "" });
@@ -384,7 +394,7 @@ export function startPlan(changed) {
         if (drawnFor !== state) state.instruction = "";
         else if ($("instruct").value.trim() === proposal.instruction) $("instruct").value = "";
         return session;
-      });
+      }, "changes", null);
       return;
     }
     drawState();
@@ -404,7 +414,7 @@ export function startPlan(changed) {
       box.hidden = !proposal;
       if (inside) $("plan-title").focus(); // the button is gone
     }
-    drawnChanges.mark(state.working !== "");
+    drawnChanges.mark(state.working !== "" || step.busy(shown.id));
     write("instruct-state", state.said);
   }
 
@@ -444,11 +454,12 @@ export function startPlan(changed) {
     $("plan-drop").hidden = !dirty;
     $("plan-drop").textContent = conflict ? "Drop my changes and show the new plan" : "Drop my changes";
     $("plan-load").hidden = !shown.plan || Boolean(state.loading) || state.seen !== "" || working !== "";
+    $("plan-working").hidden = working !== "" && state.asksModel && step.shows;
     write("plan-working", working || (state.loading && !report ? "Ideamill is reading the plan." : done));
     write("plan-problem", [problem, keyProblem].filter(Boolean).join(" "));
     write("plan-state", report ? stateText(state, dirty) : "");
     for (const id of ["plan-make", "plan-save", "plan-approve", "plan-openspec", "plan-drop", "instruct-send"]) {
-      if (working) $(id).setAttribute("aria-disabled", "true"); // stays enabled for the focus
+      if (working || (["plan-make", "instruct-send"].includes(id) && step.busy(shown.id))) $(id).setAttribute("aria-disabled", "true"); // stays enabled for the focus
       else $(id).removeAttribute("aria-disabled");
     }
     drawProposal(state);
@@ -751,6 +762,7 @@ export function startPlan(changed) {
     return group;
   }
 
+  step.listen((id) => { if (isOpen(id)) drawState(); });
   $("plan-make").addEventListener("click", askForPlan);
   $("plan-save").addEventListener("click", save);
   $("plan-approve").addEventListener("click", approve);

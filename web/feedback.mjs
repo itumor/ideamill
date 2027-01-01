@@ -2,6 +2,7 @@
 // understood, or asks back once. The words of the person stay as they are; voice.mjs can write them into the field.
 import { nameOf } from "./plan.mjs";
 import { sendFeedback } from "./sessions.mjs";
+import { noStep, stoppedHere } from "./step.mjs";
 
 const whole = "The whole";
 const numberOf = (id) => Number(id.slice(1)); // F12 -> 12
@@ -39,9 +40,9 @@ function make(tag, text = "", className = "") {
   return element;
 }
 
-// startFeedback connects the controls. changed gets the session after a call. The result's show draws a session, or
-// puts it away for null.
-export function startFeedback(changed) {
+// startFeedback connects the controls. changed gets the session after a call. step is the line of step.mjs. The result's
+// show draws a session, or puts it away for null.
+export function startFeedback(changed, step = noStep) {
   const states = new Map(); // id of a session -> what the page knows beside it
   let shown = null;
   let drawnList = ""; // what stands in the list, so that a selection in it stays
@@ -66,7 +67,7 @@ export function startFeedback(changed) {
     const { id } = shown;
     const state = stateOf(id);
     const text = $("feedback-text").value;
-    if (state.working || !canSay(shown)) return;
+    if (state.working || step.busy(id) || !canSay(shown)) return;
     if (text.trim() === "") {
       state.problem = "Say or write first how it is: the field is empty.";
       draw();
@@ -74,15 +75,20 @@ export function startFeedback(changed) {
     }
     const question = openQuestion(shown, state.skipped);
     Object.assign(state, { working: true, problem: "", done: "" });
+    const giveUp = new AbortController(); // the work in the server ends with its request
+    const ended = step.begin(id, "feedback", () => giveUp.abort());
     draw();
     let newer = null;
+    let failure = null;
     try {
-      newer = await sendFeedback(id, question ? { text, answers: question.id } : { text, ticket: state.ticket });
+      newer = await sendFeedback(id, question ? { text, answers: question.id } : { text, ticket: state.ticket }, giveUp.signal);
       state.done = openQuestion(newer, state.skipped) ? "Your words are kept. Ideamill asks back." : "Your words are kept.";
     } catch (error) {
-      state.problem = error.message; // the words stay in the field
+      failure = error;
+      state.problem = giveUp.signal.aborted ? stoppedHere : error.message; // the words stay in the field
     }
     state.working = false;
+    ended(failure);
     const open = shown?.id === id;
     if (newer) {
       // Who wrote on meanwhile keeps that.
@@ -102,6 +108,7 @@ export function startFeedback(changed) {
     $("feedback-form").hidden = !asks; // what was said stays visible when the plan is changed
     const state = stateOf(shown.id);
     if (asks) drawForm(state);
+    $("feedback-working").hidden = state.working && step.shows;
     write("feedback-working", state.working ? "Ideamill is reading what you said. This can take a minute." : state.done);
     write("feedback-problem", state.problem);
     const text = JSON.stringify([shown.id, entries]);
@@ -117,7 +124,7 @@ export function startFeedback(changed) {
     write("feedback-label", question ? "Your answer" : "What you think");
     drawTickets(state);
     // The button stays enabled for the focus; it does nothing while a call runs.
-    if (state.working) $("feedback-send").setAttribute("aria-disabled", "true");
+    if (state.working || step.busy(shown.id)) $("feedback-send").setAttribute("aria-disabled", "true");
     else $("feedback-send").removeAttribute("aria-disabled");
   }
 
@@ -150,6 +157,7 @@ export function startFeedback(changed) {
     return item;
   }
 
+  step.listen((id) => { if (shown?.id === id) draw(); });
   $("feedback-form").addEventListener("submit", (event) => {
     event.preventDefault();
     send();

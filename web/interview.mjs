@@ -1,8 +1,10 @@
 // The interview in the page: the chat, a card for each open question, and the brief.
 // Every button writes a normal message. It repeats the text that it accepts, because a
 // decision needs a word-for-word quote of the person.
+import { hasArrived, keepDraft, readDraft } from "./draft.mjs";
 import { startNotes } from "./notes.mjs";
 import { sendMessage, sessionHash } from "./sessions.mjs";
+import { noStep } from "./step.mjs";
 
 export const answerTo = (question, text) => `${question.title}: ${text}`;
 export const acceptAll = (questions) => ["Yes to all:", ...questions.map((q) => `- ${answerTo(q, q.recommended)}`)].join("\n");
@@ -41,6 +43,11 @@ export function onAnswer(listen) {
   listen(latest);
 }
 
+let keepWords = () => {};
+
+// fieldChanged keeps what stands in the message field. voice.mjs calls it, because a field that a script fills has no event.
+export const fieldChanged = () => keepWords();
+
 function handOver(session, fresh) {
   const text = session?.messages?.findLast(({ role }) => role === "ideamill")?.text ?? "";
   latest = session && { id: session.id, text, questions: session.questions ?? [], fresh: false };
@@ -64,8 +71,8 @@ function makeButton(text, type, action) {
 }
 
 // startInterview connects the controls. changed gets each session that a round returns
-// while that session is open. The result's show draws a session, or puts it away for null.
-export function startInterview(changed) {
+// while that session is open. step is the line of step.mjs. The result's show draws a session, or puts it away for null.
+export function startInterview(changed, step = noStep) {
   const talks = new Map(); // id -> what the page knows of a session beyond the server
   let shown = null;
   let cards = []; // {question, input} of each card in the page
@@ -74,23 +81,39 @@ export function startInterview(changed) {
   function talkOf(id) {
     // message is the one on its way or failed: {text, composed, question, own}, or
     // {notes, deliver} for the form of notes.mjs: its name, and the call that sends it
-    if (!talks.has(id)) talks.set(id, { draft: "", message: null, working: false, problem: "" });
+    // sending is the one of draft.mjs, and refused says that problem is only about a step that has to end first.
+    if (!talks.has(id)) {
+      const { text, sending } = readDraft(id);
+      talks.set(id, { draft: text, sending, message: null, working: false, problem: "", refused: false });
+    }
     return talks.get(id);
+  }
+
+  // keep stores the unsent words of a session. Without a text it takes them from the field.
+  function keep(id, text = $("message").value) {
+    keepDraft(id, { text, sending: talkOf(id).sending });
   }
 
   // send runs one round. The person may open another session meanwhile.
   async function send(message) {
     const { id } = shown;
     const talk = talkOf(id);
-    if (talk.working) return;
-    Object.assign(talk, { message, working: true, problem: "" });
+    if (talk.working || step.busy(id)) return;
+    Object.assign(talk, { message, working: true, problem: "", refused: false });
+    if (message.composed) {
+      talk.sending = { text: message.text, after: shown.messages?.length ?? 0 };
+      keep(id);
+    }
     $("news").textContent = "";
+    const ended = step.begin(id, "interview");
     drawState();
     let session;
     try {
       session = await (message.notes ? message.deliver(id) : sendMessage(id, message.text));
     } catch (error) {
-      Object.assign(talk, { working: false, problem: error.message });
+      // Every refusal because of a running step starts with this word, and no other error with the status 409 here does.
+      Object.assign(talk, { working: false, problem: error.message, refused: error.status === 409 && error.message.startsWith("Wait ") });
+      ended(error);
       if (shown?.id === id) drawState();
       return;
     }
@@ -100,7 +123,10 @@ export function startInterview(changed) {
       const rest = withoutSent(open ? $("message").value : talk.draft, message.text);
       if (open) $("message").value = rest;
       else talk.draft = rest;
+      talk.sending = null;
+      keep(id, rest);
     }
+    ended();
     if (open) {
       const inside = inCards(document.activeElement);
       changed(session);
@@ -138,6 +164,7 @@ export function startInterview(changed) {
       if (shown) {
         const talk = talkOf(shown.id);
         talk.draft = joined($("message").value, unsent(talk.message));
+        keep(shown.id, talk.draft);
       }
       cards = [];
       delete drawn.questions;
@@ -149,6 +176,7 @@ export function startInterview(changed) {
     handOver(session, false);
     if (!session) return;
     const { messages = [], questions = [], brief = {} } = session;
+    takeOutArrived(session);
     const starts = Object.values(session.start ?? {}); // one at most
     $("start").hidden = starts.length === 0;
     if (starts.length) draw("start-view", starts, drawStart);
@@ -167,7 +195,18 @@ export function startInterview(changed) {
     const missing = missingParts(session.proposal);
     draw("missing-parts", missing, (name) => make("li", name));
     $("missing").hidden = missing.length === 0;
+    keep(session.id);
     drawState();
+  }
+
+  // takeOutArrived empties the field of words that reached the interview although this page got no answer for them, because
+  // it was loaded again or lost the connection.
+  function takeOutArrived({ id, messages }) {
+    const talk = talkOf(id);
+    if (talk.working || !hasArrived(talk.sending, messages)) return;
+    $("message").value = withoutSent($("message").value, talk.sending.text);
+    talk.sending = null;
+    if (talk.message?.composed) Object.assign(talk, { message: null, problem: "", refused: false });
   }
 
   function draw(area, list, drawOne) {
@@ -180,16 +219,21 @@ export function startInterview(changed) {
   // drawState shows whether the model works, and what failed. The controls stay enabled
   // for the focus; send does nothing while a round runs.
   function drawState() {
-    const { message, working, problem } = talkOf(shown.id);
+    const talk = talkOf(shown.id);
+    if (talk.refused && !step.waits(shown.id)) Object.assign(talk, { problem: "", refused: false });
+    const { message, working, problem } = talk;
+    const busy = working || step.busy(shown.id);
+    $("working").hidden = working && step.shows;
     $("working").textContent = working ? "Ideamill is working on an answer. This can take a few minutes." : "";
     $("failure").textContent = problem;
     // A composed message still stands in its field.
     $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}` : `Your message: ${plainWords(message.text)}`;
     $("unsent").hidden = !message || message.composed;
-    $("try-again").hidden = problem === "";
-    const senders = [$("accept-all"), ...[$("message-form"), $("notes-form"), $("questions"), $("brief")].flatMap(sendButtons)];
+    // A message that is not in the field can only be sent again here, also when its error is over.
+    $("try-again").hidden = problem === "" && (working || !message || Boolean(message.composed));
+    const senders = [$("accept-all"), $("try-again"), ...[$("message-form"), $("notes-form"), $("questions"), $("brief")].flatMap(sendButtons)];
     for (const button of senders) {
-      if (working) button.setAttribute("aria-disabled", "true");
+      if (busy) button.setAttribute("aria-disabled", "true");
       else button.removeAttribute("aria-disabled");
     }
   }
@@ -263,6 +307,7 @@ export function startInterview(changed) {
       const start = corrected(assumption);
       const field = $("message");
       if (!field.value.includes(start)) field.value = joined(field.value, [start]);
+      fieldChanged();
       field.focus();
     });
     confirm.setAttribute("aria-label", `Confirm: ${plainWords(assumption)}`);
@@ -275,6 +320,9 @@ export function startInterview(changed) {
 
   const notes = startNotes(send);
 
+  keepWords = () => { if (shown) keep(shown.id); };
+  $("message").addEventListener("input", fieldChanged);
+  step.listen(() => { if (shown) drawState(); });
   $("message-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const text = $("message").value.trim();
@@ -290,6 +338,7 @@ export function startInterview(changed) {
   $("accept-all").addEventListener("click", () => send({ text: acceptAll(shown.questions) }));
   $("try-again").addEventListener("click", () => {
     const { message } = talkOf(shown.id);
+    if (step.busy(shown.id)) return;
     // This button goes away now, so the focus moves on.
     $(message.composed ? "message" : "chat-title").focus();
     // The person may have changed the notes or the text in the field after the failure.

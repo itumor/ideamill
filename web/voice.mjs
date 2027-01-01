@@ -4,7 +4,7 @@
 // an instruction about the plan, and a third one for feedback about the result. Their words are never
 // sent by themselves and are no part of a conversation.
 import { meaningOf, startConversation, watchSilence } from "./conversation.mjs";
-import { onAnswer } from "./interview.mjs";
+import { fieldChanged, onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
 import { sessionID, transcribe } from "./sessions.mjs";
 import { microphoneProblem, missingSpeech, showHint, utterancesOf } from "./speech.mjs";
@@ -267,6 +267,7 @@ function reply(text, { questions, edited, byHand }) {
   conversation.tell("done");
   const draft = field.value.trimEnd();
   field.value = (draft === "" ? "" : draft + "\n") + meaningOf(text, questions);
+  fieldChanged();
   if (edited) {
     say("Your words are in the field. Press Send when they are right.");
     return;
@@ -283,7 +284,8 @@ function insert(text, edited, at) {
   }
   const draft = at.field.value;
   at.field.value = draft === "" || /\s$/.test(draft) ? draft + text : `${draft} ${text}`;
-  if (at !== message) {
+  if (at === message) fieldChanged();
+  else {
     say(`Your words are in the field. Press ${at.send} when they are right.`, "", at);
     return;
   }
@@ -302,7 +304,7 @@ function send() {
   // The buttons of the interview write into the field too.
   if (id !== openID() || field.value !== text) say("");
   else if ($("send").getAttribute("aria-disabled") === "true") {
-    say("Ideamill is still working on an answer. Your words are in the field: press Send afterwards.");
+    say("Ideamill is still working for this idea. Your words are in the field: press Send afterwards.");
   } else {
     say("");
     $("message-form").requestSubmit();
