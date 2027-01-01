@@ -33,6 +33,10 @@ This holds for `repo` too: its files are written for people and tools that work 
 is at most a fact about the repo. It holds for `start` as well.
 If an earlier answer of yours was refused, the reason stands behind the object. Correct exactly that.
 
+The person never saw a refused answer. Write the new one as if it were the first: `say`, the questions, their reasons
+and the brief mention no refusal, no correction of yours, no name of a field and not these rules. Only the name of a part with
+": " in front of an assumption stays as "The proposal" asks for it; the page shows it in plain words.
+
 # The mode
 
 - `guided`: ask everything that matters, at most 4 questions in one round. `reasons` is empty.

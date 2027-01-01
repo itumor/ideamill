@@ -1,6 +1,6 @@
 // The parts of a conversation without sound and page: what is read aloud, when a recording
 // ends, which state follows, and what a short answer means. voice.mjs connects them.
-import { acceptAll, answerTo } from "./interview.mjs";
+import { acceptAll, answerTo, plainWords } from "./interview.mjs";
 
 export const silenceTime = 1500; // ms
 
@@ -65,6 +65,9 @@ export function withoutMarkdown(text) {
     .trim();
 }
 
+// aloud has the plain words that the page shows, without Markdown.
+const aloud = (text) => plainWords(withoutMarkdown(text));
+
 const sentence = (text) => (/[.!?:;。！？]$/.test(text) ? text : `${text}.`);
 
 // textToRead gives {text, lang} of an answer with its open questions. The questions have
@@ -74,14 +77,14 @@ export function textToRead({ text, questions = [] }) {
   const { question = "", recommended = "" } = languages[lang] ?? {};
   const read = questions.map((q, i) => {
     const name = [question, questions.length > 1 ? i + 1 : ""].filter(Boolean).join(" ");
-    const advice = withoutMarkdown(q.recommended);
+    const advice = aloud(q.recommended);
     return [
-      sentence((name ? `${name}: ` : "") + withoutMarkdown(q.title)),
-      sentence(withoutMarkdown(q.text)),
+      sentence((name ? `${name}: ` : "") + aloud(q.title)),
+      sentence(aloud(q.text)),
       sentence(recommended ? `${recommended}: ${advice}` : advice),
     ].join(" ");
   });
-  return { text: [withoutMarkdown(text), ...read].filter(Boolean).join("\n"), lang };
+  return { text: [aloud(text), ...read].filter(Boolean).join("\n"), lang };
 }
 
 // inPieces cuts a text at lines and sentences, because some browsers stop in a long one.

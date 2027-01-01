@@ -1,6 +1,7 @@
 // The requirements of a plan. Below the plan the page shows for each epic what a factory and OpenSpec get: each
 // requirement with its scenarios, its source and its problems. A person can correct names, texts and steps, and take a
 // requirement out with a reason; saving that takes the approval back.
+import { plainWords } from "./interview.mjs";
 import { readSession, readSpec, saveSpec } from "./sessions.mjs";
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -23,7 +24,7 @@ export function byEpic(plan, requirements) {
 export const statementsOf = ({ from }, statements) => (from ?? []).map((number) => {
   const found = statements?.[`S${number}`];
   if (!found) return `S${number}: this statement does not exist`;
-  return `S${number}: ${found.text}${found.gone ? " (no longer in the brief)" : ""}`;
+  return `S${number}: ${plainWords(found.text)}${found.gone ? " (no longer in the brief)" : ""}`;
 });
 
 // criterionText names the ticket of a criterion with its title.

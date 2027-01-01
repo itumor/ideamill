@@ -6,8 +6,28 @@ import { sendMessage, sessionHash } from "./sessions.mjs";
 
 export const answerTo = (question, text) => `${question.title}: ${text}`;
 export const acceptAll = (questions) => ["Yes to all:", ...questions.map((q) => `- ${answerTo(q, q.recommended)}`)].join("\n");
-export const confirmed = (assumption) => `Yes, this assumption is right: ${assumption}`;
-export const corrected = (assumption) => `This assumption is not right: ${assumption}\nInstead: `;
+const rightStart = "Yes, this assumption is right: ";
+const wrongStart = "This assumption is not right: ";
+export const confirmed = (assumption) => `${rightStart}${assumption}`;
+export const corrected = (assumption) => `${wrongStart}${assumption}\nInstead: `;
+
+// proposalParts is the one table from the parts of the proposal to plain words, in order.
+// internal/session has the same keys, and plainwords_test.go compares them.
+const proposalParts = {
+  needs: "What it needs",
+  success: "How success is measured",
+  depends: "What it depends on",
+  impact: "Impact on what exists",
+  alternatives: "Rejected alternatives",
+};
+
+// The name of a part and ": " at the start of a line, also after the start of a message of
+// Confirm or Correct, and after an opening quotation mark.
+const partName = new RegExp(`(^(?:${rightStart}|${wrongStart})?|(?<![\\p{L}\\p{N}])["'“”„‘‚«])(${Object.keys(proposalParts).join("|")}): `, "gmu");
+
+// plainWords returns a text as a person sees and hears it. What is stored and sent keeps the
+// names, because the program finds the part of an assumption by them.
+export const plainWords = (text) => text?.replace(partName, (_, before, part) => `${before}${proposalParts[part]}: `);
 
 let latest = null; // what the open session said last
 let listener = () => {};
@@ -97,7 +117,7 @@ export function startInterview(changed) {
     const answer = session.messages.at(-1);
     const count = session.questions.length;
     const open = count === 0 ? "" : count === 1 ? "\n1 question is open." : `\n${count} questions are open.`;
-    $("news").textContent = `Ideamill: ${answer.text}${open}`;
+    $("news").textContent = `Ideamill: ${plainWords(answer.text)}${open}`;
     $("messages").lastElementChild?.scrollIntoView({ block: "start" });
     handOver(session, true);
   }
@@ -161,7 +181,7 @@ export function startInterview(changed) {
     $("working").textContent = working ? "Ideamill is working on an answer. This can take a few minutes." : "";
     $("failure").textContent = problem;
     // A composed message still stands in its field.
-    $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}` : `Your message: ${message.text}`;
+    $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}` : `Your message: ${plainWords(message.text)}`;
     $("unsent").hidden = !message || message.composed;
     $("try-again").hidden = problem === "";
     const senders = [$("accept-all"), ...[$("message-form"), $("notes-form"), $("questions"), $("brief")].flatMap(sendButtons)];
@@ -187,7 +207,7 @@ export function startInterview(changed) {
 
   function drawMessage({ role, text }) {
     const item = make("li", "", role === "person" ? "person" : "ideamill");
-    item.append(make("p", role === "person" ? "You" : "Ideamill", "who"), make("p", text, "said"));
+    item.append(make("p", role === "person" ? "You" : "Ideamill", "who"), make("p", plainWords(text), "said"));
     return item;
   }
 
@@ -203,7 +223,10 @@ export function startInterview(changed) {
       makeButton("Take the recommendation", "button", () => send({ text: answerTo(question, question.recommended) })),
       makeButton("Send my answer", "submit"),
     );
-    card.append(make("legend", question.title), make("p", question.text, "said"), make("p", `Recommended: ${question.recommended}`, "said"), label, buttons);
+    card.append(
+      make("legend", plainWords(question.title)), make("p", plainWords(question.text), "said"),
+      make("p", `Recommended: ${plainWords(question.recommended)}`, "said"), label, buttons,
+    );
     form.append(card);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -220,10 +243,10 @@ export function startInterview(changed) {
     part.append(make("h4", title));
     if (items?.length) {
       const list = make("ul");
-      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : make("li", item, "said"))));
+      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : make("li", plainWords(item), "said"))));
       part.append(list);
     } else {
-      part.append(make("p", text || "Nothing yet.", text ? "said" : "empty"));
+      part.append(make("p", plainWords(text) || "Nothing yet.", text ? "said" : "empty"));
     }
     return part;
   }
@@ -239,11 +262,11 @@ export function startInterview(changed) {
       if (!field.value.includes(start)) field.value = joined(field.value, [start]);
       field.focus();
     });
-    confirm.setAttribute("aria-label", `Confirm: ${assumption}`);
-    correct.setAttribute("aria-label", `Correct: ${assumption}`);
+    confirm.setAttribute("aria-label", `Confirm: ${plainWords(assumption)}`);
+    correct.setAttribute("aria-label", `Correct: ${plainWords(assumption)}`);
     correct.dataset.local = "yes"; // works during a round too
     buttons.append(confirm, correct);
-    item.append(make("p", assumption, "said"), buttons);
+    item.append(make("p", plainWords(assumption), "said"), buttons);
     return item;
   }
 
@@ -289,15 +312,6 @@ function sendButtons(element) {
 
 // openPointMark starts a risk that is an open point. internal/session writes it.
 const openPointMark = "Open point: ";
-
-// proposalParts names the parts of the proposal in order. internal/session has the same keys.
-const proposalParts = {
-  needs: "Users and their needs",
-  success: "How success is measured",
-  depends: "What it depends on",
-  impact: "Impact on what exists",
-  alternatives: "Rejected alternatives",
-};
 
 // missingParts names the parts without an entry, by the rule of Session.MissingProposal. "There is
 // none" is an entry. Without a proposal nothing is known, so nothing is named.

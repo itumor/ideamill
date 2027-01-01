@@ -1,5 +1,6 @@
 // How good the specification is: the score, the points of each category and why points are lost. The server computes all
 // of it and puts the worst reason first; the page only shows it.
+import { plainWords } from "./interview.mjs";
 import { readQuality, sessionHash } from "./sessions.mjs";
 
 // nameOf writes a word of the server for people: "intent" becomes "Intent".
@@ -113,7 +114,7 @@ export function startQuality() {
     const list = make("ul");
     list.append(...reasons.map((reason) => {
       const line = make("li");
-      line.append(makeLink(id, sectionOf(name, reason.place), reason.place), `: ${reason.text}`);
+      line.append(makeLink(id, sectionOf(name, reason.place), reason.place), `: ${plainWords(reason.text)}`);
       return line;
     }));
     item.append(text, list);
@@ -137,7 +138,7 @@ export function startQuality() {
     const item = make("li");
     item.append(
       make("strong", nameOf(severity), severity === "blocker" ? "blocker" : ""), ` in ${nameOf(category)}, ${place}: ${lostText(lost)}`,
-      make("p", wrong), make("p", `Evidence: ${evidence}`), make("p", `Write instead: ${instead}`),
+      make("p", plainWords(wrong)), make("p", `Evidence: ${plainWords(evidence)}`), make("p", `Write instead: ${plainWords(instead)}`),
     );
     return item;
   }
