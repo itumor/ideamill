@@ -16,6 +16,7 @@ import (
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality"
+	"github.com/itumor/ideamill/internal/readiness"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -334,6 +335,8 @@ func (c *change) tickets(given []ticket) []plan.Ticket {
 		if t.Title == "" || t.Goal == "" || len(t.Build) == 0 || len(t.Tests) < min(1, len(old.Tests)) || len(t.NotIn) < min(1, len(old.NotIn)) {
 			c.refuse("%s lost one of its texts: return the whole ticket", name)
 		}
+		c.keepSmall(name, "things to build", old.Build, t.Build, readiness.MaxBuild)
+		c.keepSmall(name, "acceptance criteria", old.Acceptance, t.Acceptance, readiness.MaxAcceptance)
 		c.keepStatements(name, textsOfTicket(old), textsOfTicket(t))
 		c.keepNumbers(name, []string{old.Title, old.Goal}, []string{t.Title, t.Goal}, false)
 		c.keepNumbers(name, old.Build, t.Build, false)
@@ -343,6 +346,13 @@ func (c *change) tickets(given []ticket) []plan.Ticket {
 		tickets[i] = t
 	}
 	return tickets
+}
+
+// keepSmall refuses a list that is over the limit, unless the old one had as many entries or more.
+func (c *change) keepSmall(name, what string, old, next []string, limit int) {
+	if before, n := len(filled(old)), len(filled(next)); n > limit && n > before {
+		c.refuse("%s is too large with %d %s: at most %d are allowed, and it had %d", name, n, what, limit, before)
+	}
 }
 
 func (c *change) requirements(given []requirement) []plan.Requirement {

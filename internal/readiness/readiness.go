@@ -39,9 +39,13 @@ const (
 	pointsOpen       = 5
 )
 
+// A ticket with more entries is too large. Improving a specification has the same limits.
 const (
-	maxBuild      = 7
-	maxAcceptance = 10
+	MaxBuild      = 7  // things to build
+	MaxAcceptance = 10 // acceptance criteria
+)
+
+const (
 	minAcceptance = 2 // plan.Check asks for as many
 	minWords      = 3 // a goal or criterion with fewer words says too little
 )
@@ -76,8 +80,8 @@ func Check(ticket plan.Ticket, all []plan.Ticket) Result {
 
 	if n := len(filled(ticket.Build)); n == 0 {
 		lose("build", pointsBuild, "there is nothing to build: write each thing to build as one item")
-	} else if n > maxBuild {
-		lose("build", pointsBuild, "too large, split it: %d things to build, write tickets with at most %d each", n, maxBuild)
+	} else if n > MaxBuild {
+		lose("build", pointsBuild, "too large, split it: %d things to build, write tickets with at most %d each", n, MaxBuild)
 	}
 
 	checkAcceptance(filled(ticket.Acceptance), lose)
@@ -127,8 +131,8 @@ func checkAcceptance(criteria []string, lose func(part string, points int, forma
 		lose(part, pointsAcceptance, "the acceptance criteria are missing: write at least %d that can be checked with yes or no", minAcceptance)
 		return
 	}
-	if n > maxAcceptance {
-		lose(part, pointsAcceptance, "too large, split it: %d acceptance criteria, write tickets with at most %d each", n, maxAcceptance)
+	if n > MaxAcceptance {
+		lose(part, pointsAcceptance, "too large, split it: %d acceptance criteria, write tickets with at most %d each", n, MaxAcceptance)
 		return
 	}
 	shares := max(n, minAcceptance)

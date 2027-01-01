@@ -236,7 +236,7 @@ type Revision struct {
 	Stop   string         `json:"stop"`   // passed, limit, no_gain, questions, stopped, failed
 	Rounds int            `json:"rounds"` // improvements that were tried
 	Calls  int            `json:"calls"`  // of the model
-	Asked  []Asked        `json:"asked"`  // text, place, quote and about (what was wrong) of every question that improving ever asked in this session
+	Asked  []Asked        `json:"asked"`  // text, place, quote and about (what was wrong) of every question that improving ever asked in this session; one that a later review asks again with another quote has an entry for each quote
 	Open   int            `json:"open"`   // how many of them nobody had answered then
 
 	Answered bool `json:"answered"` // the run was stopped before a review looked at an answer, so the next one has to
@@ -938,6 +938,7 @@ type Finding struct { // JSON: small letters
 	Evidence           string // what stands there
 	Wrong, Write       string // what is wrong, and what to write instead
 	Lost               int    // set by Check
+	Waits              bool   // set by Check: an open question came from it, so it costs nothing
 }
 
 type Report struct { // JSON: small letters
@@ -949,11 +950,15 @@ type Report struct { // JSON: small letters
 ```
 
 `Check` in `internal/quality` scores the whole from 0 to 100. It asks no model and stores nothing. `findings` are further
-ones beside those that Go makes, which are those of the [review](#another-look-at-the-specification); their `Lost` is ignored, so no number of a model counts. The score of a single ticket is that of
+ones beside those that Go makes, which are those of the [review](#another-look-at-the-specification); their `Lost` and `Waits` are ignored, so no number of a model counts. The score of a single ticket is that of
 `readiness` and stays apart.
 
 - **Every lost point has a finding.** The worst findings take their points first, and a category never goes below 0. A finding that comes when
   nothing is left has `lost` 0. All `lost` together are 100 minus the score.
+- **A finding that waits** has `waits` true and `lost` 0: improving asked the person about it, and the question costs the points while it is open. Such a
+  question stands in `asked` of the newest revision with the same place and the same quote, or without a quote with the same subject, and is open as long as it is a question of the
+  interview or an open point of the brief. After the answer the finding costs its points again if it is still there. `GET /quality`, the gate, the
+  comparison of revisions while improving and `reports` count this way. Only `report.score` of an entry in `revisions` goes on counting these findings too.
 - **The repo.** Without a repo the category `repository` is not counted, and the points of the others are scaled to whole numbers that add up to
   100; what a finding costs is not scaled. A repo that is named and was not read counts with 0 points. This includes every project on GitLab
   and in Jira.
@@ -976,8 +981,8 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
   else `specification` if a requirement names it, else `design`. Unknown is minor and refuted is major; a critical one is one step worse. One
   without an entry in `checks` is minor too, because nobody confirmed it.
 - **A topic that is not needed** and has a reason neither earns nor costs.
-- **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point is not counted again in the
-  tickets that repeat it, and a refuted assumption not again as the question that it became.
+- **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point or a question of the interview is not counted again in the
+  tickets that repeat it, nor in their points, whatever the case, spaces and signs, and a refuted assumption not again as the question that it became.
 
 The page shows score, mandatory checks, categories and findings below the coverage, in the order of the server.
 
@@ -1071,7 +1076,7 @@ Nothing is stored either if a statement was confirmed meanwhile and the result t
 The answer of the call says `off` if `--spec-rounds` is 0: then no model is asked and nothing is stored.
 
 - **Better** is a revision with fewer failed mandatory checks, then one with a higher score. Of two equal ones the older stays. Both are judged with the
-  same open questions.
+  same open questions, and a finding for which one of them was asked costs nothing beside it, so a question makes no revision worse.
 - **A review that is there** for the present plan and specification is used, so the step before is not repeated. It is made anew if the person answered a question
   since, or if code of a private repo is closed now.
 - **An improvement** is one question to the model of `--model` with the findings (`improve.md`). It returns only changed requirements, entries of the design and tickets, and
@@ -1081,6 +1086,7 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
   - changes a requirement with `edited`, a ticket in `hand_edited`, or an entry of the design that has one of its texts in `design_edits`,
   - loses a number, or has one that stands nowhere else; only an example in a condition or a test can have a new one,
   - loses or rewords an acceptance criterion, loses a scenario, or leaves a criterion without a scenario,
+  - gives a ticket more than 7 things to build or 10 criteria, the limits of `readiness`, unless it had as many or more before,
   - brings a problem of form that was not there before.
 - **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.
   The older texts that still stand in a design of the session are kept, so a save that is refused takes no protection away.
@@ -1624,7 +1630,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
-| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. A finding with `waits` costs nothing until its question is answered. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |

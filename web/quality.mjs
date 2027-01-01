@@ -19,6 +19,9 @@ export const categoryText = ({ name, points: got, of, counted }) =>
 
 export const lostText = (lost) => (lost ? `${points(lost)} lost` : "no further points lost");
 
+// costText says what a finding costs. One that waits costs nothing, because the open question costs the points.
+export const costText = ({ lost, waits }) => (waits ? "waits for an answer, and only the open question costs points" : lostText(lost));
+
 // sections has the title to go to for each mandatory check. One that this page does not know leads to the findings.
 const sections = {
   specification: "writespec-title", requirements: "requirements-title", scenarios: "requirements-title", success: "brief-title",
@@ -38,10 +41,11 @@ export const outdatedText = "The last review was for an older text. Review it ag
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
 // signatureOf has all that the score is made from. Of a repo that was read the time is enough.
-const signatureOf = ({ id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews }) =>
+const signatureOf = ({ id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews, revisions }) =>
   JSON.stringify([
     id, stage, repo, Object.entries(repos ?? {}).map(([name, { read }]) => [name, read]), code, brief, questions, proposal, plan, specs,
     designCode, statements, checks, issues, doubles, reviews,
+    Object.values(revisions ?? {}).map(({ time, asked }) => [time, asked]),
   ]);
 
 const $ = (id) => document.getElementById(id);
@@ -183,10 +187,10 @@ export function startQuality(changed) {
     return link;
   }
 
-  function drawFinding({ category, severity, place, evidence, wrong, write: instead, lost }) {
+  function drawFinding({ category, severity, place, evidence, wrong, write: instead, lost, waits }) {
     const item = make("li");
     item.append(
-      make("strong", nameOf(severity), severity === "blocker" ? "blocker" : ""), ` in ${nameOf(category)}, ${place}: ${lostText(lost)}`,
+      make("strong", nameOf(severity), severity === "blocker" ? "blocker" : ""), ` in ${nameOf(category)}, ${place}: ${costText({ lost, waits })}`,
       make("p", plainWords(wrong)), make("p", `Evidence: ${plainWords(evidence)}`), make("p", `Write instead: ${plainWords(instead)}`),
     );
     return item;

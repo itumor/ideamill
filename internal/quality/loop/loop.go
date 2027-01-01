@@ -253,6 +253,8 @@ func (r *runner) at(rev revision) *session.Session {
 	if rev.review != nil {
 		s.Reviews[plan.HashSpec(rev.spec)] = *rev.review
 	}
+	// The score looks there for the findings that wait for an answer.
+	s.Revisions = map[string]session.Revision{"": {Asked: r.askedFor(rev)}}
 	s.Checks = maps.Clone(s.Checks)
 	s.RaiseCritical(rev.plan, rev.spec)
 	return &s
@@ -266,11 +268,22 @@ type verdict struct {
 
 func (r *runner) judge(rev revision) verdict {
 	sess := r.at(rev)
+	return verdict{r.check(sess, rev), quality.MandatoryChecks(sess, &r.Rubric)}
+}
+
+func (r *runner) check(sess *session.Session, rev revision) quality.Report {
 	findings := []quality.Finding{}
 	if rev.review != nil {
 		findings = review.ForQuality(*rev.review)
 	}
-	return verdict{quality.Check(quality.Input{Session: sess}, r.Rubric, findings), quality.MandatoryChecks(sess, &r.Rubric)}
+	return quality.Check(quality.Input{Session: sess}, r.Rubric, findings)
+}
+
+// fullScore is the score in which the findings that wait for an answer cost points too. Only the entry in `revisions` has it.
+func (r *runner) fullScore(rev revision) int {
+	sess := r.at(rev)
+	sess.Revisions = nil
+	return r.check(sess, rev).Score
 }
 
 // failed returns the names of the mandatory checks that fail. The threshold is one of them.
@@ -299,10 +312,10 @@ func same(a, b revision) bool {
 
 func (r *runner) result(start revision, stop string, problem error) *Result {
 	v := r.judge(r.best)
-	open := 0
+	open := map[string]bool{} // a question can have several entries, see askedAgain
 	for _, one := range r.asked {
 		if r.isOpen(one) {
-			open++
+			open[words(one.Text)] = true
 		}
 	}
 	return &Result{
@@ -310,8 +323,8 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 		Changed: !same(r.best, start), Questions: r.questions, OpenPoints: r.points, Problem: problem,
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,
-			Report: session.RevisionReport{Score: v.report.Score, Threshold: v.report.Threshold, Failed: v.failed()},
-			Stop:   stop, Rounds: r.round, Calls: r.calls, Asked: append([]session.Asked{}, r.asked...), Open: open,
+			Report: session.RevisionReport{Score: r.fullScore(r.best), Threshold: v.report.Threshold, Failed: v.failed()},
+			Stop:   stop, Rounds: r.round, Calls: r.calls, Asked: append([]session.Asked{}, r.asked...), Open: len(open),
 		},
 	}
 }

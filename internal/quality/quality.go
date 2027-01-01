@@ -46,7 +46,11 @@ type Finding struct {
 	Write    string `json:"write"`    // what to write instead
 	Lost     int    `json:"lost"`     // set by Check; 0 if the category had no points left
 
-	all bool // it takes all points of the category, whatever the rubric says
+	// Waits is set by Check: a question about it was put to the person and is open. The question costs points, so Lost is 0.
+	Waits bool `json:"waits"`
+
+	all  bool // it takes all points of the category, whatever the rubric says
+	open bool // it is an open question of the interview or an open point itself, so it never waits for one
 }
 
 // Input is what is scored.
@@ -71,8 +75,9 @@ type Category struct {
 	Counted bool   `json:"counted"` // false for the repository if the idea has no repo
 }
 
-// Check scores the specification. findings are further ones, beside those that Go makes from the input; their Lost does
-// not count. One of an unknown category or severity costs nothing. The input stays as it is.
+// Check scores the specification. findings are further ones, beside those that Go makes from the input; their Lost and
+// Waits do not count. One of an unknown category or severity costs nothing, and neither does one that waits for an answer.
+// The input stays as it is.
 func Check(input Input, rubric Rubric, findings []Finding) Report {
 	withRepo := input.Session.Repo != ""
 	all := slices.Concat(find(input.Session), findings)
@@ -90,11 +95,15 @@ func Check(input Input, rubric Rubric, findings []Finding) Report {
 		left[name] = points
 	}
 	report := Report{Threshold: rubric.Threshold, Categories: []Category{}, Findings: []Finding{}, Failed: []string{}}
+	asked := openAsked(input.Session)
 	for _, f := range all {
 		cost := rubric.Deductions[f.Severity]
 		f.Lost = min(int(cost), left[f.Category])
 		if f.all || cost == All {
 			f.Lost = left[f.Category]
+		}
+		if f.Waits = f.waitsFor(asked); f.Waits {
+			f.Lost = 0
 		}
 		if f.Lost > 0 {
 			left[f.Category] -= f.Lost
