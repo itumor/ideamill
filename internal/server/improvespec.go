@@ -91,7 +91,7 @@ type improvedSpec struct {
 
 // improveSpecification improves the saved specification until it is good enough, and stores the best revision, also when
 // the person stops it or leaves the page. The model works on a copy and outside of the lock of the Store, so a plan or a
-// specification that a person saved meanwhile wins.
+// specification that a person saved meanwhile wins, and so does a statement that they confirmed meanwhile.
 func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string `json:"plan_sha256"`
@@ -164,6 +164,7 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	if result.Problem != nil && result.Revision.Stop != session.StopPerson {
 		log.Printf("session %s: improve the specification: %v", id, result.Problem)
 	}
+	began := sess
 	sess, err = store.Update(id, func(v *session.Session) error {
 		if planHash(v) != in.Hash {
 			return errPlanChanged
@@ -171,9 +172,16 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 		if specHash(v) != before {
 			return errSpecChanged
 		}
+		if err := loop.CheckConfirmed(began, result, v.ConfirmedStatements()); err != nil {
+			return err
+		}
 		storeImproved(v, result)
 		return nil
 	})
+	if errors.Is(err, loop.ErrConfirmedMeanwhile) {
+		writeError(w, http.StatusConflict, "Improve the specification again: a decision was confirmed meanwhile, and the result words it in another way, so nothing was stored.")
+		return
+	}
 	if err != nil {
 		writePlanError(w, err)
 		return

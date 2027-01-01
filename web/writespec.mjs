@@ -76,6 +76,14 @@ async function reviewTheSpec({ id, specs, reviews }, hash) {
 // what makes a specification stays apart from what corrects one.
 export const improvement = { name: "improve the specification", run: improveTheSpec, stop: stopImproving };
 
+// What the button of improving runs alone. A click on it always says something, also if the present plan has no specification.
+const improvementAlone = {
+  ...improvement,
+  run: async (session, hash, tell) => (session.specs?.[hash]
+    ? improvement.run(session, hash, tell)
+    : { problem: "Write the specification first: the present plan has none that could be improved." }),
+};
+
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // The specification is there already, so an error is only a problem. A session without the field revisions comes from a
@@ -148,13 +156,40 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
   let shown = null;
 
   function stateOf(id) {
-    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null });
+    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null, present: { signature: "", hash: "" } });
     return states.get(id);
+  }
+
+  // Only the server knows the hash of a plan, and specs has those of earlier plans too. learnHash asks once for each plan.
+  // Without an answer the button stays, and the next time that the session is shown asks again.
+  async function learnHash({ id, plan, specs, revisions }) {
+    const state = stateOf(id);
+    const signature = signatureOf({ plan });
+    if (!plan || !revisions || !Object.keys(specs ?? {}).length || state.present.signature === signature) return;
+    const present = { signature, hash: "" };
+    state.present = present; // a late answer about another plan finds another one here
+    try {
+      const report = await readReadiness(id);
+      if (signatureOf(report) === signature) present.hash = report.plan_sha256;
+    } catch {
+      // A click on the button says what is wrong.
+    }
+    if (state.present !== present) return;
+    if (!present.hash) present.signature = "";
+    else if (!specs[present.hash]) drawIfShown(id); // otherwise nothing looks different
+  }
+
+  // lacksSpec is true only if it is known that the plan that is shown has no specification.
+  function lacksSpec() {
+    const { signature, hash } = stateOf(shown.id).present;
+    return hash !== "" && signature === signatureOf(shown) && !shown.specs?.[hash];
   }
 
   function show(session) {
     shown = session;
-    if (session) draw();
+    if (!session) return;
+    draw();
+    learnHash(session);
   }
 
   const drawIfShown = (id) => { if (shown?.id === id) draw(); };
@@ -219,7 +254,7 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
       if (state.working) $(name).setAttribute("aria-disabled", "true");
       else $(name).removeAttribute("aria-disabled");
     }
-    $("writespec-improve").hidden = !shown.revisions || !Object.keys(shown.specs ?? {}).length;
+    $("writespec-improve").hidden = !shown.revisions || !Object.keys(shown.specs ?? {}).length || lacksSpec();
     $("writespec-stop").hidden = !state.stop;
     const told = current && state.done.length > 0;
     write("writespec-ended", state.working || told ? "" : endedText(shown));
@@ -228,7 +263,7 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
   }
 
   $("writespec-send").addEventListener("click", () => send(list));
-  $("writespec-improve").addEventListener("click", () => send([improvement]));
+  $("writespec-improve").addEventListener("click", () => send([improvementAlone]));
   $("writespec-stop").addEventListener("click", stop);
 
   return { show };
