@@ -39,7 +39,7 @@ type finder struct {
 	hash  string
 	spec  plan.Spec
 	found []Finding
-	known map[string]bool // the words of the questions of the interview and of the open points
+	known map[string]bool // wordsOf the questions of the interview and of the open points
 }
 
 // find returns what Go can tell without a model, always in the same order. What is missing altogether is a finding too, so
@@ -119,18 +119,29 @@ func categoryOfPart(part string) string {
 }
 
 // checkOpen finds what nobody answered. A question of the interview or an open point can also stand in tickets, and is one
-// finding all the same. Case, spaces and signs do not count.
+// finding all the same. Case, spaces and signs do not count, and questions of one group are one finding too.
 func (f *finder) checkOpen() {
 	refuted := func(id string) bool { return f.sess.Checks[id].State == session.CheckRefuted }
+	// again reports whether another question of the same group was there before, and notes this one.
+	again := func(text string) bool {
+		words := f.wordsOf(text)
+		known := f.known[words] && len(f.sess.SameQuestionsAs(text)) > 0
+		f.known[words] = true
+		return known
+	}
 	for _, q := range f.sess.Questions {
-		f.known[Words(q.Text)] = true
+		if again(q.Text) {
+			continue
+		}
 		if id, ours := strings.CutPrefix(q.ID, refutedQuestion); !ours || !refuted(id) {
 			f.add(Intent, Major, placeBrief, q.Title+": "+q.Text, "Nobody answered this question of the interview.", "Answer it in the interview.")
 			f.found[len(f.found)-1].open = true
 		}
 	}
 	for _, point := range f.sess.Brief.OpenPoints() {
-		f.known[Words(point)] = true
+		if again(point) {
+			continue
+		}
 		rest, ours := strings.CutPrefix(point, refutedPoint)
 		if id, _, _ := strings.Cut(rest, ","); ours && refuted(id) {
 			continue
@@ -141,7 +152,7 @@ func (f *finder) checkOpen() {
 	seen := map[string]bool{}
 	for _, t := range f.plan.Tickets {
 		for _, question := range t.Open {
-			if text := Words(question); strings.TrimSpace(question) != "" && !seen[text] && !f.repeated(question) {
+			if text := f.wordsOf(question); strings.TrimSpace(question) != "" && !seen[text] && !f.repeated(question) {
 				seen[text] = true
 				f.add(Tasks, Major, t.Key, question, "Nobody answered this question of the ticket.", "Write the answer into the ticket and take the question out.")
 			}
@@ -149,9 +160,18 @@ func (f *finder) checkOpen() {
 	}
 }
 
-// repeated reports whether a question of a ticket stands in the interview or among the open points too.
+// wordsOf returns the words of the question, or of the one that stands for its group.
+func (f *finder) wordsOf(question string) string {
+	if group := f.sess.SameQuestionsAs(question); len(group) > 0 {
+		question = group[0]
+	}
+	return Words(question)
+}
+
+// repeated reports whether a question of a ticket, or another one of its group, stands in the interview or among the open
+// points too.
 func (f *finder) repeated(question string) bool {
-	text := Words(question)
+	text := f.wordsOf(question)
 	return text != "" && f.known[text]
 }
 

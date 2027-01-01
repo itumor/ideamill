@@ -40,7 +40,7 @@ type questionEntry struct {
 	Answer   string   `json:"answer"`   // the recommended one; empty if no model was asked
 	Reason   string   `json:"reason"`
 	For      string   `json:"for"`     // small or person
-	Tickets  []string `json:"tickets"` // keys of the tickets that have it
+	Tickets  []string `json:"tickets"` // keys of the tickets that have it, or another question of its group
 }
 
 // settledReport says what a step settled and what is left.
@@ -86,7 +86,7 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 
 // settleStep brings the open questions of the plan, of improving and of its open points to an end. Without given each one gets
 // a recommended answer: the stored one, or else one of the model, which is stored at once. In the mode autonomous the small
-// ones are settled with it. No model is asked if every question has a recommendation. With given exactly these answers of the
+// ones are settled with it. Questions that ask the same are one, and its answer closes all of them. No model is asked if every question has a recommendation. With given exactly these answers of the
 // person are stored, also in place of one that Ideamill gave by itself. The answers are written into the tickets, all or none.
 //
 // leave has the ids of questions that the model left to the person before: they stay open and it is not asked again. The model
@@ -109,7 +109,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 	answers := []settle.Answer{}
 	ask := []settle.Open{}
 	if len(given) > 0 {
-		if answers, err = answersOf(sess, open, given); err != nil {
+		if answers, err = answersOf(sess, settle.Group(sess, open), given); err != nil {
 			return fail(err)
 		}
 	} else {
@@ -141,6 +141,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 			for _, p := range proposals {
 				v.Recommendations[p.ID] = recommendationOf(p)
 			}
+			settle.Join(v, proposals)
 			if planHash(v) != shown {
 				changed = errPlanChanged
 			} else if v.Mode != mode {
@@ -156,6 +157,8 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 		open = settle.Collect(sess)
 	}
 
+	// From here on questions that ask the same are one.
+	open = settle.Group(sess, open)
 	report := settledReport{Questions: []questionEntry{}}
 	left := []questionEntry{} // what is open if the answers cannot be written
 	for _, one := range open {
@@ -164,7 +167,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 		}
 		entry := entryOf(sess, one)
 		left = append(left, entry)
-		if len(given) > 0 || leave[one.ID] || entry.For != forSmall || sess.Mode != modeAutonomous {
+		if len(given) > 0 || leftBefore(one, leave) || entry.For != forSmall || sess.Mode != modeAutonomous {
 			report.Questions = append(report.Questions, entry)
 			continue
 		}
@@ -209,6 +212,16 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 	return sess, report, nil
 }
 
+// leftBefore reports whether leave has the question or another one of its group.
+func leftBefore(one settle.Open, leave map[string]bool) bool {
+	for id, left := range leave {
+		if left && one.Has(id) {
+			return true
+		}
+	}
+	return false
+}
+
 func recommendationOf(p settle.Proposal) session.Recommendation {
 	r := session.Recommendation{Text: p.Text, Question: p.Question, Answer: p.Answer, Reason: p.Reason, For: forPerson}
 	if p.Small {
@@ -231,7 +244,7 @@ func entryOf(sess *session.Session, one settle.Open) questionEntry {
 }
 
 // answersOf joins what the person sent with the open questions, or with one that Ideamill settled by itself. Their own
-// question counts only as the wording of it.
+// question counts only as the wording of it. The ID can be that of each question of a group.
 func answersOf(sess *session.Session, open []settle.Open, given []questionEntry) ([]settle.Answer, error) {
 	refuse := func(status int, sentence string) ([]settle.Answer, error) {
 		return nil, &stepError{status: status, sentence: sentence}
@@ -239,7 +252,7 @@ func answersOf(sess *session.Session, open []settle.Open, given []questionEntry)
 	answers := []settle.Answer{}
 	for _, one := range given {
 		var about settle.Open
-		i := slices.IndexFunc(open, func(o settle.Open) bool { return o.ID == one.ID })
+		i := slices.IndexFunc(open, func(o settle.Open) bool { return o.Has(one.ID) })
 		correct := false
 		if i >= 0 {
 			about = open[i]
@@ -249,7 +262,7 @@ func answersOf(sess *session.Session, open []settle.Open, given []questionEntry)
 		if i < 0 && !correct {
 			return refuse(http.StatusConflict, "Ask for the open questions again: one of these is not open any more, so nothing was stored.")
 		}
-		if slices.ContainsFunc(answers, func(a settle.Answer) bool { return a.ID == one.ID }) {
+		if slices.ContainsFunc(answers, func(a settle.Answer) bool { return a.ID == about.ID }) {
 			return refuse(http.StatusBadRequest, "Give one answer to each question: one of them has two.")
 		}
 		settled := session.Settled{Question: oneLine(one.Question), Answer: oneLine(one.Answer), By: session.ByPerson, Reason: oneLine(one.Reason)}

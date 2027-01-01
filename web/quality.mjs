@@ -43,7 +43,7 @@ export function sectionOf(check, place = "") {
 // placeOf returns the id of the title where the person can do something about the reason. A question that stands under
 // "Still to decide" is answered there.
 export function placeOf(session, check, { place, text }) {
-  const there = check === "open" && openQuestions(session).some((one) => one.tickets.includes(place) || text.includes(one.text.trim()));
+  const there = check === "open" && openQuestions(session).some((one) => one.tickets.includes(place) || one.texts.some((words) => text.includes(words.trim())));
   return there ? "settle-title" : sectionOf(check, place);
 }
 
@@ -61,11 +61,11 @@ const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs
 // signatureOf has all that the score and the checks are made from. Of a repo that was read the time is enough.
 export const signatureOf = ({
   id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews,
-  revisions, no_requirement: noRequirement,
+  revisions, no_requirement: noRequirement, same_questions: sameQuestions,
 }) =>
   JSON.stringify([
     id, stage, repo, Object.entries(repos ?? {}).map(([name, { read }]) => [name, read]), code, brief, questions, proposal, plan, specs,
-    designCode, statements, checks, issues, doubles, reviews, noRequirement,
+    designCode, statements, checks, issues, doubles, reviews, noRequirement, sameQuestions,
     Object.values(revisions ?? {}).map(({ time, asked }) => [time, asked]),
   ]);
 
