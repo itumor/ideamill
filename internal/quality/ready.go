@@ -25,10 +25,14 @@ const (
 	MustTrace         = "trace"
 	MustPlan          = "plan"
 	MustFiles         = "files"
+	MustReview        = "review" // only there while it is the one check that fails, see MandatoryChecks
 )
 
 // placeInterview is where the open questions stand.
 const placeInterview = "Interview"
+
+// reviewAgain is the reason against a specification that was changed after its review.
+var reviewAgain = Reason{Place: placeSpec, Text: "Review the specification again: the last review was for an older text."}
 
 // Mandatory is one check that must pass before a factory gets a ticket. No score outweighs it.
 type Mandatory struct {
@@ -55,16 +59,23 @@ type gate struct {
 
 // Ready returns every reason against giving tickets of the present plan to a factory, in the order of MandatoryChecks.
 // The specification is ready if there is none. The rubric has the threshold; without one nothing is ready.
+// An outdated review is always a reason, and the last one.
 func Ready(sess *session.Session, rubric *Rubric) []Reason {
 	reasons := []Reason{}
 	for _, check := range MandatoryChecks(sess, rubric) {
-		reasons = append(reasons, check.Reasons...)
+		if check.Name != MustReview {
+			reasons = append(reasons, check.Reasons...)
+		}
+	}
+	if sess.ReviewOutdated() {
+		reasons = append(reasons, reviewAgain)
 	}
 	return reasons
 }
 
 // MandatoryChecks runs the checks, always in the same order. Those that judge a specification are left out if there is
-// none, because the first check says so. The session stays as it is.
+// none, because the first check says so. MustReview comes last, and only if the review is outdated and no other check
+// fails: what else is wrong is corrected first, and the new text needs a review anyway. The session stays as it is.
 func MandatoryChecks(sess *session.Session, rubric *Rubric) []Mandatory {
 	g := &gate{sess: sess, rubric: rubric}
 	if sess.Plan == nil {
@@ -98,6 +109,9 @@ func MandatoryChecks(sess *session.Session, rubric *Rubric) []Mandatory {
 		g.reasons = []Reason{}
 		one.run()
 		checks = append(checks, Mandatory{Name: one.name, Text: one.text, OK: len(g.reasons) == 0, Reasons: g.reasons})
+	}
+	if sess.ReviewOutdated() && !slices.ContainsFunc(checks, func(check Mandatory) bool { return !check.OK }) {
+		checks = append(checks, Mandatory{Name: MustReview, Text: "The last review was for the present text", Reasons: []Reason{reviewAgain}})
 	}
 	return checks
 }

@@ -1,7 +1,7 @@
 // How good the specification is: the score, the points of each category and why points are lost. The server computes all
 // of it and puts the worst reason first; the page only shows it.
 import { plainWords } from "./interview.mjs";
-import { readQuality, sessionHash } from "./sessions.mjs";
+import { readQuality, readSession, reviewSpec, sessionHash } from "./sessions.mjs";
 
 // nameOf writes a word of the server for people: "intent" becomes "Intent".
 export const nameOf = (word) => String(word).charAt(0).toUpperCase() + String(word).slice(1).replaceAll("_", " ");
@@ -32,6 +32,9 @@ export function sectionOf(check, place = "") {
   return Object.hasOwn(sections, check) ? sections[check] : "quality-title";
 }
 
+// outdatedText stands beside the score and beside the approval while the specification is another one than the reviewed.
+export const outdatedText = "The last review was for an older text. Review it again before you trust these points.";
+
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
 // signatureOf has all that the score is made from. Of a repo that was read the time is enough.
@@ -54,8 +57,10 @@ function write(id, text) {
   if ($(id).textContent !== text) $(id).textContent = text; // or a screen reader says it again
 }
 
-// startQuality returns show, which draws a session, or puts it away for null.
-export function startQuality() {
+// startQuality returns show, which draws a session, or puts it away for null. changed gets the session after a review that
+// the person asked for here; without it only this part draws it.
+export function startQuality(changed) {
+  const reviewing = new Set(); // ids of the sessions whose review runs
   let shown = ""; // id of the session
   let seen = ""; // signature of what was asked for last
   let turn = 0; // counts the questions, so that a slow old answer does not win
@@ -78,6 +83,49 @@ export function startQuality() {
     turn++;
     shown = seen = "";
     $("quality").hidden = true;
+    drawOutdated(null);
+  }
+
+  // drawOutdated shows the notice and its button, or puts both away if the review is about the present text.
+  function drawOutdated(id, report) {
+    const outdated = Boolean(report?.review_outdated);
+    const button = $("quality-review");
+    if (!outdated && !button.hidden && document.activeElement === button) $("quality-title").focus(); // or the focus is lost
+    write("quality-outdated", outdated ? outdatedText : "");
+    write("quality-approval", outdated ? outdatedText : "");
+    $("quality-approval").hidden = !outdated;
+    button.hidden = !outdated;
+    button.onclick = outdated ? () => review(id, report.plan_sha256) : null;
+    drawReviewing(id, outdated);
+  }
+
+  // The button stays enabled for the focus; it does nothing while a review runs.
+  function drawReviewing(id, outdated = true) {
+    const running = outdated && reviewing.has(id);
+    write("quality-reviewing", running ? "The model reviews the specification. This can take minutes." : "");
+    if (running) $("quality-review").setAttribute("aria-disabled", "true");
+    else if (outdated) $("quality-review").removeAttribute("aria-disabled");
+  }
+
+  // review runs the review alone. The person may open another session meanwhile, and then nothing is shown.
+  async function review(id, hash) {
+    if (id !== shown || reviewing.has(id)) return;
+    reviewing.add(id);
+    write("quality-problem", "");
+    drawReviewing(id);
+    let session = null;
+    let problem = "";
+    try {
+      await reviewSpec(id, hash);
+      session = await readSession(id);
+    } catch (error) {
+      problem = error.message;
+    }
+    reviewing.delete(id);
+    if (id !== shown) return;
+    drawReviewing(id, !$("quality-review").hidden);
+    if (problem) write("quality-problem", problem);
+    else (changed ?? show)(session);
   }
 
   async function load(id) {
@@ -95,6 +143,7 @@ export function startQuality() {
     $("quality").hidden = !report && !problem;
     write("quality-problem", problem);
     write("quality-state", report ? scoreText(report) : "");
+    drawOutdated(id, report);
     const checks = report?.checks ?? [];
     $("quality-checks").replaceChildren(...checks.map((check) => drawCheck(id, check)));
     $("quality-checks").hidden = !checks.length;
