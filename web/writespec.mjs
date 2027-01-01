@@ -4,9 +4,10 @@ import { designProblems } from "./design.mjs";
 import { isOnGitHub } from "./plan.mjs";
 import { scoreText } from "./quality.mjs";
 import {
-  checkAssumptions, improveSpec, readCode, readImproving, readReadiness, readSession, readSpec, reviewSpec, stopImproving, writeDesign,
+  checkAssumptions, improveSpec, readCode, readImproving, readReadiness, readSession, readSpec, reviewSpec, stopImproving, stopStep, writeDesign,
   writeSpec,
 } from "./sessions.mjs";
+import { noStep } from "./step.mjs";
 
 // A step has a name and run(session, hash, tell), which gets the session as it is stored now, the hash of its plan, and a
 // function that shows how far it is. run returns {done, problem}, both optional: what the person should know. After a
@@ -150,13 +151,14 @@ function write(id, text) {
 const signatureOf = ({ plan }) => JSON.stringify(plan);
 
 // startWriteSpec connects the buttons with a list of steps and with the improvement. changed gets the session after the last step. The result's
-// show draws a session, or puts it away for null.
-export function startWriteSpec(changed, list = [...steps, improvement]) {
+// show draws a session, or puts it away for null. step is the line of step.mjs, which also knows an improvement that
+// another page started.
+export function startWriteSpec(changed, list = [...steps, improvement], step = noStep) {
   const states = new Map(); // id of a session -> what the page knows about its steps
   let shown = null;
 
   function stateOf(id) {
-    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null, present: { signature: "", hash: "" } });
+    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null, halted: false, present: { signature: "", hash: "" } });
     return states.get(id);
   }
 
@@ -194,32 +196,42 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
 
   const drawIfShown = (id) => { if (shown?.id === id) draw(); };
 
-  async function send(list) {
+  // work is the name of the list for the line.
+  async function send(list, work) {
     const { id } = shown;
     const state = stateOf(id);
-    if (state.working) return;
+    if (state.working || step.busy(id)) return;
     const signature = signatureOf(shown);
-    Object.assign(state, { signature, working: "Ideamill is looking at the saved plan.", problems: [], done: [] });
+    Object.assign(state, { signature, working: "Ideamill is looking at the saved plan.", problems: [], done: [], halted: false });
+    const ended = step.begin(id, work, () => {
+      state.halted = true; // no further step begins
+      return stopStep(id);
+    });
+    let failure = null;
     draw();
     try {
       const { plan, plan_sha256: hash } = await readReadiness(id);
       if (signatureOf({ plan }) !== signature) throw new Error("Look at the plan again, then press the button: it was changed meanwhile.");
-      for (const [i, step] of list.entries()) {
-        const name = `Step ${i + 1} of ${list.length} runs: ${step.name}.`;
+      for (const [i, one] of list.entries()) {
+        if (state.halted) break;
+        const name = `Step ${i + 1} of ${list.length} runs: ${one.name}.`;
         const tell = (text) => {
           state.working = `${name} ${text}`;
           drawIfShown(id);
         };
-        state.stop = step.stop ?? null;
+        state.stop = one.stop ?? null;
         tell("This can take many minutes.");
-        const { done, problem } = (await step.run(await readSession(id), hash, tell)) ?? {};
+        const { done, problem } = (await one.run(await readSession(id), hash, tell)) ?? {};
         if (done) state.done.push(done);
         if (problem) state.problems.push(problem);
       }
+      if (state.problems.length) failure = new Error(state.problems.join(" "));
     } catch (error) {
+      failure = error;
       state.problems.push(error.message);
     }
     state.stop = null;
+    ended(failure);
     try {
       const newer = await readSession(id); // it has what the steps stored, also those before an error
       state.signature = signatureOf(newer);
@@ -232,9 +244,19 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
     drawIfShown(id);
   }
 
+  // elsewhere returns the improvement that another page started, or null.
+  function elsewhere() {
+    const work = step.now(shown.id);
+    return work?.name === "improve" && !stateOf(shown.id).working ? work : null;
+  }
+
   async function stop() {
     const { id } = shown;
     const state = stateOf(id);
+    if (elsewhere()) {
+      await step.stop(stopImproving);
+      return;
+    }
     if (!state.stop) return;
     try {
       await state.stop(id);
@@ -249,22 +271,25 @@ export function startWriteSpec(changed, list = [...steps, improvement]) {
     if (!shown.plan) return;
     const state = stateOf(shown.id);
     const current = state.signature === signatureOf(shown); // what was said about another plan is over
+    const other = elsewhere();
     // The button stays enabled for the focus; it does nothing while a step runs.
     for (const name of ["writespec-send", "writespec-improve"]) {
-      if (state.working) $(name).setAttribute("aria-disabled", "true");
+      if (state.working || step.busy(shown.id)) $(name).setAttribute("aria-disabled", "true");
       else $(name).removeAttribute("aria-disabled");
     }
     $("writespec-improve").hidden = !shown.revisions || !Object.keys(shown.specs ?? {}).length || lacksSpec();
-    $("writespec-stop").hidden = !state.stop;
+    $("writespec-stop").hidden = !state.stop && !other;
     const told = current && state.done.length > 0;
-    write("writespec-ended", state.working || told ? "" : endedText(shown));
-    write("writespec-working", state.working || (current ? state.done.join(" ") : ""));
+    write("writespec-ended", state.working || told || other ? "" : endedText(shown));
+    const round = other ? `The specification is being improved. ${other.improving ? progressText(other.improving) : ""}`.trim() : "";
+    write("writespec-working", state.working || round || (current ? state.done.join(" ") : ""));
     write("writespec-problem", current ? state.problems.join(" ") : "");
   }
 
-  $("writespec-send").addEventListener("click", () => send(list));
-  $("writespec-improve").addEventListener("click", () => send([improvementAlone]));
+  $("writespec-send").addEventListener("click", () => send(list, "specification"));
+  $("writespec-improve").addEventListener("click", () => send([improvementAlone], "improve"));
   $("writespec-stop").addEventListener("click", stop);
+  step.listen(drawIfShown);
 
   return { show };
 }

@@ -2,6 +2,7 @@
 // lists what was read, what was left out and what the files prove. A private repo needs a tick first.
 import { isOnGitHub } from "./plan.mjs";
 import { readCode, readHealth, readSession } from "./sessions.mjs";
+import { noStep } from "./step.mjs";
 
 // allowText says who gets the code of a private repo. receiver is llm_sends_to of the server.
 export const allowText = (repo, receiver) =>
@@ -38,9 +39,9 @@ function make(tag, text) {
   return element;
 }
 
-// startCode connects the controls. changed gets the session after a call. The result's show draws a session, or puts
-// it away for null.
-export function startCode(changed) {
+// startCode connects the controls. changed gets the session after a call. step is the line of step.mjs. The result's
+// show draws a session, or puts it away for null.
+export function startCode(changed, step = noStep) {
   const states = new Map(); // id of a session -> what the page knows about its call
   let shown = null;
   let drawn = ""; // what stands in the list, so that a selection in it stays
@@ -81,10 +82,12 @@ export function startCode(changed) {
     const session = shown;
     const { id, repo } = session;
     const state = stateOf(session);
-    if (state.working) return;
+    if (state.working || step.busy(id)) return;
     Object.assign(state, { working: true, problem: "", done: "" });
+    const ended = step.begin(id, "code");
     draw();
     let newer = null;
+    let failure = null;
     try {
       // Only a tick that the page shows counts.
       const allow = isPrivate(session) && state.receiver !== null ? state.allow ?? undefined : undefined;
@@ -92,11 +95,13 @@ export function startCode(changed) {
       state.allow = null; // the session has it now
       state.done = newer.code?.[repo]?.files.length ? "The code was read." : "No code was read.";
     } catch (error) {
+      failure = error;
       state.problem = error.message;
       // The server found out that the repo is private: the session says so now, and the tick appears.
       if (error.status === 403) newer = await readSession(id).catch(() => null);
     }
     state.working = false;
+    ended(failure);
     if (shown?.id !== id) return;
     if (newer) changed(newer); // calls show
     else draw();
@@ -111,8 +116,9 @@ export function startCode(changed) {
     if (ask) write("code-allow-label", allowText(shown.repo, state.receiver));
     $("code-allow").checked = ask && (state.allow ?? shown.code[shown.repo].allowed);
     // The button stays enabled for the focus; it does nothing while a call runs.
-    if (state.working) $("code-send").setAttribute("aria-disabled", "true");
+    if (state.working || step.busy(shown.id)) $("code-send").setAttribute("aria-disabled", "true");
     else $("code-send").removeAttribute("aria-disabled");
+    $("code-working").hidden = state.working && step.shows;
     write("code-working", state.working ? "The model chooses files and Ideamill reads them. This can take some minutes." : state.done);
     write("code-problem", state.problem);
     const parts = whatWasFound(shown);
@@ -139,6 +145,7 @@ export function startCode(changed) {
 
   $("code-allow").addEventListener("change", () => { stateOf(shown).allow = $("code-allow").checked; });
   $("code-send").addEventListener("click", send);
+  step.listen((id) => { if (shown?.id === id) draw(); });
 
   return { show };
 }

@@ -19,6 +19,7 @@ import { startRepo } from "./repo.mjs";
 import { startRequirements } from "./requirements.mjs";
 import { startRevisions } from "./revisions.mjs";
 import { startSpecification } from "./specification.mjs";
+import { startStep } from "./step.mjs";
 import { startTrace } from "./trace.mjs";
 import { startWriteSpec } from "./writespec.mjs";
 import { active, archived, backlogHash, changeSession, createSession, lessonsHash, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
@@ -32,12 +33,13 @@ let listing = 0; // the same for the list
 let busy = false; // a change is on its way
 const modes = new Map(); // id of a session -> the mode that is on its way to the server
 
+const step = startStep(show); // the parts tell it what they start, and ask it what runs
 // The interview has its own waiting, because the model needs minutes and a rename does not.
-const interview = startInterview(show);
+const interview = startInterview(show, step);
 const repo = startRepo(show);
-const plan = startPlan(show);
-const code = startCode(show);
-const writeSpec = startWriteSpec(show);
+const plan = startPlan(show, step);
+const code = startCode(show, step);
+const writeSpec = startWriteSpec(show, undefined, step);
 const requirements = startRequirements(show);
 const noRequirement = startNoRequirement(show);
 const design = startDesign(show);
@@ -45,10 +47,10 @@ const publish = startPublish(show);
 const newRepo = startNewRepo(show);
 const release = startRelease(show);
 const progress = startProgress(release.know); // what is given or finished is not offered again
-const feedback = startFeedback(show);
+const feedback = startFeedback(show, step);
 const specification = startSpecification(show);
 const trace = startTrace();
-const quality = startQuality(show);
+const quality = startQuality(show, step);
 const revisions = startRevisions();
 const backlog = startBacklog(async (id) => {
   if (overview?.part === backlog) location.hash = sessionHash(id); // or the person went on to something else
@@ -80,6 +82,7 @@ function show(session) {
     if (!typing) $("rename-name").value = session.title;
     $("mode").value = modeOf(session);
   }
+  step.show(session);
   repo.show(session);
   interview.show(session);
   plan.show(session);
@@ -173,6 +176,7 @@ async function openAddress() {
   let problem = "";
   if (id !== null) {
     try {
+      await step.open(id);
       session = await readSession(id);
     } catch (error) {
       problem = error.message;

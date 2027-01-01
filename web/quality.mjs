@@ -2,6 +2,7 @@
 // of it and puts the worst reason first; the page only shows it.
 import { plainWords } from "./interview.mjs";
 import { readQuality, readSession, reviewSpec, sessionHash } from "./sessions.mjs";
+import { noStep } from "./step.mjs";
 
 // nameOf writes a word of the server for people: "intent" becomes "Intent".
 export const nameOf = (word) => String(word).charAt(0).toUpperCase() + String(word).slice(1).replaceAll("_", " ");
@@ -65,8 +66,8 @@ function write(id, text) {
 }
 
 // startQuality returns show, which draws a session, or puts it away for null. changed gets the session after a review that
-// the person asked for here; without it only this part draws it.
-export function startQuality(changed) {
+// the person asked for here; without it only this part draws it. step is the line of step.mjs.
+export function startQuality(changed, step = noStep) {
   const reviewing = new Set(); // ids of the sessions whose review runs
   let shown = ""; // id of the session
   let seen = ""; // signature of what was asked for last
@@ -109,15 +110,18 @@ export function startQuality(changed) {
   // The button stays enabled for the focus; it does nothing while a review runs.
   function drawReviewing(id, outdated = true) {
     const running = outdated && reviewing.has(id);
+    $("quality-reviewing").hidden = running && step.shows;
     write("quality-reviewing", running ? "The model reviews the specification. This can take minutes." : "");
-    if (running) $("quality-review").setAttribute("aria-disabled", "true");
+    if (running || (outdated && step.busy(id))) $("quality-review").setAttribute("aria-disabled", "true");
     else if (outdated) $("quality-review").removeAttribute("aria-disabled");
   }
 
   // review runs the review alone. The person may open another session meanwhile, and then nothing is shown.
   async function review(id, hash) {
-    if (id !== shown || reviewing.has(id)) return;
+    if (id !== shown || reviewing.has(id) || step.busy(id)) return;
     reviewing.add(id);
+    const ended = step.begin(id, "review");
+    let failure = null;
     write("quality-problem", "");
     drawReviewing(id);
     let session = null;
@@ -126,9 +130,11 @@ export function startQuality(changed) {
       await reviewSpec(id, hash);
       session = await readSession(id);
     } catch (error) {
+      failure = error;
       problem = error.message;
     }
     reviewing.delete(id);
+    ended(failure);
     if (id !== shown) return;
     drawReviewing(id, !$("quality-review").hidden);
     if (problem) write("quality-problem", problem);
@@ -198,6 +204,8 @@ export function startQuality(changed) {
     );
     return item;
   }
+
+  step.listen((id) => { if (id === shown) drawReviewing(id, !$("quality-review").hidden); });
 
   return { show };
 }

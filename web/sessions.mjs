@@ -32,6 +32,11 @@ export const changeSession = (id, change) => call("PATCH", path(id), change);
 export const readRepo = (id, repo) => call("POST", `${path(id)}/repo`, { repo });
 // sendMessage runs one round of the interview, which can take minutes, and returns the session.
 export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
+// readStep returns {running, name, began, problem}: what works for the session now. problem is there once, after a step
+// whose answer nobody received.
+export const readStep = (id) => call("GET", `${path(id)}/step`);
+// stopStep ends the step that a page started and returns the same without problem. It can still say running.
+export const stopStep = (id) => call("POST", `${path(id)}/step/stop`, {});
 // startRun starts the run from one message to a finished specification and returns its state at once. Without a repo the
 // one of the session counts.
 export const startRun = (id, text, repo) => call("POST", `${path(id)}/quick`, { text, ...(repo ? { repo } : {}) });
@@ -82,7 +87,8 @@ export const readImproving = (id) => call("GET", `${path(id)}/improve`);
 export const stopImproving = (id) => call("POST", `${path(id)}/improve/stop`, {});
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
 // {plan_sha256, changes, left_out} and stores nothing. left_out has {wish, why} for each part that was not done.
-export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
+// signal gives up, and that ends the work in the server too.
+export const instructPlan = (id, instruction, signal) => call("POST", `${path(id)}/plan`, { instruction }, signal);
 // takeOver applies the changes to the plan with that hash and returns the session.
 export const takeOver = (id, hash, changes) => call("POST", `${path(id)}/plan/changes`, { plan_sha256: hash, changes });
 // savePlan stores the edited plan if the saved one still has the given hash.
@@ -128,8 +134,8 @@ export const lookAtProgress = (id) => call("POST", `${path(id)}/progress`, {});
 
 // sendFeedback runs one round about what a person says of the published result, which can take minutes, and returns the
 // session. what is {text, ticket}, with an empty ticket for the whole, or {text, answers} for the answer to the question of
-// the feedback with that number.
-export const sendFeedback = (id, what) => call("POST", `${path(id)}/feedback`, what);
+// the feedback with that number. signal gives up, as above.
+export const sendFeedback = (id, what, signal) => call("POST", `${path(id)}/feedback`, what, signal);
 
 // bringSpecification puts the OpenSpec files of the published plan with that hash on a branch of the repo and
 // opens a pull request, or updates the open one. It returns {number, branch, commit, created, edited}.

@@ -185,9 +185,11 @@ You can always type. To speak, go by what the page says below the button:
 ### The model gives no answer
 
 An answer can take minutes. One call ends after 5 minutes, and an answer that cannot be used is asked for once more. Then the page says that the model gave no
-usable answer. The session is as it was before, and your message is still in the page: do not reload it, and press **Try again**.
+usable answer. The session is as it was before, and your message is still in the page: press **Try again**.
 
-If you reload or close the page while the model works, the step goes on, and its result is in the session afterwards. Load the page again a little later to see it.
+If you reload or close the page while the model works, the step goes on. When you open the idea again, a line at the top says what runs and for how long, and **Stop** ends it.
+At the end the result or the problem appears by itself. Only feedback and proposals for changes of the plan end when you leave the page.
+A message that you typed or spoke and did not send stands in its field again after a reload, until you close the tab.
 Until the step has ended, another one is refused with a sentence that names what to wait for. Only when Ideamill itself is closed the step ends without a result.
 
 If trying again does not help:
