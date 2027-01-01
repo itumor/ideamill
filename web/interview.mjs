@@ -29,6 +29,8 @@ const partName = new RegExp(`(^(?:${rightStart}|${wrongStart})?|(?<![\\p{L}\\p{N
 // names, because the program finds the part of an assumption by them.
 export const plainWords = (text) => text?.replace(partName, (_, before, part) => `${before}${proposalParts[part]}: `);
 
+const sendKeys = "(Ctrl+Enter or Cmd+Enter sends it)";
+
 let latest = null; // what the open session said last
 let listener = () => {};
 
@@ -150,7 +152,8 @@ export function startInterview(changed) {
     const starts = Object.values(session.start ?? {}); // one at most
     $("start").hidden = starts.length === 0;
     if (starts.length) draw("start-view", starts, drawStart);
-    $("message-label").textContent = messages.length ? "Your message" : starts.length ? "What do you say to this proposal?" : "What do you want to build?";
+    const label = messages.length ? "Your message" : starts.length ? "What do you say to this proposal?" : "What do you want to build?";
+    $("message-label").textContent = `${label} ${sendKeys}`;
     draw("messages", messages, drawMessage);
     $("notes-form").hidden = messages.length > 0;
     if (JSON.stringify(questions) !== drawn.questions) {
@@ -277,6 +280,12 @@ export function startInterview(changed) {
     const text = $("message").value.trim();
     if (text === "") $("message").focus();
     else send({ text, composed: true });
+  });
+  $("message").addEventListener("keydown", (event) => {
+    // While letters are composed, as in Japanese, Enter belongs to them. AltGr counts as Ctrl and Alt.
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) $("message-form").requestSubmit(); // a held key sends once
   });
   $("accept-all").addEventListener("click", () => send({ text: acceptAll(shown.questions) }));
   $("try-again").addEventListener("click", () => {

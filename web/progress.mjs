@@ -14,7 +14,7 @@ const causes = {
 };
 
 // A key comes from a model and can be a word such as "constructor".
-const entry = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefined);
+export const entry = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefined);
 
 const plannedKeys = ({ plan }) => (plan ? [...plan.epics, ...plan.tickets].map(({ key }) => key) : []);
 
@@ -42,6 +42,10 @@ export function stateText(issue, known) {
   const cause = known.state === "stuck" ? entry(causes, known.cause) : undefined;
   return `${entry(words, known.state) ?? "unknown"}${cause ? `: ${cause}` : ""}`;
 }
+
+// isOver tells whether a ticket has the label of the factory or its issue is closed, as far as its progress says that. One
+// that waits can have the label or not, so it does not count.
+export const isOver = (known) => ["building", "review", "merged"].includes(known?.state) || (known?.state === "stuck" && known.cause === "closed");
 
 // overviewOf returns the milestones of the plan with their epics and tickets, and how many tickets of each are
 // merged. A ticket that a person left out for an old issue does not count.
@@ -95,8 +99,9 @@ function write(id, text) {
   if ($(id).textContent !== text) $(id).textContent = text; // or a screen reader says it again
 }
 
-// startProgress returns show, which draws a session, or puts it away for null.
-export function startProgress() {
+// startProgress returns show, which draws a session, or puts it away for null. learned gets the id of a session and the
+// newest progress of it, each time that the page hears of some.
+export function startProgress(learned = () => {}) {
   const states = new Map(); // id of a session -> what the page knows about its issues
   let shown = null;
   let timer = null;
@@ -115,6 +120,7 @@ export function startProgress() {
     if (!session) return;
     const state = stateOf(session.id);
     state.progress = newerOf(state.progress, session.progress);
+    learned(session.id, state.progress);
     draw();
     const numbers = numbersOf(session);
     if (!numbers) {
@@ -143,6 +149,7 @@ export function startProgress() {
     try {
       const answer = await lookAtProgress(id);
       state.progress = newerOf(state.progress, answer?.progress);
+      learned(id, state.progress);
       state.problem = "";
     } catch (error) {
       state.problem = error.message;

@@ -1,19 +1,26 @@
 // Giving tickets to Proofmill in the page. This is the second approval: below a published plan
 // the person chooses among the tickets that are ready, and the others show what is missing.
 import { isOnGitHub, issueAddress, issueName, nameOf } from "./plan.mjs";
+import { entry, isOver, stateText } from "./progress.mjs";
 import { readReadiness, readSession, releaseTickets } from "./sessions.mjs";
 
 // offerOf splits the tickets of a plan into those that can be chosen and those that show what
-// is missing. Epics are in neither list. scores are those of the server.
-export function offerOf(plan, scores) {
+// is missing. Epics are in neither list. scores are those of the server. With a progress, by the key of a ticket, those that
+// Proofmill has already or that are finished are only in a third list, given.
+export function offerOf(plan, scores, progress) {
   const ready = [];
   const others = [];
+  const given = [];
   for (const ticket of plan.tickets) {
+    if (isOver(entry(progress, ticket.key))) {
+      given.push(ticket);
+      continue;
+    }
     const score = scores.find(({ key }) => key === ticket.key);
     if (score?.result === "ready") ready.push(ticket);
     else others.push({ ticket, result: score?.result ?? "not checked", missing: (score?.problems ?? []).map(({ text }) => text) });
   }
-  return { ready, others };
+  return progress ? { ready, others, given } : { ready, others };
 }
 
 // outcomeOf returns the lists of what became of the chosen tickets.
@@ -59,13 +66,14 @@ function section(title, items) {
 export function startRelease(changed) {
   const states = new Map(); // id of a session -> what the page knows about releasing it
   let shown = null;
-  let drawn = null; // the offer that stands in release-view
+  let drawn = {}; // {offer, over}: the offer that stands in release-view, and the text of its list of given tickets
   let drawnReport = null; // the report that stands in release-result
 
   function stateOf(id) {
     if (!states.has(id)) {
       states.set(id, {
-        offer: null, // {signature, hash, ready, others, chosen}; chosen is a Set of keys
+        offer: null, // {signature, hash, plan, scores, chosen}; chosen is a Set of keys
+        progress: null, // what became of the tickets, by their keys
         loading: "", // the signature that is being read
         report: null, // what became of the tickets of the offer
         working: false, problem: "", done: "",
@@ -92,6 +100,14 @@ export function startRelease(changed) {
     if (isPublished(session) && !offerFor(session)) load(session);
   }
 
+  // know gets the newest progress of a session. The offer follows it without another question to the server.
+  function know(id, progress) {
+    stateOf(id).progress = progress;
+    if (isOpen(id)) draw();
+  }
+
+  const listsOf = ({ progress }, { plan, scores }) => offerOf(plan, scores, progress ?? {});
+
   // load reads which tickets are ready.
   async function load(session) {
     const state = stateOf(session.id);
@@ -104,8 +120,7 @@ export function startRelease(changed) {
     try {
       const { plan, plan_sha256: hash, scores } = await readReadiness(session.id);
       if (signatureOf({ repo: session.repo, plan }) !== signature) throw new Error("Load the page again: the plan was changed meanwhile.");
-      const { ready, others } = offerOf(plan, scores);
-      offer = { signature, hash, ready, others, chosen: new Set(ready.map(({ key }) => key)) };
+      offer = { signature, hash, plan, scores, chosen: new Set(offerOf(plan, scores).ready.map(({ key }) => key)) };
     } catch (error) {
       problem = error.message;
     }
@@ -124,7 +139,7 @@ export function startRelease(changed) {
       load(session); // reading failed before, so the person gets another try
       return;
     }
-    const keys = offer.ready.map(({ key }) => key).filter((key) => offer.chosen.has(key));
+    const keys = listsOf(state, offer).ready.map(({ key }) => key).filter((key) => offer.chosen.has(key));
     if (!keys.length) {
       Object.assign(state, { problem: "Choose at least one ticket that is ready.", done: "" });
       draw();
@@ -158,14 +173,15 @@ export function startRelease(changed) {
     if (!isPublished(shown)) return;
     const state = stateOf(shown.id);
     const offer = offerFor(shown);
-    drawOffer(state, offer);
+    const lists = offer && listsOf(state, offer);
+    drawOffer(state, offer, lists);
     const report = offer ? state.report : null;
     if (report !== drawnReport) {
       drawnReport = report;
       $("release-result").replaceChildren(...(report ? outcomeOf(report, shown.plan) : []).map(({ title, items }) => section(title, items.map(drawItem))));
     }
     // The button stays enabled for the focus; it does nothing while a call runs.
-    if (state.working || state.loading || offer?.ready.length === 0) $("release-send").setAttribute("aria-disabled", "true");
+    if (state.working || state.loading || lists?.ready.length === 0) $("release-send").setAttribute("aria-disabled", "true");
     else $("release-send").removeAttribute("aria-disabled");
     let working = state.done;
     if (state.loading) working = "Ideamill is looking which tickets are ready.";
@@ -174,19 +190,28 @@ export function startRelease(changed) {
     write("release-problem", [state.problem, state.loadProblem].filter(Boolean).join(" "));
   }
 
-  // drawOffer builds the lists once for each offer, so that the focus stays on a box.
-  function drawOffer(state, offer) {
-    if (offer === drawn) return;
-    drawn = offer;
+  // drawOffer builds the lists again only for another offer or other given tickets, so that the focus stays on a box.
+  function drawOffer(state, offer, lists) {
+    const given = (lists?.given ?? []).map((ticket) => ({
+      key: ticket.key, text: `${nameOf(ticket)}: ${stateText(shown.issues?.[ticket.key], entry(state.progress, ticket.key))}`,
+    }));
+    const over = JSON.stringify(given);
+    if (offer === drawn.offer && over === drawn.over) return;
+    const inside = offer === drawn.offer && $("release-view").contains(document.activeElement);
+    const focused = inside ? document.activeElement.dataset.key : undefined;
+    drawn = { offer, over };
     const parts = [];
+    const boxes = new Map(); // key of a ticket -> its box
     if (offer) {
       const group = make("fieldset");
       group.append(make("legend", "Tickets that are ready"));
-      if (!offer.ready.length) group.append(make("p", "No ticket is ready yet.", "empty"));
-      group.append(...offer.ready.map((ticket) => {
+      if (!lists.ready.length) group.append(make("p", given.length ? "No other ticket is ready." : "No ticket is ready yet.", "empty"));
+      group.append(...lists.ready.map((ticket) => {
         const label = make("label", "", "choice");
         const box = make("input");
         box.setAttribute("type", "checkbox");
+        box.dataset.key = ticket.key;
+        boxes.set(ticket.key, box);
         box.checked = offer.chosen.has(ticket.key);
         box.addEventListener("change", () => {
           if (box.checked) offer.chosen.add(ticket.key);
@@ -196,8 +221,8 @@ export function startRelease(changed) {
         return label;
       }));
       parts.push(group);
-      if (offer.others.length) {
-        parts.push(section("Tickets that are not ready, and what is missing", offer.others.map(({ ticket, result, missing }) => {
+      if (lists.others.length) {
+        parts.push(section("Tickets that are not ready, and what is missing", lists.others.map(({ ticket, result, missing }) => {
           const item = make("li", `${nameOf(ticket)}: ${result}`, "said");
           const list = make("ul");
           list.append(...missing.map((text) => make("li", text, "said")));
@@ -205,8 +230,11 @@ export function startRelease(changed) {
           return item;
         })));
       }
+      if (given.length) parts.push(section("Given already or finished", given.map(drawItem)));
     }
     $("release-view").replaceChildren(...parts);
+    // The old box or link is gone, and the focus with it.
+    if (inside) (boxes.get(focused) ?? $("release-send")).focus({ preventScroll: true });
   }
 
   function drawItem({ key, text }) {
@@ -224,5 +252,5 @@ export function startRelease(changed) {
 
   $("release-send").addEventListener("click", send);
 
-  return { show };
+  return { show, know };
 }

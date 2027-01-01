@@ -1,5 +1,6 @@
-// Package compare says what became different from one revision of a specification to another: the points, the findings and
-// the requirements. It compares by numbers and places, so something that was only reworded is not taken for something new.
+// Package compare says what became different from one revision of a specification to another: the points, the findings,
+// the requirements and the technical design. It compares by numbers and places, so something that was only reworded is not
+// taken for something new.
 package compare
 
 import (
@@ -17,6 +18,7 @@ type Difference struct {
 	Categories   []Category   `json:"categories"`
 	Findings     Findings     `json:"findings"`
 	Requirements Requirements `json:"requirements"`
+	Design       Design       `json:"design"`
 }
 
 // Category is what one category got in both revisions. One that a revision does not know is not counted there.
@@ -49,6 +51,38 @@ type Changed struct {
 	After  plan.Requirement `json:"after"`
 }
 
+// The kinds of an entry of a design.
+const (
+	KindPart      = "part"
+	KindDecision  = "decision"
+	KindNotNeeded = "not_needed" // a topic that does not apply
+)
+
+// Design has the entries of the technical design that are not equal in both revisions.
+type Design struct {
+	Added   []DesignEntry  `json:"added"`
+	Changed []DesignChange `json:"changed"`
+	Removed []DesignEntry  `json:"removed"`
+}
+
+// DesignEntry is a part, a decision or a topic that does not apply. What its kind does not have is empty.
+type DesignEntry struct {
+	Kind         string   `json:"kind"`
+	Topic        string   `json:"topic"` // empty for a decision
+	Text         string   `json:"text"`  // of a part, or what was decided
+	Why          string   `json:"why"`
+	Alternatives []string `json:"alternatives"`
+	Evidence     []string `json:"evidence"`
+}
+
+// DesignChange is an entry that both revisions have, with different words.
+type DesignChange struct {
+	Kind   string      `json:"kind"`
+	Parts  []string    `json:"parts"` // what is different, by the names of the fields in JSON
+	Before DesignEntry `json:"before"`
+	After  DesignEntry `json:"after"`
+}
+
 // Reports compares two revisions, a being the one before b.
 func Reports(a, b session.Report) Difference {
 	return Difference{
@@ -56,6 +90,7 @@ func Reports(a, b session.Report) Difference {
 		Categories:   categories(a.Categories, b.Categories),
 		Findings:     findings(a.Findings, b.Findings),
 		Requirements: requirements(a.Spec.Requirements, b.Spec.Requirements),
+		Design:       design(a.Spec.Design, b.Spec.Design),
 	}
 }
 
@@ -184,4 +219,99 @@ func equal(a, b plan.Requirement) bool {
 	a.Edited, b.Edited = false, false
 	hash := func(r plan.Requirement) string { return plan.HashSpec(plan.Spec{Requirements: []plan.Requirement{r}}) }
 	return hash(a) == hash(b)
+}
+
+// entriesOf lists the parts, the decisions and the topics that do not apply. Without a design there are none. The depth is
+// left out: it follows from the plan and the requirements.
+func entriesOf(d *plan.Design) []DesignEntry {
+	if d == nil {
+		return nil
+	}
+	list := func(of []string) []string { return append([]string{}, of...) } // never nil
+	var out []DesignEntry
+	for _, p := range d.Parts {
+		out = append(out, DesignEntry{Kind: KindPart, Topic: p.Topic, Text: p.Text, Alternatives: list(nil), Evidence: list(p.Evidence)})
+	}
+	for _, one := range d.Decisions {
+		out = append(out, DesignEntry{Kind: KindDecision, Text: one.What, Why: one.Why, Alternatives: list(one.Alternatives), Evidence: list(one.Evidence)})
+	}
+	for _, skip := range d.NotNeeded {
+		out = append(out, DesignEntry{Kind: KindNotNeeded, Topic: skip.Topic, Why: skip.Why, Alternatives: list(nil), Evidence: list(nil)})
+	}
+	return out
+}
+
+// design pairs parts and topics by their topic. A decision has no number, so it is paired by what was decided, then by its
+// reason, then by its alternatives. If as many decisions are left in both, they are the same ones in other words, in order.
+func design(a, b *plan.Design) Design {
+	old, now := entriesOf(a), entriesOf(b)
+	oldPaired, partner := make([]bool, len(old)), make([]int, len(now))
+	for j := range partner {
+		partner[j] = -1
+	}
+	pair := func(fits func(x, y DesignEntry) bool) {
+		for j, y := range now {
+			for i, x := range old {
+				if partner[j] < 0 && !oldPaired[i] && x.Kind == y.Kind && fits(x, y) {
+					oldPaired[i], partner[j] = true, i
+				}
+			}
+		}
+	}
+	isDecision := func(e DesignEntry) bool { return e.Kind == KindDecision }
+	pair(func(x, y DesignEntry) bool { return len(designParts(x, y)) == 0 && x.Topic == y.Topic })
+	pair(func(x, y DesignEntry) bool { return !isDecision(y) && x.Topic == y.Topic })
+	pair(func(x, y DesignEntry) bool { return isDecision(y) && x.Text == y.Text })
+	pair(func(x, y DesignEntry) bool { return isDecision(y) && y.Why != "" && x.Why == y.Why })
+	pair(func(x, y DesignEntry) bool {
+		return isDecision(y) && len(y.Alternatives) > 0 && slices.Equal(x.Alternatives, y.Alternatives)
+	})
+	left := 0
+	for j, y := range now {
+		if isDecision(y) && partner[j] < 0 {
+			left++
+		}
+	}
+	for i, x := range old {
+		if isDecision(x) && !oldPaired[i] {
+			left--
+		}
+	}
+	if left == 0 {
+		pair(func(_, y DesignEntry) bool { return isDecision(y) })
+	}
+
+	out := Design{Added: []DesignEntry{}, Changed: []DesignChange{}, Removed: []DesignEntry{}}
+	for j, y := range now {
+		if partner[j] < 0 {
+			out.Added = append(out.Added, y)
+		} else if x := old[partner[j]]; len(designParts(x, y)) > 0 {
+			out.Changed = append(out.Changed, DesignChange{Kind: y.Kind, Parts: designParts(x, y), Before: x, After: y})
+		}
+	}
+	for i, x := range old {
+		if !oldPaired[i] {
+			out.Removed = append(out.Removed, x)
+		}
+	}
+	return out
+}
+
+// designParts names the fields that are different in two entries of the same kind and topic.
+func designParts(a, b DesignEntry) []string {
+	parts := []string{}
+	for _, field := range []struct {
+		name string
+		same bool
+	}{
+		{"text", a.Text == b.Text},
+		{"why", a.Why == b.Why},
+		{"alternatives", slices.Equal(a.Alternatives, b.Alternatives)},
+		{"evidence", slices.Equal(a.Evidence, b.Evidence)},
+	} {
+		if !field.same {
+			parts = append(parts, field.name)
+		}
+	}
+	return parts
 }

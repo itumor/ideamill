@@ -18,7 +18,7 @@ import { startRevisions } from "./revisions.mjs";
 import { startSpecification } from "./specification.mjs";
 import { startTrace } from "./trace.mjs";
 import { startWriteSpec } from "./writespec.mjs";
-import { active, backlogHash, changeSession, createSession, lessonsHash, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
+import { active, archived, backlogHash, changeSession, createSession, lessonsHash, listSessions, readSession, sessionHash, sessionID } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,7 +40,7 @@ const design = startDesign(show);
 const publish = startPublish(show);
 const newRepo = startNewRepo(show);
 const release = startRelease(show);
-const progress = startProgress();
+const progress = startProgress(release.know); // what is given or finished is not offered again
 const feedback = startFeedback(show);
 const specification = startSpecification(show);
 const trace = startTrace();
@@ -100,7 +100,7 @@ function markCurrent() {
     if (one === overview) $(`${one.id}-link`).setAttribute("aria-current", "page");
     else $(`${one.id}-link`).removeAttribute("aria-current");
   }
-  for (const item of $("sessions").children) {
+  for (const item of [...$("sessions").children, ...$("archived").children]) {
     const link = item.children[0];
     if (link.dataset.id === current?.id) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -108,10 +108,27 @@ function markCurrent() {
 }
 
 function drawList(sessions) {
-  const list = $("sessions");
-  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
   const shown = active(sessions);
-  const links = shown.map((session) => {
+  const over = archived(sessions);
+  drawLinks($("sessions"), shown);
+  drawLinks($("archived"), over);
+  $("empty").textContent = sessions.length ? "All sessions are archived." : "No sessions yet.";
+  $("empty").hidden = shown.length > 0;
+  $("archived-show").textContent = `Show archived (${over.length})`;
+  $("archived-show").hidden = over.length === 0;
+  if (!over.length) showArchived(false);
+  markCurrent();
+}
+
+function showArchived(open) {
+  $("archived").hidden = !open;
+  $("archived-show").setAttribute("aria-expanded", String(open));
+}
+
+// drawLinks fills one of the two lists with links to these sessions.
+function drawLinks(list, sessions) {
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  const links = sessions.map((session) => {
     const link = document.createElement("a");
     link.href = sessionHash(session.id);
     link.dataset.id = session.id;
@@ -128,9 +145,6 @@ function drawList(sessions) {
     item.append(link);
     return item;
   }));
-  $("empty").textContent = sessions.length ? "All sessions are archived." : "No sessions yet.";
-  $("empty").hidden = shown.length > 0;
-  markCurrent();
   // The old link is gone, and the focus with it.
   if (focused) (links.find((link) => link.dataset.id === focused) ?? $("new-idea")).focus({ preventScroll: true });
 }
@@ -228,6 +242,7 @@ async function saveMode() {
   }
 }
 
+$("archived-show").addEventListener("click", () => showArchived($("archived").hidden));
 $("new-idea").addEventListener("click", () => showNewForm($("new-form").hidden));
 $("new-cancel").addEventListener("click", () => showNewForm(false));
 $("new-form").addEventListener("keydown", (event) => {

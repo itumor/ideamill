@@ -90,10 +90,19 @@ nav h2 {
   font-size: 1rem;
 }
 
-#sessions {
+#sessions,
+#archived {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+#archived-show {
+  margin: 1rem 0 0.5rem;
+}
+
+#archived-show[aria-expanded="true"] {
+  border-color: var(--accent);
 }
 
 .empty {
@@ -102,6 +111,7 @@ nav h2 {
 }
 
 #sessions a,
+#archived a,
 #backlog-link,
 #lessons-link {
   display: block;
@@ -112,12 +122,14 @@ nav h2 {
 }
 
 #sessions a:hover,
+#archived a:hover,
 #backlog-link:hover,
 #lessons-link:hover {
   text-decoration: underline;
 }
 
 #sessions a[aria-current],
+#archived a[aria-current],
 #backlog-link[aria-current],
 #lessons-link[aria-current] {
   border-left-color: var(--accent);
@@ -125,7 +137,8 @@ nav h2 {
   font-weight: 600;
 }
 
-#sessions time {
+#sessions time,
+#archived time {
   color: var(--quiet);
   font-size: 0.875rem;
   font-weight: 400;
