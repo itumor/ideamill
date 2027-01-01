@@ -175,6 +175,11 @@ type Session struct {
 	// never nil once a session was created, written or read.
 	Refused map[string]string `json:"refused"`
 
+	// Details has the requirements without a source that are only a careful detail, by their number: R1. An entry belongs to
+	// the text that the requirement had, see CarefulDetails. Like Quotes the map is never nil once a session was created,
+	// written or read.
+	Details map[string]Detail `json:"details"`
+
 	// CreatedRepos has what Ideamill put into each repo that it created for this session, by owner/name, so that nobody is
 	// asked to read a repo in which nothing else stands, see RepoIsNew. Like Quotes the map is never nil once a session was
 	// created, written or read.
@@ -470,7 +475,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, refused improvements and created repos into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, refused improvements, careful details and created repos into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -562,6 +567,9 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Refused == nil {
 		s.Refused = map[string]string{}
 	}
+	if s.Details == nil {
+		s.Details = map[string]Detail{}
+	}
 	if s.CreatedRepos == nil {
 		s.CreatedRepos = map[string]CreatedRepo{}
 	}
@@ -569,7 +577,7 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, refused improvements and created repos into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, refused improvements, careful details and created repos into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -658,6 +666,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Refused == nil {
 		s.Refused = map[string]string{}
+	}
+	if s.Details == nil {
+		s.Details = map[string]Detail{}
 	}
 	if s.CreatedRepos == nil {
 		s.CreatedRepos = map[string]CreatedRepo{}

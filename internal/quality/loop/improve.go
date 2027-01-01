@@ -17,6 +17,7 @@ import (
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality"
 	"github.com/itumor/ideamill/internal/readiness"
+	"github.com/itumor/ideamill/internal/requirements"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -45,6 +46,7 @@ const (
 "type": "object", "additionalProperties": false, "required": ["id", "stays"], "properties": {
 "id": {"type": "string", "description": "Goes away, such as R2 or R2.1"},
 "stays": {"type": "string", "description": "Stays and says the same: a requirement for a requirement, a scenario for a scenario"}}}},
+` + requirements.DetailsSchema + `,
 "design": {"type": "object", "additionalProperties": false, "required": ["parts", "decisions", "not_needed"], "properties": {
 "parts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["topic", "text", "evidence"], "properties": {
 "topic": {"type": "string"}, "text": {"type": "string"}, "evidence": ` + textList + `}}},
@@ -71,7 +73,10 @@ type requirement struct {
 	Critical  bool       `json:"critical"`
 	From      []int      `json:"from"`
 	Scenarios []scenario `json:"scenarios"`
-	Locked    bool       `json:"locked,omitempty"` // only in the question
+	Locked    bool       `json:"locked,omitempty"`    // only in the question
+	NoDetail  bool       `json:"no_detail,omitempty"` // only in the question: a person said that nobody needs it
+
+	detail *session.Detail // the entry of details about it, see placeDetails
 }
 
 type scenario struct {
@@ -111,16 +116,19 @@ type double struct {
 
 // answer is what the model returns.
 type answer struct {
-	Requirements []requirement `json:"requirements"`
-	TakeOut      []double      `json:"take_out"` // can be missing
-	Design       design        `json:"design"`
-	Tickets      []ticket      `json:"tickets"`
+	Requirements []requirement   `json:"requirements"`
+	TakeOut      []double        `json:"take_out"`          // can be missing
+	Details      json.RawMessage `json:"details,omitempty"` // can be missing, and refuses nothing
+	Design       design          `json:"design"`
+	Tickets      []ticket        `json:"tickets"`
 	Questions    []struct {
 		Finding     int    `json:"finding"`
 		Title       string `json:"title"`
 		Text        string `json:"text"`
 		Recommended string `json:"recommended"`
 	} `json:"questions"`
+
+	detailsByID map[string]session.Detail // those of requirements that the answer does not return, see placeDetails
 }
 
 type statement struct {
@@ -145,6 +153,7 @@ type question struct {
 	Epics         []epic             `json:"epics"`
 	Tickets       []ticket           `json:"tickets"`
 	Requirements  []requirement      `json:"requirements"`
+	Details       []detail           `json:"details,omitempty"`
 	Design        *design            `json:"design,omitempty"`
 }
 
@@ -165,6 +174,7 @@ func (r *runner) write(ctx context.Context, work []task) (revision, error) {
 	used, before := 0, r.calls
 	request := llm.Request{System: rules, Prompt: prompt.String(), Schema: json.RawMessage(schema)}
 	given, err := llm.Ask(ctx, r.Writer, request, func(a answer) error {
+		a.placeDetails()
 		if r.calls == before+2 {
 			second = &a
 		}
@@ -220,12 +230,16 @@ func (r *runner) questionAbout(work []task) question {
 		if r.hidden(one) {
 			continue
 		}
-		seen := requirement{one.ID, one.Epic, one.Name, one.Kind, one.Text, one.Critical, one.From, []scenario{}, one.Edited}
+		seen := requirement{
+			ID: one.ID, Epic: one.Epic, Name: one.Name, Kind: one.Kind, Text: one.Text, Critical: one.Critical, From: one.From,
+			Scenarios: []scenario{}, Locked: one.Edited, NoDetail: r.sess.RefusedDetail(one),
+		}
 		for _, s := range one.Scenarios {
 			seen.Scenarios = append(seen.Scenarios, seenScenario(s))
 		}
 		q.Requirements = append(q.Requirements, seen)
 	}
+	q.Details = r.detailsInQuestion()
 	if d := r.best.spec.Design; d != nil && !r.closed() {
 		q.Evidence = append(q.Evidence, r.best.code.Evidence...)
 		seen := design{Parts: d.Parts, Decisions: d.Decisions, NotNeeded: d.NotNeeded}
@@ -347,6 +361,7 @@ func (r *runner) apply(a answer, q question) *change {
 	if old, now := plan.Hash(r.best.plan), plan.Hash(next.plan); next.code.Plan == old {
 		next.code.Plan = now // the design was looked at together with the new plan
 	}
+	next.details = c.details(next)
 	c.checkWhole(next)
 	c.next, c.used = next, c.used+len(c.doubles)
 	return c

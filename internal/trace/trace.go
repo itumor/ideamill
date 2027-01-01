@@ -63,9 +63,10 @@ type tracer struct {
 	tickets  map[string]bool
 	criteria map[plan.Criterion]bool
 	carried  map[plan.Criterion]bool
-	named    map[string]bool   // keys of tickets that a scenario names, also of missing ones
-	critical map[string]bool   // those that a critical requirement names
-	excused  map[string]string // number of a decision that needs no requirement -> why
+	named    map[string]bool           // keys of tickets that a scenario names, also of missing ones
+	critical map[string]bool           // those that a critical requirement names
+	excused  map[string]string         // number of a decision that needs no requirement -> why
+	details  map[string]session.Detail // careful details, which need no source, by the number of the requirement
 	trace    Trace
 }
 
@@ -83,7 +84,7 @@ func Of(sess *session.Session) Trace {
 	if !ok {
 		return t.trace
 	}
-	t.plan, t.spec, t.excused = *sess.Plan, spec, sess.WithoutRequirement(spec)
+	t.plan, t.spec, t.excused, t.details = *sess.Plan, spec, sess.WithoutRequirement(spec), sess.CarefulDetails(spec)
 	for _, ticket := range t.plan.Tickets {
 		t.tickets[ticket.Key] = true
 		for _, text := range ticket.Acceptance {
@@ -235,7 +236,7 @@ func (t *tracer) checkRequirement(r plan.Requirement) {
 	// What leads to no ticket at all is one gap, and not one more for each scenario.
 	switch {
 	case built:
-		if len(r.From) == 0 {
+		if _, isDetail := t.details[r.ID]; len(r.From) == 0 && !isDetail {
 			t.gap(WithoutSource, critical, []string{r.ID}, "Name the statement on which %s rests, or take the requirement out: nobody is known to have asked for it.", r.ID)
 		}
 		for _, s := range r.Scenarios {

@@ -61,11 +61,11 @@ const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs
 // signatureOf has all that the score and the checks are made from. Of a repo that was read the time is enough.
 export const signatureOf = ({
   id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews,
-  revisions, no_requirement: noRequirement, same_questions: sameQuestions,
+  revisions, no_requirement: noRequirement, same_questions: sameQuestions, details,
 }) =>
   JSON.stringify([
     id, stage, repo, Object.entries(repos ?? {}).map(([name, { read }]) => [name, read]), code, brief, questions, proposal, plan, specs,
-    designCode, statements, checks, issues, doubles, reviews, noRequirement, sameQuestions,
+    designCode, statements, checks, issues, doubles, reviews, noRequirement, sameQuestions, details,
     Object.values(revisions ?? {}).map(({ time, asked }) => [time, asked]),
   ]);
 

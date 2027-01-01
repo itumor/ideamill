@@ -4,8 +4,8 @@ import { makeLink } from "./quality.mjs";
 
 // The parts in the order of the page. The title of each has the id with "-title". Interview and brief are never hidden.
 export const partNames = [
-  "repo", "start", "chat", "brief", "plan", "settle", "code", "writespec", "requirements", "norequirement", "design", "trace", "quality",
-  "revisions", "publish", "release", "progress", "feedback", "specification",
+  "repo", "start", "chat", "brief", "plan", "settle", "code", "writespec", "requirements", "details", "norequirement", "design", "trace",
+  "quality", "revisions", "publish", "release", "progress", "feedback", "specification",
 ];
 
 const $ = (id) => document.getElementById(id);
