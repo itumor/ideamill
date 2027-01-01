@@ -54,6 +54,19 @@ export function openPointsOf(brief, plan) {
   return [...points.values()];
 }
 
+// summaryText says in at most three sentences what the card shows, to be read aloud, or "" without a card. It has numbers only,
+// no names of tickets. session has the brief, and report is the plan with its scores.
+export function summaryText({ session, report } = {}) {
+  if (!report?.plan) return "";
+  const { milestones, epics, tickets } = listsOf(report.plan);
+  const points = openPointsOf(session?.brief, report.plan).length;
+  return [
+    `The roadmap has ${count(milestones.length, "milestone")}, ${count(epics.length, "epic")} and ${count(tickets.length, "ticket")}.`,
+    readyText(report),
+    points ? `${count(points, "open point is", "open points are")} left that only you can decide.` : "No open point is left that only you can decide.",
+  ].filter(Boolean).join(" ");
+}
+
 // targetText says to which repo the issues go and who can read them. target.public is missing if nobody knows.
 export function targetText({ repo, public: open }) {
   if (!repo) return "No repo is chosen yet. Write below to which one the issues go.";

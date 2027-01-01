@@ -177,8 +177,10 @@ the session stays as it is: "Details" leads there.
   approves or publishes. Leaving the chat ends recording and reading.
 - **Without speech** the button has `aria-disabled`, and its name says why and what to do. The page looks when a chat is opened, without asking for the microphone,
   and again when the button is pressed.
-- **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending, but only if the run ended while the page
-  watched it, and never into a recording. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
+- **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending and, after `ready`, a summary of the card, but
+  only if the run ended while the page watched it, and never into a recording. `summaryText` in `web/roadmap.mjs` makes the summary from what the card has just
+  drawn: at most three sentences with numbers and no names of tickets. Both are one call of `read`, after the card is there. If the card cannot be read, only the
+  sentence of the ending is read, and without `scores` nothing is said about ready tickets. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
   `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
 
