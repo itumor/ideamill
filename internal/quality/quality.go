@@ -72,14 +72,18 @@ type Category struct {
 	Name    string `json:"name"`
 	Points  int    `json:"points"`
 	Of      int    `json:"of"`      // the most that it can get
-	Counted bool   `json:"counted"` // false for the repository if the idea has no repo
+	Counted bool   `json:"counted"` // false for the repository if the idea has no repo, or one that Ideamill has just created
 }
+
+// repoCounts reports whether the session has a repo in which something can be read. One that Ideamill has just created
+// holds only what Ideamill wrote, so it counts like none.
+func repoCounts(sess *session.Session) bool { return sess.Repo != "" && !sess.RepoIsNew() }
 
 // Check scores the specification. findings are further ones, beside those that Go makes from the input; their Lost and
 // Waits do not count. One of an unknown category or severity costs nothing, and neither does one that waits for an answer.
 // The input stays as it is.
 func Check(input Input, rubric Rubric, findings []Finding) Report {
-	withRepo := input.Session.Repo != ""
+	withRepo := repoCounts(input.Session)
 	all := slices.Concat(find(input.Session), findings)
 	rank := func(f Finding) int {
 		if i := slices.Index(severities, f.Severity); i >= 0 {
