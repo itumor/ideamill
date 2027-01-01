@@ -233,6 +233,7 @@ func storeImproved(v *session.Session, result *loop.Result) {
 	for _, point := range result.OpenPoints {
 		v.Brief.Risks = append(v.Brief.Risks, session.OpenPointMark+point)
 	}
+	maps.Copy(v.PointNotes, result.PointNotes)
 	v.Revisions[specHash(v)] = result.Revision
 	delete(v.Refused, specHash(v)) // what an earlier run said about the same specification
 	if result.Refused != "" {

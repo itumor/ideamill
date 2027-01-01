@@ -61,6 +61,11 @@ of tickets, no names of files or of code, no SHALL, and no order such as "Add a 
 happens for the people who use it. `plain_answer` is a sentence that the person could say, and it answers `asks`, such as
 "Count it as 7 days, and show a note at the plant." It decides the same as `write`, which stays worded for the specification.
 
+A question can be understood by itself, because the person sees it without the finding. `asks` names the thing that it is
+about, also if `plain_title` names it too. It never begins with a word such as "this" that points to another text: write
+"Should the note on the currency be on every page?" and not "This describes visible behaviour. Should it stay?" Numbers of
+tasks such as 2.1 do not stand in it.
+
 # The answer
 
 Return at most 20 findings, the worst first. Report each fault once. A finding whose quote cannot be found is thrown away, so

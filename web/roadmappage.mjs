@@ -2,6 +2,7 @@
 // The rules are in roadmap.mjs. Nothing is approved or written before the button is pressed. What can follow is in quickbuild.mjs.
 import { doublesOf, drawDoubles } from "./doubles.mjs";
 import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } from "./newrepo.mjs";
+import { titledPoint } from "./interview.mjs";
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
 import { startQuickBuild } from "./quickbuild.mjs";
@@ -35,8 +36,8 @@ function setLink(link, address) {
 
 // viewOf returns the parts of a card that belong to the plan and the brief. withMark(element, {key, title}) names an epic or a
 // ticket in element. The present card gets ids, because an id stands once in a page, and says how an open question is answered and which
-// tickets are not ready. groups is same_questions of the session, which an earlier card does not have. With missing the specification as a whole is not ready, and so is no ticket.
-function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null, groups = {} }) {
+// tickets are not ready. groups is same_questions of the session, and notes is its point_notes; an earlier card has neither. With missing the specification as a whole is not ready, and so is no ticket.
+function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null, groups = {}, notes = {} }) {
   const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
   const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
     const part = make("section");
@@ -67,12 +68,12 @@ function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = n
     part.append(make("h4", "What Ideamill assumed"), list);
     parts.push(part);
   }
-  const points = openPointsOf(brief, plan, groups);
+  const points = openPointsOf(brief, plan, groups, notes);
   if (points.length) {
     const part = make("section");
     const list = make("ul");
-    list.append(...points.map(({ text, tickets }) => {
-      const item = make("li", text);
+    list.append(...points.map(({ text, title, tickets }) => {
+      const item = make("li", titledPoint(title, text));
       if (tickets.length) item.append(make("small", ` In: ${tickets.join("; ")}`));
       if (present) item.append(make("small", ` ${answerHere}`));
       return item;
@@ -423,13 +424,13 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
-  function drawView({ id, brief, same_questions: groups }, report, missing) {
+  function drawView({ id, brief, same_questions: groups, point_notes: notes }, report, missing) {
     const { plan, waves, scores } = report;
-    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing), groups]);
+    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing), groups, notes]);
     if (now === drawn) return;
     drawn = now;
     marks = new Map();
-    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing, groups }));
+    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing, groups, notes }));
   }
 
   function withMark(element, { key, title }) {

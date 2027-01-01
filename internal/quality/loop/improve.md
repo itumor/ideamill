@@ -52,6 +52,10 @@ such as R14 or S45, no keys of tickets, no names of files or of code, no SHALL, 
 what happens for the people who use it. `recommended` is a sentence that the person could say, such as "Count it as 7 days, and show a note at
 the plant."
 
+A question can be understood by itself, because the person sees it without the finding. `text` names the thing that it is about, also if `title`
+names it too. It never begins with a word such as "this" that points to another text: write "Should the note on the currency be on
+every page?" and not "This describes visible behaviour. Should it stay?" Numbers of tasks such as 2.1 do not stand in it.
+
 # What says the same
 
 - Two requirements say the same: keep the better one and name the other one in `take_out`. Everything stays: each criterion in `of` of the one that

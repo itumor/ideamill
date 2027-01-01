@@ -28,6 +28,25 @@ type Recommendation struct {
 	For      string `json:"for"` // small or person
 }
 
+// PointNote belongs to an open point of the brief that was a question of improving. The brief has only the text.
+type PointNote struct {
+	Text        string `json:"text"`        // the point as it stands in the brief, without the mark
+	Title       string `json:"title"`       // what it is about
+	Recommended string `json:"recommended"` // the answer that came with the question
+}
+
+// keepPointNotes drops the entries whose text is no open point of the brief.
+func (s *Session) keepPointNotes() {
+	if len(s.PointNotes) == 0 {
+		return
+	}
+	open := map[string]bool{}
+	for _, point := range s.Brief.OpenPoints() {
+		open[QuestionID(point)] = true
+	}
+	maps.DeleteFunc(s.PointNotes, func(id string, _ PointNote) bool { return !open[id] })
+}
+
 // keepRecommendations drops the entries whose question is open nowhere: in no ticket, not in the questions and not in the
 // open points of the brief.
 func (s *Session) keepRecommendations() {
