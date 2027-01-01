@@ -18,6 +18,8 @@ Return one entry in `assumptions` for each assumption, with its `id`.
 
 - `technical` is true if the code of the repo could show whether the assumption is true: what exists, how it is built, what
   it uses or allows. It is false for an assumption about people, the market, money or the wishes of somebody.
+  An assumption about something that the plan creates is a choice and not technical, such as where new data is stored.
+  Only what exists already can be confirmed or refuted by the code.
 - `state` is `confirmed` if a file shows that the assumption is true, `refuted` if a file shows that it is false, and
   `unknown` in every other case. That you find nothing in the files refutes nothing. Do not guess: `unknown` is a good answer.
 - `evidence` proves `confirmed` or `refuted`, with at most 3 entries. Without a correct quote the state counts as `unknown`.

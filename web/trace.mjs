@@ -24,8 +24,8 @@ export function gapsText(gaps) {
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
 // signatureOf has all that the trace is made from.
-const signatureOf = ({ id, stage, repo, plan, specs, statements, issues, doubles }) =>
-  JSON.stringify([id, stage, repo, plan, specs, statements, issues, doubles]);
+const signatureOf = ({ id, stage, repo, plan, specs, statements, issues, doubles, no_requirement: noRequirement }) =>
+  JSON.stringify([id, stage, repo, plan, specs, statements, issues, doubles, noRequirement]);
 
 const $ = (id) => document.getElementById(id);
 
