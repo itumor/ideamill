@@ -24,8 +24,8 @@ settles small open questions with its own recommendation, leaves open what only 
 interview, the plan or the requirements fail. **Go on** in the chat, or the same call without a text, goes on where such a run ended, also after a stop or a restart, and does
 not repeat what is done. See [One run for all steps](architecture.md#one-run-for-all-steps).
 
-An idea without a repo skips reading the code. You approve the plan with its specification before any issue is written, and giving tickets
-to a factory is a second approval.
+An idea without a repo skips reading the code. You approve the plan with its specification before any issue is written. In **Quick start** one button under the
+roadmap does both: it approves exactly what the card shows and creates the issues. Giving tickets to a factory is a second approval.
 
 ## The numbers
 

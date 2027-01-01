@@ -150,7 +150,7 @@ gets the steps as functions, so its tests need no model and no server. `internal
 - **Open questions** have no step of their own in the run: `plan` and `improve` settle them, see [Settling the open questions](#settling-the-open-questions). If that
   fails, the questions stay open and the sentence of the step says it; the run goes on. What `plan` left to the person is not put to the model again by `improve`.
   If an answer changes a ticket in `improve`, `specStep` words what is new and `reviewStep` reviews the result.
-- **Nothing is approved or published**, and the run never allows the code of a private repo: only what the person allowed before counts.
+- **Nothing is approved or published** by the run: that is the one decision of the person, see "The roadmap and one yes". The run also never allows the code of a private repo: only what the person allowed before counts.
 
 The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it. `quick_inputs` has under the same key what
 the run needs to go on: its text, its repo, how many messages there were before it, and the hash of its plan. A run of an older version has none: it can go on
@@ -160,8 +160,8 @@ interview. Going on keeps it.
 
 ### Quick start, the run as a chat
 
-`#/quick` is a new chat and `#/quick/{id}` the one of a session. `web/quick.mjs` has the rules and `web/quickpage.mjs` the page. It uses only the calls of the
-run, and the page of the session stays as it is: "Details" leads there.
+`#/quick` is a new chat and `#/quick/{id}` the one of a session. `web/quick.mjs` has the rules and `web/quickpage.mjs` the page. The page of
+the session stays as it is: "Details" leads there.
 
 - **Sending** creates a session in the mode `autonomous` with the first line of the text as its title, at most 200 characters, and starts the run. If the start
   is refused, the sentence is shown, the text stays in the field, and the next try takes the same session. In a chat whose run ended, sending starts
@@ -181,6 +181,24 @@ run, and the page of the session stays as it is: "Details" leads there.
   watched it, and never into a recording. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
   `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
+
+### The roadmap and one yes
+
+When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs` has the rules and `web/roadmappage.mjs` the page. It uses only routes that
+the page of a session has too, and stores nothing of its own: `issues`, `doubles` and the stage tell how far publishing is.
+
+- **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
+  their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets.
+- **The repo** comes from `target` of `GET /quick`, with who can read it and what is missing, such as the token. `internal/server/quicktarget.go` asks with
+  `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card has a field, which sends `POST /repo`.
+- **The button** says what it does: "Create 12 issues in owner/name", the epics and tickets without those that a person left out. It calls `approve` with both
+  hashes of the `readiness` from which the card was drawn, `publish` as a dry run, and `publish`. Without a press nothing but `GET` is sent.
+- **It asks once more** only if the dry run names a double for which no choice is stored, or a public repo of which the card did not say so. The next press is the
+  answer: a double without another choice is stored as `create`, and the same calls run again.
+- **A changed plan** or specification is refused by `approve` or `publish` with 409. Then nothing was created, and the card is drawn anew.
+- **Meanwhile** the page reads the session every two seconds and says how many issues exist. In the end each epic and ticket links to its issue, also after a reload.
+  After a break the button names how many are missing and goes on, as `tracker.Publish` does. Closing the page while it publishes is such a break.
+- **With errors in the plan, without a repo or with a `problem` of the target** there is no button. The OpenSpec files can be downloaded all the same.
 
 ## Stages of a session
 
@@ -1725,7 +1743,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/step/stop` | ends the step of the page that runs. Nothing of it is stored, except for improving, which stores its best revision so far; the call that started the step answers 409 then, and that of improving as always. `quick` has a route of its own, and `feedback` and `changes` end with their request: this one leaves them alone. Returns the same as `GET` but no `problem`, also if nothing runs, and can still say `running` until the step has ended. 404 without the session |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while the model works for this session, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
-| `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. 404 without the session |
+| `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. Only if it is `ready` there is also `target`, `{repo, public, problem}`: where the issues would go, with an empty `repo` without one. `public` says whether everybody can read it and is missing if nobody knows; `problem` is the sentence about a missing token or another reason why no issue can be created. 404 without the session |
 | `POST /api/sessions/{id}/quick/stop` | ends that run; what was stored stays. Returns the same as `GET`, also if nothing runs, and can still say `running` until the step has ended |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab or in Jira is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url` or `--jira-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |

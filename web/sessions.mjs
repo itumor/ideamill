@@ -42,7 +42,8 @@ export const stopStep = (id) => call("POST", `${path(id)}/step/stop`, {});
 export const startRun = (id, text, repo) => call("POST", `${path(id)}/quick`, { text, ...(repo ? { repo } : {}) });
 // goOnWithRun lets the newest run go on where it ended and returns the same.
 export const goOnWithRun = (id) => call("POST", `${path(id)}/quick`, {});
-// readRun returns the newest run as {state, reason, began, ended, steps}. state is empty if there was none.
+// readRun returns the newest run as {state, reason, began, ended, steps}. state is empty if there was none. A run that is
+// ready has target too: {repo, public, problem}, where its issues would go. public is missing if nobody knows who can read it.
 export const readRun = (id) => call("GET", `${path(id)}/quick`);
 // stopRun ends the run and returns the same. It can still say running until the step has ended.
 export const stopRun = (id) => call("POST", `${path(id)}/quick/stop`, {});

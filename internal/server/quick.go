@@ -289,7 +289,8 @@ func (s *Server) waitForQuickRuns(limit time.Duration) {
 	}
 }
 
-// getQuick says how far the newest run of a session is. Without one the state is empty.
+// getQuick says how far the newest run of a session is, and where its issues would go once it is ready. Without a run
+// the state is empty.
 func (s *Server) getQuick(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	before := s.quickOf(id) // before the file is read, because the final state is stored before the run is gone
@@ -310,7 +311,7 @@ func (s *Server) getQuick(w http.ResponseWriter, r *http.Request) {
 	if s.wasCutOff(id, run, before != nil) {
 		run.State, run.Reason = session.QuickStopped, quickCutOff
 	}
-	writeJSON(w, http.StatusOK, run)
+	writeJSON(w, http.StatusOK, s.withTarget(r.Context(), sess, run))
 }
 
 // wasCutOff reports whether the program ended before it could store the end of run. worked says whether the run worked

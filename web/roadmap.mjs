@@ -1,0 +1,116 @@
+// The rules of the card at the end of a Quick start: what it shows, what its button does, and when it asks once more.
+// Nothing here touches the page or the server.
+import { leftOutOf } from "./doubles.mjs";
+import { plainWords } from "./interview.mjs";
+import { issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
+import { progressOf, readersOf } from "./publish.mjs";
+
+const whyMark = " Why: "; // internal/interview puts it between an assumption and its reason
+const openPointMark = "Open point: "; // internal/session starts a risk with it that only a person decides
+
+const count = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+const filled = (list) => (list ?? []).filter((text) => text.trim() !== "");
+const listsOf = (plan) => ({ milestones: plan?.milestones ?? [], epics: plan?.epics ?? [], tickets: plan?.tickets ?? [] });
+
+// roadmapOf returns the milestones in order, each with its epics, and those with their tickets in the order of the work.
+// Epics without a milestone of the plan come last, in a group without a title.
+export function roadmapOf(plan, waves) {
+  const { milestones, epics, tickets } = listsOf(plan);
+  const order = (waves ?? []).flat();
+  const at = ({ key }) => (order.includes(key) ? order.indexOf(key) : order.length);
+  const epicOf = (epic) => ({ ...epic, tickets: tickets.filter((ticket) => ticket.epic === epic.key).sort((a, b) => at(a) - at(b)) });
+  const known = new Set(milestones.map(({ key }) => key));
+  return [
+    ...milestones.map((one) => ({ title: one.title, goal: one.goal ?? "", epics: epics.filter(({ milestone }) => milestone === one.key).map(epicOf) })),
+    { title: "", goal: "", epics: epics.filter(({ milestone }) => !known.has(milestone)).map(epicOf) },
+  ].filter((group) => group.title || group.epics.length);
+}
+
+// readyText says how many tickets can be built as they are, or "" if the server gave no scores.
+export function readyText({ plan, scores }) {
+  if (!scores) return "";
+  const ready = scores.filter(({ result }) => result === "ready").length;
+  return `${ready} of ${count(listsOf(plan).tickets.length, "ticket is", "tickets are")} ready to be built.`;
+}
+
+// assumptionsOf returns {text, why} for each assumption of the brief. why is "" if none is known.
+export const assumptionsOf = (brief) => filled(brief?.assumptions).map((assumption) => {
+  const [text, ...why] = assumption.split(whyMark);
+  return { text: plainWords(text), why: why.join(whyMark) };
+});
+
+const same = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// openPointsOf returns {text, tickets} for each point that only a person decides: those of the brief, and the questions that
+// stayed open in tickets. tickets has the names of the tickets with it.
+export function openPointsOf(brief, plan) {
+  const points = new Map();
+  const add = (text, ticket) => {
+    if (!points.has(same(text))) points.set(same(text), { text: plainWords(text.trim()), tickets: [] });
+    if (ticket) points.get(same(text)).tickets.push(nameOf(ticket));
+  };
+  for (const risk of filled(brief?.risks)) if (risk.startsWith(openPointMark)) add(risk.slice(openPointMark.length));
+  for (const ticket of listsOf(plan).tickets) for (const text of filled(ticket.open)) add(text, ticket);
+  return [...points.values()];
+}
+
+// targetText says to which repo the issues go and who can read them. target.public is missing if nobody knows.
+export function targetText({ repo, public: open }) {
+  if (!repo) return "No repo is chosen yet. Write below to which one the issues go.";
+  const readers = typeof open === "boolean" ? readersOf({ repo, public: open })
+    : "Ideamill could not find out who can read them. It looks again before it creates anything.";
+  return `The issues go to ${repo} on ${trackerOf(repo)}. ${readers}`;
+}
+
+const progress = ({ issues, doubles }, plan) => progressOf({ plan: listsOf(plan), issues, doubles });
+
+// buttonText names exactly what the button does, or is "" if it can do nothing. session has the issues, the stage and the
+// choices, report is the plan with its hash, and target the repo.
+export function buttonText({ session, report, target }) {
+  if (!report?.plan_sha256 || !target?.repo || target.problem || report.problems?.length || session.stage === "published") return "";
+  const { done, total } = progress(session, report.plan);
+  if (!total) return "";
+  if (!done) return `Create ${count(total, "issue")} in ${target.repo}`;
+  // After a break, or when the plan changed after it was published.
+  return done < total ? `Create the other ${count(total - done, "issue")} in ${target.repo}` : `Bring ${count(total, "issue")} in ${target.repo} up to date`;
+}
+
+// stateText says how many issues exist, or "" before the first one.
+export function stateText({ session, report, working }) {
+  const { done, total } = progress(session, report?.plan);
+  const there = `${done} of ${count(total, "issue exists", "issues exist")}`;
+  if (working === "approve") return "Ideamill is storing your approval.";
+  if (working === "look") return "Ideamill is looking at what is in the repo already. Nothing is written yet.";
+  if (working === "choose") return "Ideamill is storing your choice.";
+  if (working === "repo") return "Ideamill is reading the repo.";
+  if (working === "send") return `Ideamill is creating the issues: ${there}. ${done === total ? "Texts and links follow." : "Each takes a few seconds."}`;
+  if (session.stage === "published") return `The plan is published: ${there}. Each epic and ticket above links to its issue.`;
+  return done ? `${there}. The button goes on, and nothing is created twice.` : "";
+}
+
+// surpriseOf returns what the dry run found and the card did not show, or null: {doubles, open}. doubles are the tickets that
+// look like an old issue for which no choice is stored, and open says that everybody can read the repo.
+export function surpriseOf(dry, target, session) {
+  const doubles = (dry.doubles ?? []).filter(({ key, number }) => session.doubles?.[key]?.number !== number);
+  const open = dry.public === true && target.public !== true;
+  return doubles.length || open ? { doubles, open } : null;
+}
+
+// markOf returns {text, address} for what stands behind an epic or a ticket: its issue, or the old one that it was left to.
+export function markOf(key, { issues, doubles }) {
+  const issue = issues?.[key];
+  if (issue?.number > 0) return { text: `issue ${issueName(issue)}`, address: issueAddress(issue) };
+  if (!leftOutOf({ doubles }).has(key)) return null;
+  return { text: `left out for issue ${issueName(doubles[key])}`, address: issueAddress(doubles[key]) };
+}
+
+// leftAlone says what publishing did not do although the plan has it, or "".
+export function leftAlone({ not_linked: links = [], missing = [], edited = [], closed = [] }) {
+  const parts = [
+    links.length ? `${count(links.length, "link was", "links were")} not accepted` : "",
+    missing.length ? `${count(missing.length, "issue is", "issues are")} no longer in the repo and not created again` : "",
+    edited.length ? `${count(edited.length, "issue keeps", "issues keep")} a text that a person wrote` : "",
+    closed.length ? `${count(closed.length, "issue is", "issues are")} closed and not opened again` : "",
+  ].filter(Boolean);
+  return parts.length ? `Left alone: ${parts.join("; ")}.` : "";
+}

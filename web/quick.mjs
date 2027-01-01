@@ -44,7 +44,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function endingOf(run, plan) {
   switch (run?.state) {
     case "ready":
-      return `The plan is ready, with ${count(plan?.epics?.length ?? 0, "epic")} and ${count(plan?.tickets?.length ?? 0, "ticket")}. Nothing is approved or published yet.`;
+      return `The plan is ready, with ${count(plan?.epics?.length ?? 0, "epic")} and ${count(plan?.tickets?.length ?? 0, "ticket")}. Look at the roadmap below: nothing is approved or published before you press its button.`;
     case "dropped":
       return `Ideamill advises against this idea: ${run.reason}`;
     case "failed":
