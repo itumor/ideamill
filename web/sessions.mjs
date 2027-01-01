@@ -54,6 +54,14 @@ export const writeDesign = (id, hash) => call("POST", `${path(id)}/design`, { pl
 // reviewSpec lets a model that does not know how the specification of the plan with that hash was made look for gaps in it,
 // which can take minutes. It stores what was found and returns the same as readQuality.
 export const reviewSpec = (id, hash) => call("POST", `${path(id)}/review`, { plan_sha256: hash });
+// improveSpec corrects the specification of the plan with that hash until it is good enough, which can take an hour, and
+// stores the best one. It returns the same as readQuality with {stop, rounds, calls, asked, changed}: why it ended, and how
+// many questions are new.
+export const improveSpec = (id, hash) => call("POST", `${path(id)}/improve`, { plan_sha256: hash });
+// readImproving returns {running, round, limit, calls}: how far improveSpec is.
+export const readImproving = (id) => call("GET", `${path(id)}/improve`);
+// stopImproving ends improveSpec, which then stores the best specification so far and answers.
+export const stopImproving = (id) => call("POST", `${path(id)}/improve/stop`, {});
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
 // {plan_sha256, changes} and stores nothing.
 export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });

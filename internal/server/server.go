@@ -63,6 +63,8 @@ type Config struct {
 
 	Rubric string // JSON file with the points of a specification, empty for the embedded one
 
+	SpecRounds string // how often a specification is improved at most, 0 for never; empty if nobody said it, which means 3
+
 	// These two have no flag: they are for "ideamill demo" and for tests.
 	GitHubURL string // address of a stand-in for GitHub on a loopback IP, which never gets the real token; empty for GitHub itself
 	Demo      bool   // the page says that this is a demo and opens no link to another host
@@ -98,6 +100,10 @@ type Server struct {
 
 	roundsMu sync.Mutex      // guards rounds
 	rounds   map[string]bool // ids of the sessions in which a round runs
+
+	improving sync.Map // id of a session -> the *improving that runs for it
+
+	savingSpec sync.Mutex // held while a person's design is noted and then stored, see noteDesign
 
 	storeMu sync.Mutex     // guards store
 	store   *session.Store // use sessions() to get it
@@ -135,6 +141,9 @@ func (s *Server) handle(pattern string, h http.HandlerFunc) {
 
 // handleLimit registers a route with a body limit of its own, in bytes.
 func (s *Server) handleLimit(pattern string, limit int64, h http.HandlerFunc) {
+	if pattern == savesSpec {
+		h = s.noteDesign(h)
+	}
 	s.mux.Handle(pattern, limitBody(limit, h))
 }
 
@@ -166,6 +175,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	}
 	if _, err := quality.Load(cfg.Rubric); err != nil {
 		return fmt.Errorf("check --rubric: %w", err)
+	}
+	if _, err := specRounds(cfg); err != nil {
+		return fmt.Errorf("check --spec-rounds: %w", err)
 	}
 	if err := os.MkdirAll(cfg.Data, 0o700); err != nil {
 		return fmt.Errorf("create the data folder: %w", err)

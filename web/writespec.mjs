@@ -1,15 +1,16 @@
 // Writing the specification. Below the plan one button runs a list of steps one after the other and says which one
-// runs. A later part of the specification is one more entry in steps.
+// runs. A later part of the specification is one more entry in steps. Improving is the last step and has a button of its own.
 import { designProblems } from "./design.mjs";
 import { isOnGitHub } from "./plan.mjs";
 import { scoreText } from "./quality.mjs";
 import {
-  checkAssumptions, readCode, readReadiness, readSession, readSpec, reviewSpec, writeDesign, writeSpec,
+  checkAssumptions, improveSpec, readCode, readImproving, readReadiness, readSession, readSpec, reviewSpec, stopImproving, writeDesign,
+  writeSpec,
 } from "./sessions.mjs";
 
-// A step has a name and run(session, hash), which gets the session as it is stored now and the hash of its plan. run
-// returns {done, problem}, both optional: what the person should know. After a problem the next step still runs; an
-// error that run throws ends the list.
+// A step has a name and run(session, hash, tell), which gets the session as it is stored now, the hash of its plan, and a
+// function that shows how far it is. run returns {done, problem}, both optional: what the person should know. After a
+// problem the next step still runs; an error that run throws ends the list. A step that can be stopped has stop(id).
 export const steps = [
   { name: "read the code", run: readTheCode },
   { name: "assumptions", run: checkTheAssumptions },
@@ -71,6 +72,67 @@ async function reviewTheSpec({ id, specs, reviews }, hash) {
   }
 }
 
+// improvement corrects the specification until it is good enough. It stands behind steps and not in it, so that the list of
+// what makes a specification stays apart from what corrects one.
+export const improvement = { name: "improve the specification", run: improveTheSpec, stop: stopImproving };
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+// The specification is there already, so an error is only a problem. A session without the field revisions comes from a
+// server that has no such call.
+async function improveTheSpec({ id, specs, revisions }, hash, tell = () => {}) {
+  if (!revisions || !specs?.[hash]) return {};
+  let running = true;
+  const watch = async () => {
+    while (running) {
+      try {
+        const now = await readImproving(id);
+        if (running && now.running) tell(progressText(now));
+      } catch {
+        // The next look may work, and the answer of the run says what is wrong.
+      }
+      if (running) await pause(2000);
+    }
+  };
+  watch();
+  try {
+    const result = await improveSpec(id, hash);
+    const asked = result.asked ? ` New questions or open points for you: ${result.asked}. They stand in the interview and the brief.` : "";
+    const approve = result.changed ? " The specification is another one now and needs a new approval." : "";
+    return { done: `${stopText(result)} ${scoreText(result)}${asked}${approve}` };
+  } catch (error) {
+    return { problem: error.message };
+  } finally {
+    running = false;
+  }
+}
+
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+export const progressText = ({ round, limit, calls }) =>
+  `${round ? `Round ${round} of at most ${limit}` : "The first look, before round 1"}, ${count(calls, "call")} of the model so far.`;
+
+// stopText says why improving ended.
+export function stopText({ stop, rounds }) {
+  const after = `after ${count(rounds, "round")}`;
+  switch (stop) {
+    case "passed": return `Improving ended ${after}: the specification is good enough.`;
+    case "limit": return `Improving ended ${after}: that is the limit. The best specification was kept.`;
+    case "no_gain": return `Improving ended ${after}: the last one brought nothing better. The best specification was kept.`;
+    case "questions": return `Improving ended ${after}: only you can go on. Answer what is open, or correct what is left yourself.`;
+    case "stopped": return `Improving ended ${after}: you stopped it. The best specification so far was kept.`;
+    case "failed": return `Improving ended ${after}: the model gave no answer. The best specification so far was kept.`;
+    case "off": return "Improving is turned off with --spec-rounds.";
+    default: return `Improving ended ${after}.`;
+  }
+}
+
+// endedText says why the last run ended that made the present specification, also after the page was loaded again.
+function endedText({ specs, revisions }) {
+  const one = Object.values(revisions ?? {}).find(({ plan_sha256: hash, spec }) => specs?.[hash] && JSON.stringify(specs[hash]) === JSON.stringify(spec));
+  return one ? stopText(one) : "";
+}
+
 const $ = (id) => document.getElementById(id);
 
 function write(id, text) {
@@ -79,14 +141,14 @@ function write(id, text) {
 
 const signatureOf = ({ plan }) => JSON.stringify(plan);
 
-// startWriteSpec connects the button with a list of steps. changed gets the session after the last step. The result's
+// startWriteSpec connects the buttons with a list of steps and with the improvement. changed gets the session after the last step. The result's
 // show draws a session, or puts it away for null.
-export function startWriteSpec(changed, list = steps) {
+export function startWriteSpec(changed, list = [...steps, improvement]) {
   const states = new Map(); // id of a session -> what the page knows about its steps
   let shown = null;
 
   function stateOf(id) {
-    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [] });
+    if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null });
     return states.get(id);
   }
 
@@ -97,7 +159,7 @@ export function startWriteSpec(changed, list = steps) {
 
   const drawIfShown = (id) => { if (shown?.id === id) draw(); };
 
-  async function send() {
+  async function send(list) {
     const { id } = shown;
     const state = stateOf(id);
     if (state.working) return;
@@ -108,15 +170,21 @@ export function startWriteSpec(changed, list = steps) {
       const { plan, plan_sha256: hash } = await readReadiness(id);
       if (signatureOf({ plan }) !== signature) throw new Error("Look at the plan again, then press the button: it was changed meanwhile.");
       for (const [i, step] of list.entries()) {
-        state.working = `Step ${i + 1} of ${list.length} runs: ${step.name}. This can take many minutes.`;
-        drawIfShown(id);
-        const { done, problem } = (await step.run(await readSession(id), hash)) ?? {};
+        const name = `Step ${i + 1} of ${list.length} runs: ${step.name}.`;
+        const tell = (text) => {
+          state.working = `${name} ${text}`;
+          drawIfShown(id);
+        };
+        state.stop = step.stop ?? null;
+        tell("This can take many minutes.");
+        const { done, problem } = (await step.run(await readSession(id), hash, tell)) ?? {};
         if (done) state.done.push(done);
         if (problem) state.problems.push(problem);
       }
     } catch (error) {
       state.problems.push(error.message);
     }
+    state.stop = null;
     try {
       const newer = await readSession(id); // it has what the steps stored, also those before an error
       state.signature = signatureOf(newer);
@@ -129,19 +197,39 @@ export function startWriteSpec(changed, list = steps) {
     drawIfShown(id);
   }
 
+  async function stop() {
+    const { id } = shown;
+    const state = stateOf(id);
+    if (!state.stop) return;
+    try {
+      await state.stop(id);
+    } catch (error) {
+      state.problems.push(error.message);
+      drawIfShown(id);
+    }
+  }
+
   function draw() {
     $("writespec").hidden = !shown.plan;
     if (!shown.plan) return;
     const state = stateOf(shown.id);
     const current = state.signature === signatureOf(shown); // what was said about another plan is over
     // The button stays enabled for the focus; it does nothing while a step runs.
-    if (state.working) $("writespec-send").setAttribute("aria-disabled", "true");
-    else $("writespec-send").removeAttribute("aria-disabled");
+    for (const name of ["writespec-send", "writespec-improve"]) {
+      if (state.working) $(name).setAttribute("aria-disabled", "true");
+      else $(name).removeAttribute("aria-disabled");
+    }
+    $("writespec-improve").hidden = !shown.revisions || !Object.keys(shown.specs ?? {}).length;
+    $("writespec-stop").hidden = !state.stop;
+    const told = current && state.done.length > 0;
+    write("writespec-ended", state.working || told ? "" : endedText(shown));
     write("writespec-working", state.working || (current ? state.done.join(" ") : ""));
     write("writespec-problem", current ? state.problems.join(" ") : "");
   }
 
-  $("writespec-send").addEventListener("click", send);
+  $("writespec-send").addEventListener("click", () => send(list));
+  $("writespec-improve").addEventListener("click", () => send([improvement]));
+  $("writespec-stop").addEventListener("click", stop);
 
   return { show };
 }

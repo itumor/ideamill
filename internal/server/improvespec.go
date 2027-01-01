@@ -1,0 +1,306 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/quality/loop"
+	"github.com/itumor/ideamill/internal/session"
+)
+
+const (
+	defaultSpecRounds = 3
+	maxSpecRounds     = 20
+
+	// improveStepTimeout is for one improvement or one review, each with one more try.
+	improveStepTimeout = 2 * modelTimeout
+
+	// savesSpec is the call with which a person saves the specification.
+	savesSpec = "PUT /api/sessions/{id}/spec"
+
+	stopOff = "off" // --spec-rounds is 0; no run has this reason
+)
+
+func init() {
+	register(func(s *Server) {
+		s.handle("POST /api/sessions/{id}/improve", s.improveSpecification)
+		s.handle("GET /api/sessions/{id}/improve", s.getImproving)
+		s.handle("POST /api/sessions/{id}/improve/stop", s.stopImproving)
+	})
+}
+
+// specRounds returns how often a specification is improved at most.
+func specRounds(cfg Config) (int, error) {
+	if cfg.SpecRounds == "" {
+		return defaultSpecRounds, nil
+	}
+	n, err := strconv.Atoi(cfg.SpecRounds)
+	if err != nil || n < 0 || n > maxSpecRounds {
+		return 0, fmt.Errorf("use a whole number from 0 to %d, not %q", maxSpecRounds, cfg.SpecRounds)
+	}
+	return n, nil
+}
+
+// improveProgress is how far a run got.
+type improveProgress struct {
+	Running bool `json:"running"`
+	Round   int  `json:"round"` // the improvement that runs, 0 before the first one
+	Limit   int  `json:"limit"`
+	Calls   int  `json:"calls"` // calls of the model so far
+}
+
+// improving is a run that can be watched and stopped.
+type improving struct {
+	stop context.CancelFunc
+
+	mu  sync.Mutex // guards now
+	now improveProgress
+}
+
+func (i *improving) set(round, calls int) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.now.Round, i.now.Calls = round, calls
+}
+
+func (i *improving) get() improveProgress {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.now
+}
+
+// improvedSpec is the report of the stored specification after a run.
+type improvedSpec struct {
+	qualityReport
+	Stop    string `json:"stop"`    // why it ended: one of the reasons of a session.Revision, or off
+	Rounds  int    `json:"rounds"`  // improvements that were tried
+	Calls   int    `json:"calls"`   // calls of the model
+	Asked   int    `json:"asked"`   // new questions and open points
+	Changed bool   `json:"changed"` // the specification is another one now and needs a new approval
+}
+
+// improveSpecification improves the saved specification until it is good enough, and stores the best revision, also when
+// the person stops it or leaves the page. The model works on a copy and outside of the lock of the Store, so a plan or a
+// specification that a person saved meanwhile wins.
+func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Hash string `json:"plan_sha256"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Hash == "" {
+		writeError(w, http.StatusBadRequest, "Send the plan_sha256 of the plan that you looked at.")
+		return
+	}
+	rounds, err := specRounds(s.cfg)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Correct the number in --spec-rounds and start Ideamill again.")
+		return
+	}
+	store, err := s.sessions()
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	id := r.PathValue("id")
+	// The other steps change what is improved here, so they never run side by side.
+	if !s.startRound(id) {
+		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then improve the specification.")
+		return
+	}
+	defer s.endRound(id)
+	sess, err := store.Get(id)
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	before := specHash(sess)
+	switch {
+	case sess.Plan == nil:
+		writePlanError(w, errNoPlan)
+		return
+	case planHash(sess) != in.Hash:
+		writePlanError(w, errPlanChanged)
+		return
+	case before == "":
+		writePlanError(w, errNoSpec)
+		return
+	case s.rubric == nil:
+		writeQualityError(w, errNoRubric)
+		return
+	}
+	if rounds == 0 {
+		s.writeImproved(w, sess, improvedSpec{Stop: stopOff})
+		return
+	}
+
+	// The first review, and an improvement with its review in each round.
+	extendDeadlines(w, time.Duration(1+2*rounds)*improveStepTimeout+10*time.Second)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+	run := &improving{stop: cancel, now: improveProgress{Running: true, Limit: rounds}}
+	s.improving.Store(id, run)
+	defer s.improving.Delete(id)
+	result, err := loop.Run(ctx, sess, loop.Settings{
+		Writer: s.provider, Reviewer: s.reviewModel(), Rubric: *s.rubric, Rounds: rounds, StepTime: improveStepTimeout, Progress: run.set,
+	})
+	if err != nil {
+		log.Printf("session %s: %v", id, err)
+		writeImproveError(w, err)
+		return
+	}
+	if result.Problem != nil && result.Revision.Stop != session.StopPerson {
+		log.Printf("session %s: improve the specification: %v", id, result.Problem)
+	}
+	sess, err = store.Update(id, func(v *session.Session) error {
+		if planHash(v) != in.Hash {
+			return errPlanChanged
+		}
+		if specHash(v) != before {
+			return errSpecChanged
+		}
+		storeImproved(v, result)
+		return nil
+	})
+	if err != nil {
+		writePlanError(w, err)
+		return
+	}
+	s.writeImproved(w, sess, improvedSpec{
+		Stop: result.Revision.Stop, Rounds: result.Revision.Rounds, Calls: result.Revision.Calls,
+		Asked: len(result.Questions) + len(result.OpenPoints), Changed: result.Changed,
+	})
+}
+
+// storeImproved puts the best revision into the session: the plan, the specification, the review and the questions together.
+func storeImproved(v *session.Session, result *loop.Result) {
+	if result.Changed {
+		if plan.Hash(result.Plan) != planHash(v) {
+			setPlan(v, result.Plan)
+		}
+		setSpec(v, result.Spec)
+		if result.HasCode {
+			v.DesignCode[planHash(v)] = result.Code
+		}
+	}
+	if result.Review != nil {
+		v.Reviews[specHash(v)] = *result.Review
+	}
+	v.Questions = append(v.Questions, result.Questions...)
+	for _, point := range result.OpenPoints {
+		v.Brief.Risks = append(v.Brief.Risks, session.OpenPointMark+point)
+	}
+	v.Revisions[specHash(v)] = result.Revision
+}
+
+func (s *Server) writeImproved(w http.ResponseWriter, sess *session.Session, out improvedSpec) {
+	report, err := s.qualityOf(sess)
+	if err != nil {
+		writeQualityError(w, err)
+		return
+	}
+	out.qualityReport = report
+	writeJSON(w, http.StatusOK, out)
+}
+
+// getImproving says how far the run of a session is. Without one, running is false.
+func (s *Server) getImproving(w http.ResponseWriter, r *http.Request) {
+	if run, ok := s.improvingOf(w, r); ok {
+		writeJSON(w, http.StatusOK, run)
+	}
+}
+
+// stopImproving ends the run of a session. The call that started it then stores the best revision so far and answers.
+func (s *Server) stopImproving(w http.ResponseWriter, r *http.Request) {
+	if run, ok := s.improving.Load(r.PathValue("id")); ok {
+		run.(*improving).stop()
+	}
+	s.getImproving(w, r)
+}
+
+// improvingOf returns false if it has answered with an error.
+func (s *Server) improvingOf(w http.ResponseWriter, r *http.Request) (improveProgress, bool) {
+	if run, ok := s.improving.Load(r.PathValue("id")); ok {
+		return run.(*improving).get(), true
+	}
+	store, err := s.sessions()
+	if err == nil {
+		_, err = store.Get(r.PathValue("id"))
+	}
+	if err != nil {
+		writeSessionError(w, err)
+		return improveProgress{}, false
+	}
+	return improveProgress{}, true
+}
+
+// writeImproveError says what to do after a run that could not even begin.
+func writeImproveError(w http.ResponseWriter, err error) {
+	const stored = " Nothing was stored."
+	switch {
+	case errors.Is(err, loop.ErrNoModel):
+		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model, then improve the specification again: there is none now."+stored)
+	case errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusGatewayTimeout, "Improve the specification again, or use a faster model: the review took too long."+stored)
+	default:
+		writeError(w, http.StatusBadGateway, "Improve the specification again, or look at the output of Ideamill: the model gave no usable review."+stored)
+	}
+}
+
+// noteDesign remembers what a person changes in the design with the call next, so that no improvement words it again. It
+// does so just before next stores the design: an entry counts only while the design has exactly these words, and NoteDesign
+// keeps those that stand in the design now, so a call that next refuses changes nothing for the design that stays. Only one
+// call at a time does both, because the note of another one in between would drop words that are not stored yet.
+func (s *Server) noteDesign(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		// next reads the same again, and then the error if there was one.
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(data), r.Body), r.Body}
+		var in struct {
+			Hash     string    `json:"plan_sha256"`
+			SpecHash string    `json:"spec_sha256"`
+			Spec     plan.Spec `json:"spec"`
+		}
+		if err == nil && json.Unmarshal(data, &in) == nil && in.Spec.Design != nil {
+			s.savingSpec.Lock()
+			defer s.savingSpec.Unlock()
+			if err := s.storeDesignEdits(r.PathValue("id"), in.Hash, in.SpecHash, in.Spec.Design); err != nil && !errors.Is(err, errNothingEdited) {
+				writeSessionError(w, err)
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+var errNothingEdited = errors.New("no person changed the design")
+
+func (s *Server) storeDesignEdits(id, hash, before string, design *plan.Design) error {
+	store, err := s.sessions()
+	if err != nil {
+		return err
+	}
+	_, err = store.Update(id, func(v *session.Session) error {
+		old := v.Specs[hash].Design
+		if v.Plan == nil || planHash(v) != hash || specHash(v) != before || !v.NoteDesign(old, design) {
+			return errNothingEdited // also if next refuses the call
+		}
+		return nil
+	})
+	return err
+}
