@@ -1,0 +1,309 @@
+// The chat "Quick start": one field for the idea, the course of the run, and the earlier chats beside it. The rules are
+// in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
+import { askEvery, canGoOn, chatsOf, endingOf, isAtEnd, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
+import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
+
+const $ = (id) => document.getElementById(id);
+const marks = { working: "…", done: "✓", problem: "!" };
+const spoken = { working: "", done: "", problem: "Problem: " };
+
+// startQuick returns the part for app.mjs. refresh reads the list of the sessions again, which then comes to list.
+export function startQuick(refresh) {
+  let shown = null; // the id of the chat on the page, "" for a new one
+  let run = null; // its newest run as the server said it last
+  let session = null; // its session, read when the text or the plan is needed
+  let text = ""; // what the person said for that run
+  let lines = new Map(); // key of a line -> {item, said}
+  let fresh = true; // the lines of this chat were not drawn yet, so they are not news
+  let prepared = null; // {id, title} of a session that was created, but whose run was refused
+  let busy = false; // a run is being started
+  let stopping = false;
+  let turn = 0; // counts looks, so that a late answer for another chat or an older one does not win
+  let timer;
+  let media = null;
+  let sessions = [];
+  const drafts = new Map(); // id of a chat -> what was typed there and not sent
+
+  function open() {
+    const id = quickID(location.hash);
+    if (!media) {
+      media = window.matchMedia("(max-width: 40rem)");
+      showSide(!media.matches);
+      media.addEventListener("change", () => { if (media.matches) showSide(false); });
+    }
+    if (id !== shown) {
+      if (shown !== null) drafts.set(shown, { text: $("quick-text").value, repo: $("quick-repo").value });
+      const draft = drafts.get(id);
+      $("quick-text").value = draft?.text ?? "";
+      $("quick-repo").value = draft?.repo ?? "";
+      if (media.matches) showSide(false);
+      reset(id);
+      say("");
+    }
+    grow();
+    draw();
+    drawChats();
+    if (id) watch(id);
+    else $("quick-text").focus();
+  }
+
+  // close ends the looking. The run goes on without the page.
+  function close() {
+    turn++;
+    clearTimeout(timer);
+  }
+
+  function reset(id) {
+    close();
+    shown = id;
+    run = session = null;
+    text = "";
+    stopping = false;
+    fresh = true;
+    for (const { item } of lines.values()) item.remove();
+    lines = new Map();
+    $("quick-news").textContent = "";
+  }
+
+  function say(problem) {
+    $("quick-problem").textContent = problem;
+  }
+
+  // watch asks for the state with call and then again every two seconds while the run works.
+  async function watch(id, call = readRun) {
+    close();
+    const mine = turn;
+    try {
+      const now = await call(id);
+      if (mine !== turn) return;
+      // The session is read after the run, so a run that is ready has its plan there.
+      const read = !session || now.state === "ready" ? await readSession(id) : session;
+      if (mine !== turn) return;
+      if (!session) {
+        text = textOf(read);
+        if (!$("quick-repo").value && !drafts.has(id)) $("quick-repo").value = read.repo ?? "";
+      }
+      const before = run?.state;
+      session = read;
+      run = now;
+      say(now.state ? "" : "Type an idea: no Quick start ran in this session yet.");
+      draw();
+      if (before && before !== now.state) refresh();
+    } catch (error) {
+      if (mine !== turn) return;
+      stopping = false;
+      say(error.message);
+      draw();
+      if (error.status === 404) return;
+    }
+    if (run?.state === "running") timer = setTimeout(() => watch(id), askEvery);
+  }
+
+  async function send() {
+    const typed = $("quick-text").value;
+    if (busy || run?.state === "running") return;
+    if (!typed.trim()) {
+      say("Type what you want to build first.");
+      $("quick-text").focus();
+      return;
+    }
+    const from = shown;
+    close();
+    const mine = turn;
+    busy = true;
+    say("");
+    draw();
+    try {
+      const id = from || await prepare(titleOf(typed));
+      const started = await startRun(id, typed, $("quick-repo").value.trim());
+      if (!from) prepared = null;
+      drafts.delete(from);
+      if (shown === from && $("quick-text").value === typed) $("quick-text").value = "";
+      refresh();
+      if (mine !== turn) return; // the person went on to something else
+      reset(id);
+      run = started;
+      text = typed;
+      fresh = false; // the first step is news
+      busy = false;
+      draw();
+      grow();
+      if (from) watch(id);
+      else location.hash = quickHash(id); // opens it, and there the looking begins
+    } catch (error) {
+      if (!from && error.status === 404) prepared = null; // the next try makes a new one
+      if (mine === turn) say(error.message);
+    } finally {
+      busy = false;
+      if (shown !== null) draw();
+    }
+  }
+
+  // prepare returns the id of a new session, or of the one that is left from a refused start.
+  async function prepare(title) {
+    if (!prepared) {
+      const { id } = await createSession(title, "autonomous");
+      prepared = { id, title };
+    } else if (prepared.title !== title) {
+      await changeSession(prepared.id, { title });
+      prepared.title = title;
+    }
+    return prepared.id;
+  }
+
+  async function goOn() {
+    if (busy) return;
+    busy = true;
+    say("");
+    draw();
+    await watch(shown, goOnWithRun);
+    busy = false;
+    draw();
+  }
+
+  function stop() {
+    stopping = true;
+    draw();
+    watch(shown, stopRun);
+  }
+
+  // draw brings the page to the present state. A line that did not change is not touched, and only what is new is announced.
+  function draw() {
+    const box = $("quick-scroll");
+    const follow = fresh || isAtEnd(box);
+    const running = run?.state === "running";
+    if (!running) stopping = false;
+    const focused = document.activeElement;
+
+    const wanted = stepLines(run);
+    if (text) wanted.unshift({ key: "person", state: "person", name: "", text });
+    const ending = endingOf(run, session?.plan);
+    if (ending) wanted.push({ key: "ending", state: "ending", name: "", text: ending });
+
+    const keys = new Set(wanted.map(({ key }) => key));
+    for (const [key, { item }] of lines) {
+      if (keys.has(key)) continue;
+      item.remove();
+      lines.delete(key);
+    }
+    const news = [];
+    for (const line of wanted) {
+      const said = `${spoken[line.state] ?? ""}${line.name ? `${line.name}: ` : ""}${line.text}`;
+      const old = lines.get(line.key);
+      if (old?.said === said && old.state === line.state) continue;
+      const item = old?.item ?? document.createElement("li");
+      fill(item, line);
+      if (!old) $("quick-lines").append(item);
+      lines.set(line.key, { item, said, state: line.state });
+      if (line.state !== "person") news.push(said);
+    }
+    if (news.length && !fresh) $("quick-news").textContent = news.join(" ");
+    if (wanted.length) fresh = false;
+
+    $("quick-question").hidden = Boolean(shown);
+    box.hidden = !shown;
+    $("quick-send").hidden = running;
+    $("quick-send").setAttribute("aria-disabled", String(busy));
+    $("quick-stop").hidden = !running;
+    $("quick-stop").textContent = stopping ? "Stopping" : "Stop";
+    $("quick-goon").hidden = !canGoOn(run);
+    $("quick-goon").setAttribute("aria-disabled", String(busy));
+    $("quick-details").hidden = !shown;
+    if (shown) $("quick-details").href = `#/s/${shown}`;
+    // A control that is hidden loses the focus, so the field gets it.
+    if (["quick-send", "quick-stop", "quick-goon"].some((id) => $(id) === focused && $(id).hidden)) $("quick-text").focus();
+    if (follow) box.scrollTop = box.scrollHeight;
+  }
+
+  function fill(item, { state, name, text: content }) {
+    item.className = `quick-${state}`;
+    if (!(state in marks)) {
+      item.textContent = content;
+      return;
+    }
+    const mark = document.createElement("span");
+    mark.className = "quick-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = marks[state];
+    const words = document.createElement("span");
+    if (spoken[state]) {
+      const hint = document.createElement("span");
+      hint.className = "spoken";
+      hint.textContent = spoken[state];
+      words.append(hint);
+    }
+    const title = document.createElement("strong");
+    title.textContent = name;
+    words.append(title, ` ${content}`);
+    item.replaceChildren(mark, words);
+  }
+
+  function showSide(visible) {
+    $("quick-side").hidden = !visible;
+    $("quick-toggle").setAttribute("aria-expanded", String(visible));
+  }
+
+  function drawChats() {
+    const chats = chatsOf(sessions);
+    const list = $("quick-chats");
+    const focused = [...list.children].map((item) => item.children[0]).find((link) => link === document.activeElement)?.href;
+    const links = chats.map(({ id, title, quick_state: state }) => {
+      const link = document.createElement("a");
+      link.href = quickHash(id);
+      if (id === shown) link.setAttribute("aria-current", "page");
+      const name = document.createElement("span");
+      name.textContent = title;
+      const small = document.createElement("small");
+      small.textContent = stateName(state);
+      link.append(name, " ", small);
+      return link;
+    });
+    list.replaceChildren(...links.map((link) => {
+      const item = document.createElement("li");
+      item.append(link);
+      return item;
+    }));
+    $("quick-none").hidden = chats.length > 0;
+    if (shown === "") $("quick-new").setAttribute("aria-current", "page");
+    else $("quick-new").removeAttribute("aria-current");
+    if (focused) links.find((link) => link.href === focused)?.focus();
+  }
+
+  // grow makes the field as high as its text. The style sheet sets the limit, and there the field scrolls.
+  function grow() {
+    const field = $("quick-text");
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }
+
+  $("quick-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    send();
+  });
+  $("quick-text").addEventListener("keydown", (event) => {
+    // While letters are being composed, as in Japanese, Enter only accepts them.
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    send();
+  });
+  $("quick-text").addEventListener("input", grow);
+  $("quick-stop").addEventListener("click", stop);
+  $("quick-goon").addEventListener("click", goOn);
+  $("quick-toggle").addEventListener("click", () => showSide($("quick-side").hidden));
+  $("quick-new").addEventListener("click", () => {
+    if (shown !== "") return; // the address changes and opens it
+    if (media.matches) showSide(false);
+    $("quick-text").focus();
+  });
+
+  return {
+    open,
+    close,
+    focus: () => $("quick-text").focus(),
+    // list takes the sessions as the server lists them.
+    list(all) {
+      sessions = all;
+      if (shown !== null) drawChats();
+    },
+  };
+}

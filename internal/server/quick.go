@@ -76,6 +76,8 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 			repo = v.Repo
 		}
 		v.Repo = repo // also if it cannot be read: then no step takes the repo from before for it
+		// Now, because the messages get the text only after the interview.
+		v.SetQuickText(in.Text)
 		v.SetQuickInput(session.QuickInput{Text: in.Text, Repo: repo, Messages: len(v.Messages), Plan: planHash(v)})
 		steps := s.quickSteps(id, in.Text, repo)
 		return quickstart.New(steps), steps, nil
@@ -305,10 +307,36 @@ func (s *Server) getQuick(w http.ResponseWriter, r *http.Request) {
 		}{"", run.Steps})
 		return
 	}
-	if run.State == session.QuickRunning && before == nil && s.quickOf(id) == nil {
-		run.State, run.Reason = session.QuickStopped, quickCutOff // the program ended before it could store that
+	if s.wasCutOff(id, run, before != nil) {
+		run.State, run.Reason = session.QuickStopped, quickCutOff
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// wasCutOff reports whether the program ended before it could store the end of run. worked says whether the run worked
+// just before the session was read.
+func (s *Server) wasCutOff(id string, run session.Quick, worked bool) bool {
+	return run.State == session.QuickRunning && !worked && s.quickOf(id) == nil
+}
+
+// quicksNow returns the ids of the sessions in which a run works.
+func (s *Server) quicksNow() map[string]bool {
+	s.quickMu.Lock()
+	defer s.quickMu.Unlock()
+	ids := make(map[string]bool, len(s.quicks))
+	for id := range s.quicks {
+		ids[id] = true
+	}
+	return ids
+}
+
+// quickState returns the state of the newest run of v as getQuick says it, or "" without one.
+func (s *Server) quickState(v *session.Session, worked bool) string {
+	run, ok := v.LatestQuick()
+	if ok && s.wasCutOff(v.ID, run, worked) {
+		return session.QuickStopped
+	}
+	return run.State
 }
 
 // stopQuick ends the run of a session and answers as getQuick. The step that works now stores nothing any more, except

@@ -11,7 +11,7 @@ const (
 	QuickStopped = "stopped" // a person or the end of the program stopped it
 )
 
-// quickLatest is the only key of Session.Quick and of Session.QuickInputs.
+// quickLatest is the only key of Session.Quick, Session.QuickInputs and Session.QuickText.
 const quickLatest = "latest"
 
 // Quick is such a run and how far it is.
@@ -63,3 +63,6 @@ func (s *Session) LatestQuickInput() (QuickInput, bool) {
 func (s *Session) SetQuickInput(in QuickInput) {
 	s.QuickInputs = map[string]QuickInput{quickLatest: in}
 }
+
+// SetQuickText stores what the person typed for the newest run in place of the text before.
+func (s *Session) SetQuickText(text string) { s.QuickText = map[string]string{quickLatest: text} }
