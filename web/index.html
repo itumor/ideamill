@@ -36,6 +36,8 @@
     <h2 id="sessions-title">Sessions</h2>
     <ul id="sessions"></ul>
     <p id="empty" class="empty" hidden>No sessions yet.</p>
+    <button id="archived-show" type="button" aria-expanded="false" aria-controls="archived" hidden>Show archived</button>
+    <ul id="archived" aria-label="Archived sessions" hidden></ul>
   </nav>
   <main>
     <p id="problem" role="alert"></p>
@@ -206,7 +208,7 @@
             </div>
           </div>
           <form id="message-form" aria-label="Message">
-            <label id="message-label" for="message">Your message</label>
+            <label id="message-label" for="message">Your message (Ctrl+Enter or Cmd+Enter sends it)</label>
             <textarea id="message" rows="4" required></textarea>
             <button id="send" type="submit">Send</button>
           </form>

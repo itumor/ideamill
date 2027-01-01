@@ -19,7 +19,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- quality    score of the whole specification with reasons, mandatory checks for a release, no model
                                  |-- quality/review  finished specification -> gaps and contradictions with quotes --> llm
                                  |-- quality/loop    check, review, improve, check again; keeps the best specification --> llm
-                                 |-- quality/compare   two revisions -> points, findings and requirements that are different, no model
+                                 |-- quality/compare   two revisions -> points, findings, requirements and design that are different, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -137,7 +137,8 @@ counts is the hash, so saving an equal plan keeps the approval. The old entry in
 stage; a plan that is changed back needs a new approval.
 One approval covers the plan, its requirements and its technical design: if the plan has a specification, a change of that goes back to `planned` in the same way,
 also the first one that is stored. An equal one keeps the approval.
-`archived` is a flag beside the stage. Nothing is deleted.
+`archived` is a flag beside the stage. Nothing is deleted. The page keeps archived sessions out of its list; "Show archived (2)" below it opens a
+second list with links to them, and is there only if there are some.
 
 ## Data
 
@@ -1113,6 +1114,9 @@ left no reports, so the page does not list them.
 - **Findings** belong together if they have the same category and place, because a model words the same gap in another way each time. Of several at one
   place, equal ones are paired first; only the surplus is gone or new.
 - **Requirements** belong together by their number. One with the same number and anything else different is changed, and never removed and added; `parts` names what is different.
+- **The design** is compared by its entries, each with a `kind`: `part`, `decision` or `not_needed`, a topic that does not apply. Parts and topics belong
+  together by their topic. A decision has no number: it is paired by what was decided, then by its reason, then by its alternatives. If as many are left in
+  both revisions, they are paired in their order, so that a reworded one shows its old and its new text. The order and the depth, which Go chooses, do not count.
 
 Below the quality `web/revisions.mjs` shows the points of all revisions as a table, the newest first. Opening one shows the difference to the one before.
 With one revision it says that there is nothing to compare, and a session without reports has no such section and asks for nothing.
@@ -1268,6 +1272,9 @@ the page shows it. `Check` in it can refuse the session: the server asks `qualit
   added for every key in `after`. The tickets go in the waves of `plan.Order`. A break before `factory` starts nothing.
 - **Released** is what has the label `factory`, `proofmill-review` or `proofmill-done`, or is closed. This is read from GitHub each time
   and not stored in the session. Such a ticket is named in `already` and never gets `factory` again, so the call can be repeated after a break.
+- **The offer of the page** leaves out what the newest [progress](#progress-of-the-tickets) shows as `building`, `review`, `merged` or closed: these tickets stand
+  under "Given already or finished" without a tick. A ticket that is `waiting` can have the label or not, so it is offered, as is one that is stuck for
+  another reason. The server decides all the same.
 - **A ticket waits with its blockers.** If a ticket in its `after` is not released, it gets no label at all and is named in `not_released`
   with these keys in `blockers`. The same goes for everything that waits for it.
 - **Labels that are too long.** GitHub allows 50 characters, and `after:KEY` can have more in a repo with a long name and large numbers.
@@ -1622,7 +1629,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |
 | `POST /api/sessions/{id}/improve/stop` | ends that call, which then stores the best revision so far and answers. Returns the same as `GET`, also if nothing runs |
-| `GET /api/sessions/{id}/revisions` | `{revisions}`: the [reports](#comparing-revisions) of the session, the newest first, each with its `hash`; an empty list if there is none. With `?a=HASH&b=HASH` the difference from a to b: `{before, after, change, categories, findings, requirements}`, where `findings` has `gone`, `new` and `still`, and `requirements` has `added`, `changed` and `removed`. It changes nothing. 400 if one of the two is missing, 404 if the session has no revision with that hash |
+| `GET /api/sessions/{id}/revisions` | `{revisions}`: the [reports](#comparing-revisions) of the session, the newest first, each with its `hash`; an empty list if there is none. With `?a=HASH&b=HASH` the difference from a to b: `{before, after, change, categories, findings, requirements, design}`, where `findings` has `gone`, `new` and `still`, and `requirements` and `design` have `added`, `changed` and `removed`. It changes nothing. 400 if one of the two is missing, 404 if the session has no revision with that hash |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. `proposal.md` of a specification that is not ready says DRAFT and the failed checks. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |

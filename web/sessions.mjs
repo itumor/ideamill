@@ -16,6 +16,8 @@ export const lessonsHash = "#/rules";
 
 // active leaves out what is archived and keeps the order of the server, the newest first.
 export const active = (sessions) => sessions.filter((s) => !s.archived);
+// archived returns only what active leaves out, in the same order.
+export const archived = (sessions) => sessions.filter((s) => s.archived);
 
 export const listSessions = () => call("GET", "api/sessions");
 export const createSession = (title, mode) => call("POST", "api/sessions", { title, mode });

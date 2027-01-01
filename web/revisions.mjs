@@ -1,5 +1,6 @@
 // How the specification became better: the points of every revision in a table, and for one that is opened what is
 // different from the one before. The server compares; the page only shows it.
+import { topicName } from "./design.mjs";
 import { nameOf } from "./quality.mjs";
 import { compareRevisions, readRevisions } from "./sessions.mjs";
 
@@ -22,6 +23,21 @@ const partNames = { from: "statements", critical: "critical or not", change: "wh
 
 // partsText names the parts of a requirement that are different.
 export const partsText = (parts) => parts.map((part) => (Object.hasOwn(partNames, part) ? partNames[part] : part)).join(", ");
+
+// designFields names the fields of an entry of the design, in the order in which they are shown.
+const designFields = { text: "Text", why: "Why", alternatives: "Not taken", evidence: "Places in the code" };
+const fieldName = (kind, field) => (kind === "decision" && field === "text" ? "Decided" : designFields[field]);
+const fieldText = (value) => (Array.isArray(value) ? value.join(", ") : value) || "nothing";
+
+// designName says what an entry of the design is: a part about a topic, a decision or a topic that does not apply.
+export function designName({ kind, topic, text }) {
+  if (kind === "decision") return `Decision: ${text}`;
+  return kind === "not_needed" ? `${topicName(topic)}, which does not apply` : topicName(topic);
+}
+
+// designLines returns the old and the new text of each field of the design that is different.
+export const designLines = ({ kind, parts, before, after }) => Object.keys(designFields).filter((field) => parts.includes(field))
+  .flatMap((field) => [`${fieldName(kind, field)} before: ${fieldText(before[field])}`, `${fieldName(kind, field)} now: ${fieldText(after[field])}`]);
 
 const hasReports = (session) => Object.keys(session?.reports ?? {}).length > 0;
 
@@ -157,7 +173,7 @@ export function startRevisions() {
     }
   }
 
-  function drawDifference(text, { before, after, change, categories, findings, requirements }) {
+  function drawDifference(text, { before, after, change, categories, findings, requirements, design }) {
     const state = make("p", `From ${before} to ${after} of 100 points: ${changeText(change)}.`);
     state.setAttribute("role", "status");
     return [
@@ -170,7 +186,36 @@ export function startRevisions() {
       ...drawList("Requirements added", requirements.added, drawRequirement),
       ...drawList("Requirements changed", requirements.changed, drawChanged),
       ...drawList("Requirements removed", requirements.removed, drawRequirement),
+      ...drawDesign(design),
     ];
+  }
+
+  // drawDesign shows nothing if the answer does not speak of the design.
+  function drawDesign(design) {
+    if (!design) return [];
+    const { added, changed, removed } = design;
+    if (!added.length && !changed.length && !removed.length) return [make("h5", "Technical design"), make("p", "There is no change.")];
+    return [
+      ...drawList("Technical design: added", added, drawDesignEntry),
+      ...drawList("Technical design: changed", changed, drawDesignChange),
+      ...drawList("Technical design: removed", removed, drawDesignEntry),
+    ];
+  }
+
+  function drawDesignEntry(entry) {
+    const item = make("li");
+    item.append(make("strong", designName(entry)));
+    for (const field of Object.keys(designFields)) {
+      const said = field === "text" && entry.kind === "decision"; // it is the name
+      if (entry[field]?.length && !said) item.append(make("p", `${fieldName(entry.kind, field)}: ${fieldText(entry[field])}`, "said"));
+    }
+    return item;
+  }
+
+  function drawDesignChange(change) {
+    const item = make("li");
+    item.append(make("strong", designName(change.after)), ...designLines(change).map((line) => make("p", line, "said")));
+    return item;
   }
 
   // drawList says "None." for an empty list, so that nobody has to guess whether something is missing.
