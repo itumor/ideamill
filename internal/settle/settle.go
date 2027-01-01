@@ -5,9 +5,7 @@ package settle
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,7 +40,8 @@ var (
 "for": {"type": "string", "enum": ["small", "person"], "description": "person if you are not sure"},
 "question": {"type": "string", "description": "The question in plain words"},
 "answer": {"type": "string", "description": "The recommended answer, one whole sentence"},
-"reason": {"type": "string", "description": "One sentence: why this answer"}}}}}}`)
+"reason": {"type": "string", "description": "One sentence: why this answer"},
+"same_as": {"type": "integer", "description": "Only if this question asks the same as another one of the list: the number of that one"}}}}}}`)
 )
 
 // Open is a question that nobody has answered. The same one in several places is one Open.
@@ -54,6 +53,7 @@ type Open struct {
 	// Person means that it is for the person whatever the model says, because the interview wrote it.
 	Person bool
 
+	same        []string // the texts of the other questions of its group, see Group
 	near        []string // keys of the tickets that improving asked about; only without Tickets
 	recommended string   // by improving, if it is known
 	was         string   // the answer of Ideamill that the person corrects; empty for a question that is open
@@ -66,6 +66,7 @@ type Proposal struct {
 	Question string
 	Answer   string
 	Reason   string
+	SameAs   string // ID of the question of the same request that asks the same and stands for both; empty without one
 }
 
 // Answer is an answer that counts.
@@ -128,6 +129,84 @@ func Collect(sess *session.Session) []Open {
 		}
 	}
 	return list
+}
+
+// Group returns the questions with each group of the session as one Open: the first of its questions that is open, with the
+// tickets of all of them. It is for the person if one of them is. Questions without a group stay as they are.
+func Group(sess *session.Session, open []Open) []Open {
+	list := []Open{}
+	done := map[string]bool{} // IDs of the questions that are in list
+	for _, one := range open {
+		if done[one.ID] {
+			continue
+		}
+		texts := sess.SameQuestionsAs(one.Text)
+		if len(texts) == 0 {
+			list = append(list, one)
+			continue
+		}
+		members := []Open{}
+		for _, text := range texts {
+			if i := slices.IndexFunc(open, func(o Open) bool { return o.ID == idOf(text) }); i >= 0 {
+				members = append(members, open[i])
+			}
+		}
+		group := members[0]
+		keys, near := []string{}, []string{}
+		for _, member := range members {
+			done[member.ID] = true
+			group.Person = group.Person || member.Person
+			keys, near = append(keys, member.Tickets...), append(near, member.near...)
+		}
+		group.Tickets, group.near = inOrder(sess.Plan, keys), nil
+		if len(group.Tickets) == 0 {
+			group.near = inOrder(sess.Plan, near)
+		}
+		for _, text := range texts {
+			if idOf(text) != group.ID {
+				group.same = append(group.same, text)
+			}
+		}
+		list = append(list, group)
+	}
+	return list
+}
+
+// Has reports whether the ID is that of the question or of another one of its group.
+func (o Open) Has(id string) bool {
+	return o.ID == id || slices.ContainsFunc(o.same, func(text string) bool { return idOf(text) == id })
+}
+
+// Join stores in v which of the questions that the model was asked about ask the same. What it said about them before does
+// not count any more.
+func Join(v *session.Session, proposals []Proposal) {
+	asked, groups := []string{}, [][]string{}
+	for _, p := range proposals {
+		asked = append(asked, p.Text)
+		group := []string{p.Text}
+		for _, other := range proposals {
+			if other.SameAs == p.ID {
+				group = append(group, other.Text)
+			}
+		}
+		if len(group) > 1 {
+			groups = append(groups, group)
+		}
+	}
+	v.JoinQuestions(asked, groups)
+}
+
+// inOrder returns the keys of the tickets that are among keys, each once and in the order of the plan.
+func inOrder(p *plan.Plan, keys []string) []string {
+	out := []string{}
+	if p != nil {
+		for _, t := range p.Tickets {
+			if slices.Contains(keys, t.Key) {
+				out = append(out, t.Key)
+			}
+		}
+	}
+	return out
 }
 
 // Correctable returns the question with that ID if Ideamill settled it by itself, so that the person can give another
@@ -219,11 +298,13 @@ type answered struct {
 		Question string `json:"question"`
 		Answer   string `json:"answer"`
 		Reason   string `json:"reason"`
+		SameAs   int    `json:"same_as"` // number of another question; 0 without one
 	} `json:"answers"`
 }
 
 // Recommend asks the model once for an answer to each question. A question is small only if the model says so, if the
-// interview did not write it, and if no word shows that it is for the person.
+// interview did not write it, and if no word shows that it is for the person. Of questions that ask the same all have to be
+// small.
 func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session, open []Open) ([]Proposal, error) {
 	proposals := []Proposal{}
 	if len(open) == 0 {
@@ -271,7 +352,45 @@ func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session
 			proposals = append(proposals, p)
 		}
 	}
+	same := sameAs(got)
+	for i := range proposals {
+		if first, ok := same[i+1]; ok {
+			proposals[i].SameAs = open[first-1].ID
+		}
+	}
+	for _, p := range proposals {
+		if p.Small {
+			continue
+		}
+		group := p.ID
+		if p.SameAs != "" {
+			group = p.SameAs
+		}
+		for i := range proposals {
+			if proposals[i].ID == group || proposals[i].SameAs == group {
+				proposals[i].Small = false
+			}
+		}
+	}
 	return proposals, nil
+}
+
+// sameAs returns for the number of a question the one that asks the same. A number that no question has and the question
+// itself count for nothing. So does a question that itself names another one, so that there is no chain and no circle.
+func sameAs(a answered) map[int]int {
+	named := map[int]int{}
+	for _, one := range a.Answers {
+		if one.SameAs >= 1 && one.SameAs <= len(a.Answers) && one.SameAs != one.Number {
+			named[one.Number] = one.SameAs
+		}
+	}
+	same := map[int]int{}
+	for number, other := range named {
+		if _, chain := named[other]; !chain {
+			same[number] = other
+		}
+	}
+	return same
 }
 
 // inside matches what means something only inside of Ideamill: numbers such as R14 and names of fields such as in_scope.
@@ -310,14 +429,7 @@ func checkAnswers(a answered, questions int, said []string) error {
 }
 
 // idOf returns the same for texts that differ only in case, spaces and signs around words.
-func idOf(text string) string {
-	words := quality.Words(text)
-	if words == "" {
-		words = oneLine(text)
-	}
-	sum := sha256.Sum256([]byte(words))
-	return hex.EncodeToString(sum[:8])
-}
+func idOf(text string) string { return session.QuestionID(text) }
 
 // titles returns the titles of the tickets with these keys.
 func titles(p *plan.Plan, keys []string) []string {

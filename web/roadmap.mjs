@@ -54,16 +54,24 @@ export const assumptionsOf = (brief) => filled(brief?.assumptions).map((assumpti
 const same = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // openPointsOf returns {text, tickets} for each point that only a person decides: those of the brief, and the questions that
-// stayed open in tickets. tickets has the names of the tickets with it.
-export function openPointsOf(brief, plan) {
+// stayed open in tickets. tickets has the names of the tickets with it. groups is same_questions of the session: the questions
+// of a group are one point, in the words of the first one that is open.
+export function openPointsOf(brief, plan, groups = {}) {
+  const groupOf = new Map(Object.values(groups ?? {}).flatMap((texts) => texts.map((text) => [same(text), texts.map(same)])));
   const points = new Map();
   const add = (text, ticket) => {
-    if (!points.has(same(text))) points.set(same(text), { text: plainWords(text.trim()), tickets: [] });
-    if (ticket) points.get(same(text)).tickets.push(nameOf(ticket));
+    const group = groupOf.get(same(text)) ?? [];
+    const key = group[0] ?? same(text);
+    const rank = group.indexOf(same(text));
+    if (!points.has(key)) points.set(key, { text: plainWords(text.trim()), rank, tickets: [] });
+    const point = points.get(key);
+    if (rank < point.rank) Object.assign(point, { text: plainWords(text.trim()), rank });
+    // A ticket can have more than one question of a group.
+    if (ticket && !point.tickets.includes(ticket)) point.tickets.push(ticket);
   };
   for (const risk of filled(brief?.risks)) if (risk.startsWith(openPointMark)) add(risk.slice(openPointMark.length));
   for (const ticket of listsOf(plan).tickets) for (const text of filled(ticket.open)) add(text, ticket);
-  return [...points.values()];
+  return [...points.values()].map(({ text, tickets }) => ({ text, tickets: tickets.map(nameOf) }));
 }
 
 // summaryText says in short what the card shows, to be read aloud, or "" without a card. It has numbers only, no names of
@@ -71,7 +79,7 @@ export function openPointsOf(brief, plan) {
 export function summaryText({ session, report, missing } = {}) {
   if (!report?.plan) return "";
   const { milestones, epics, tickets } = listsOf(report.plan);
-  const points = openPointsOf(session?.brief, report.plan).length;
+  const points = openPointsOf(session?.brief, report.plan, session?.same_questions).length;
   return [
     `The roadmap has ${count(milestones.length, "milestone")}, ${count(epics.length, "epic")} and ${count(tickets.length, "ticket")}.`,
     readyText(report, missing),

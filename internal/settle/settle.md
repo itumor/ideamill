@@ -29,6 +29,11 @@ One entry in `answers` for each question, with its `number`:
   without the question, and that can be checked with yes or no: "For a number above 12 the page shows: Enter a number
   from 1 to 12." Say what will be so. Do not tell anybody to do or to decide something.
 - `reason`: one sentence that says why this answer is a good one here. Use what the person said if it helps.
+- `same_as`: only if the question asks the same as another one of `questions` in different words, so that one answer settles
+  both completely: the `number` of that other one. Of several that ask the same, one stands for all: it has no `same_as`
+  itself, and each of the others names it. Its `question` and its `answer` are what the person sees for all of them, so they
+  cover everything that the others ask. Questions about the same subject that need two answers do not ask the same: leave
+  `same_as` out then, and also if you are not sure.
 
 Plain words means in all three texts: no numbers such as R14, S3 or E1, no names of fields such as in_scope, no keys of
 tickets, and no order to a programmer. Never say that the person said something that does not stand in `said`.

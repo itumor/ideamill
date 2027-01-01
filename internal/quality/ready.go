@@ -219,22 +219,36 @@ func (g *gate) checkSuccess() {
 	}
 }
 
-// checkOpen names a point that stands in the brief and in tickets once, at the first ticket.
+// checkOpen names a point that stands in the brief and in tickets once, at the first ticket. Of questions that ask the same
+// it names the first.
 func (g *gate) checkOpen() {
+	named := map[string]bool{} // the first text of each group that has a reason
+	again := func(text string) bool {
+		group := g.sess.SameQuestionsAs(text)
+		if len(group) == 0 {
+			return false
+		}
+		was := named[group[0]]
+		named[group[0]] = true
+		return was
+	}
 	for _, q := range g.sess.Questions {
+		if again(q.Text) {
+			continue
+		}
 		g.add(placeInterview, "Answer the open question of the interview: %q.", joinedText(q.Title, q.Text))
 	}
 	known := map[string]bool{"": true}
 	for _, t := range g.plan.Tickets {
 		for _, question := range t.Open {
-			if text := oneLine(question); !known[text] {
+			if text := oneLine(question); !known[text] && !again(text) {
 				known[text] = true
 				g.add(t.Key, "Answer the open question of the ticket %q and take it out there: %q.", t.Key, text)
 			}
 		}
 	}
 	for _, point := range g.sess.Brief.OpenPoints() {
-		if text := oneLine(point); !known[text] {
+		if text := oneLine(point); !known[text] && !again(text) {
 			known[text] = true
 			g.add(placeBrief, "Decide the open point of the brief in the interview: %q.", text)
 		}

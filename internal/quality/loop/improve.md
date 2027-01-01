@@ -33,7 +33,8 @@ Return only what changes. Whatever you leave out stays word for word as it is. E
 - `questions`: a finding that you cannot correct because only the person knows the answer. `finding` is its number. `title` says in
   a few words what it is about, `text` is the question, and `recommended` is the answer that you would give, worded so that "yes" accepts it.
   Somebody who does not write programs has to understand all three, see "Questions in plain words". Ask only what `messages`, `statements`
-  and `evidence` do not answer, and never what stands in `open_questions`. Do not correct such a finding.
+  and `evidence` do not answer, and never what stands in `open_questions`. Compare your question with each entry of `open_questions` in meaning, and not only in words:
+  if the answer to an entry would answer yours too, leave yours out, also when it is worded in another way. Do not correct such a finding.
 
 # The criterion of a scenario
 
