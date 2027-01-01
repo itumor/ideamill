@@ -580,7 +580,13 @@ func forPerson(a answer, assumption string) bool {
 	}) {
 		return true
 	}
-	what := plain(withoutWhy(assumption))
+	return ForPerson(withoutWhy(assumption))
+}
+
+// ForPerson reports whether the words of a text show that it is about money, law, personal data or access, which only a
+// person can decide. It is a net only and cannot find everything.
+func ForPerson(text string) bool {
+	what := plain(text)
 	return strings.ContainsAny(what, "€$£") ||
 		slices.ContainsFunc(personWords, func(word string) bool { return containsWords(what, word) })
 }

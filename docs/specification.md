@@ -9,6 +9,7 @@ What happens between the first sentence and the first ticket that a factory buil
 |---|---|---|
 | Interview | You say what you want, and Ideamill asks what is missing. A finished brief says the problem, the scope and what was decided | model and you |
 | Plan | The brief becomes epics and tickets. Each ticket has acceptance criteria that can be checked with yes or no | model |
+| Open questions | What the plan left open gets a recommended answer. In the mode `autonomous` Ideamill settles the small ones itself, and you see each answer as an assumption with its reason. All others wait for you. Improvement can bring new ones, which are settled in the same way | model and you, and Go checks that the answer stands in the tickets and nothing else is lost |
 | Reading | Ideamill reads the code that the plan touches and keeps quotes as evidence. Assumptions are compared with the code | model, and Go checks each quote |
 | Requirements | Each criterion is worded as a scenario of a requirement: GIVEN, WHEN, THEN and a test | model, and Go checks that none is lost |
 | Design | How it will be built, short for a small plan and complete for a risky one | model |
@@ -19,7 +20,7 @@ What happens between the first sentence and the first ticket that a factory buil
 | Files and issues | OpenSpec files, and issues that can be built without any other text | Go |
 
 The steps up to the improvement can also run by themselves from one message: in the chat **Quick start** at `#/quick`, or without a page with `POST /api/sessions/{id}/quick`. Such a run asks nothing,
-notes what only you can decide as an open point, and says for each step in one sentence what came out. It ends early if Ideamill advises against the idea, or if the
+settles small open questions with its own recommendation, leaves open what only you can decide, such as money or who may see something, and says for each step in one sentence what came out. It ends early if Ideamill advises against the idea, or if the
 interview, the plan or the requirements fail. **Go on** in the chat, or the same call without a text, goes on where such a run ended, also after a stop or a restart, and does
 not repeat what is done. See [One run for all steps](architecture.md#one-run-for-all-steps).
 
@@ -71,7 +72,8 @@ The gate decides whether a factory may get a ticket. It opens only if every mand
 - Every confirmed statement that asks for something has a requirement, and every critical requirement has a text and scenarios.
 - Every critical scenario has a condition, a result and a test, in words of its own.
 - There is a success criterion.
-- No question and no open point is left.
+- No question and no open point is left. `POST /api/sessions/{id}/settle` lists the open questions of the tickets and of the improvement with a recommended
+  answer for each, and takes your answers.
 - No critical assumption is refuted or unknown.
 - The trace has no critical gap, the plan has no errors, and the OpenSpec files are valid.
 - The specification was not changed after its review. If it was, its points say little, because the findings belong to the older text.
