@@ -44,6 +44,12 @@ export function placeOf(session, check, { place, text }) {
   return there ? "settle-title" : sectionOf(check, place);
 }
 
+// requirementAt returns the id of the title of the requirement or scenario with this number, or null if the page has none.
+function requirementAt(number) {
+  const id = `requirement-${number}-title`;
+  return $(id) ? id : null;
+}
+
 // outdatedText stands beside the score and beside the approval while the specification is another one than the reviewed.
 export const outdatedText = "The last review was for an older text. Review it again before you trust these points.";
 
@@ -74,14 +80,17 @@ function write(id, text) {
 }
 
 // makeLink scrolls to a title. Its address is the one of the open session and not the id of the title, because the
-// part behind the # opens sessions.
+// part behind the # opens sessions. title is that id, or a function that returns it when the link is used. What is folded
+// around the title opens.
 export function makeLink(id, title, text) {
   const link = make("a", text);
   link.setAttribute("href", sessionHash(id));
   link.addEventListener("click", (event) => {
     event.preventDefault();
-    $(title).scrollIntoView();
-    $(title).focus({ preventScroll: true });
+    const target = $(typeof title === "function" ? title() : title);
+    for (let around = target; around; around = around.parentElement) if (around.tagName === "DETAILS") around.open = true;
+    target.scrollIntoView();
+    target.focus({ preventScroll: true });
   });
   return link;
 }
@@ -198,7 +207,10 @@ export function startQuality(changed, step = noStep) {
     const list = make("ul");
     list.append(...reasons.map((reason) => {
       const line = make("li");
-      line.append(makeLink(session.id, placeOf(session, name, reason), reason.place), `: ${plainWords(reason.text)}`);
+      const title = placeOf(session, name, reason);
+      // The requirement itself, because it can be many screens below the heading of them all.
+      const target = title === "requirements-title" ? () => requirementAt(reason.place) ?? title : title;
+      line.append(makeLink(session.id, target, reason.place), `: ${plainWords(reason.text)}`);
       return line;
     }));
     item.append(text, list);

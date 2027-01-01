@@ -1,6 +1,6 @@
 // The requirements of a plan. Below the plan the page shows for each epic what a factory and OpenSpec get: each
 // requirement with its scenarios, its source and its problems. A person can correct names, texts and steps, and take a
-// requirement out with a reason; saving that takes the approval back.
+// requirement out with a reason; saving that takes the approval back. All of it is folded until somebody needs it.
 import { plainWords } from "./interview.mjs";
 import { readSession, readSpec, saveSpec } from "./sessions.mjs";
 
@@ -106,6 +106,7 @@ export function startRequirements(changed) {
   const states = new Map(); // id of a session -> what the page knows of its requirements
   let shown = null;
   let drawn = null; // {state, report, draft} that stands in the list, so that typing keeps the focus
+  let told = ""; // the problems that opened the fields, so that the person can fold them again
 
   function stateOf(id) {
     if (!states.has(id)) states.set(id, { turn: 0, working: "", ...nothing(), problem: "", done: "" });
@@ -123,9 +124,15 @@ export function startRequirements(changed) {
   });
 
   const isDirty = ({ stored, draft, out }) => draft !== null && (Object.keys(out).length > 0 || !same(stored, draft));
+  // isOpenWork tells whether folding would hide something that the person began and did not save.
+  const isOpenWork = (state) => isDirty(state) || state.asking !== null;
   const signature = ({ plan, specs, statements, design_code: code }) => JSON.stringify([plan, specs, statements, code]);
 
   function show(session) {
+    if (session?.id !== shown?.id) { // the person left the idea
+      $("requirements-fold").open = false;
+      told = "";
+    }
     shown = session;
     if (!session) return;
     const state = stateOf(session.id);
@@ -257,7 +264,16 @@ export function startRequirements(changed) {
     // The button stays enabled for the focus; it does nothing while a call runs.
     if (state.working) $("requirements-save").setAttribute("aria-disabled", "true");
     else $("requirements-save").removeAttribute("aria-disabled");
+    write("requirements-count", draft ? `${draft.length} ${draft.length === 1 ? "requirement" : "requirements"}` : "");
     drawEdits(state);
+  }
+
+  // unfold opens the fields for unsaved work and for a new problem. It never folds them.
+  function unfold(state) {
+    const wrong = (state.report?.problems ?? []).filter(({ key }) => key !== "Design"); // that stands beside the design
+    const problems = state.problem || wrong.length ? JSON.stringify([state.problem, wrong]) : "";
+    if (isOpenWork(state) || (problems && problems !== told)) $("requirements-fold").open = true;
+    told = problems;
   }
 
   // focusIn returns a function that gives the focus back to the control that has it now, if it is in the list.
@@ -276,6 +292,7 @@ export function startRequirements(changed) {
     $("requirements-drop").hidden = !isDirty(state);
     write("requirements-working", state.working || state.done);
     write("requirements-problem", state.problem);
+    unfold(state);
   }
 
   function drawEpics(state, plan, statements) {
@@ -313,6 +330,7 @@ export function startRequirements(changed) {
     const box = make("div", "", "requirement");
     const title = make("h5", `Requirement ${r.id}`);
     title.id = idOf(r.id, "title");
+    title.setAttribute("tabindex", "-1"); // a link under "Quality" can lead here
     box.setAttribute("role", "group");
     box.setAttribute("aria-labelledby", title.id);
     box.append(title);
@@ -353,7 +371,10 @@ export function startRequirements(changed) {
   function drawScenario(state, plan, problems, scenario) {
     const { id } = scenario;
     const box = make("div", "", "scenario");
-    box.append(make("h6", `Scenario ${id}: ${scenario.name}`), ...listOf(problemsBeside(id, problems), "wrong"));
+    const title = make("h6", `Scenario ${id}: ${scenario.name}`);
+    title.id = idOf(id, "title");
+    title.setAttribute("tabindex", "-1");
+    box.append(title, ...listOf(problemsBeside(id, problems), "wrong"));
     for (const kind of stepKinds) {
       const word = kind.toUpperCase();
       const steps = scenario[kind] ?? [];
@@ -416,6 +437,17 @@ export function startRequirements(changed) {
     return [box];
   }
 
+  // The space bar unfolds here; voice.mjs would start a recording with it.
+  $("requirements-line").addEventListener("keydown", (event) => {
+    if (event.key === " ") event.stopPropagation();
+  });
+  $("requirements-line").addEventListener("click", (event) => {
+    const state = shown && stateOf(shown.id);
+    if (!state || !$("requirements-fold").open || !isOpenWork(state)) return;
+    event.preventDefault();
+    state.done = "Save or drop your changes first. Then you can fold the requirements.";
+    drawEdits(state);
+  });
   $("requirements-save").addEventListener("click", save);
   $("requirements-drop").addEventListener("click", drop);
 

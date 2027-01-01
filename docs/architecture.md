@@ -1054,12 +1054,25 @@ code", unless there is nothing to read or it was read already, then "assumptions
 [below](#improving-a-specification), which stands behind `steps` in the list of `startWriteSpec`. After a problem in one of the first two
 the next step still runs; an error in the requirements ends the list. A later part is one more entry in the list.
 
+## Parts of this idea
+
+Below the name of an idea stands a `nav` with one link for each part that is shown. `web/parts.mjs` makes it from the table `partNames`, which has the parts in the
+order of the page. A new part gets an entry there, and its title an id that ends with `-title` and `tabindex="-1"`.
+
+- **It follows the page.** The parts are shown and hidden by their own modules, often after an answer of the server. So the list watches their attribute `hidden`. The links
+  of hidden parts are hidden and not removed, so that the focus stays. If its link or its part goes away, the nearest one that is left gets it.
+- **A link** is a `makeLink` of `web/quality.mjs`: it opens what is folded around the title, brings the title to the top and gives it the focus. The address stays.
+- **It stays in reach.** The list and the line of `web/step.mjs` share the bar `#bar`, which sticks to the top of the window. `parts.mjs` measures its height into
+  `--bar`, and `scroll-padding-top` in `web/app.css` keeps titles and fields with the focus below it. Up to a width of 60rem the list is one line that opens with a button.
+
 ## Correcting the requirements
 
 Below the plan `web/requirements.mjs` shows the requirements of each epic: number, name, text, kind, whether it is critical, the scenarios with
 their steps, the statements in `from` and the criteria in `of`. What `plan.CheckSpec` finds stands beside the requirement or the scenario
 with that number, and what concerns none of them above the list.
 
+- **Folded.** All of it is one line with the number of requirements. It opens with a click, by a link into it, for a new problem, except one of the design, and for work that is not
+  saved. With such work it cannot be folded. Nothing but the person folds it again until they leave the idea. A reason under "Quality" leads to its requirement or scenario.
 - **Edits.** A person changes names, texts and steps, and adds and takes out steps. `PUT /spec` stores them, also with problems. The page sets
   `edited` on each requirement that it changed, and the server keeps a mark that is stored, also if a call leaves it out. Blank steps of such a requirement
   are not sent. A `modified` requirement with another name becomes `renamed`; the name of a `removed` one cannot be changed.

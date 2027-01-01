@@ -187,6 +187,8 @@ started; `--data` names another one. `./ideamill serve -h` shows all flags.
 ## Step by step
 
 Here Ideamill asks, and you see and decide each step. From Quick start the side bar leads here, and **Details** opens the idea of a chat. The address is `#/`.
+Under the name of the idea stands **Parts of this idea**: one link for each part of the page, such as **Interview**, **Quality** or **Build**. It stays at the top while you scroll. In a narrow
+window it is one line: press it to open the list.
 
 1. Press **New idea**, give it a name, and choose how much Ideamill decides itself. "Guided" asks everything that matters.
 2. If there is a repo already, write `owner/name` under **Repo** and press **Read the repo**. Otherwise leave it empty.
@@ -198,7 +200,7 @@ Here Ideamill asks, and you see and decide each step. From Quick start the side 
    **Take all recommendations**. What Ideamill settled by itself stands there too; **Correct** replaces it. After the page was loaded again, a button asks for the recommendations.
 7. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. The page says how many questions are still open: with answers it gets
    better, but you can start all the same. It can take long, and new questions can come from it. They stand under **Still to decide** too.
-8. Read the result and press **Approve the plan**. If the plan or its specification changes later, it needs a new approval.
+8. Read the result and press **Approve the plan**. To change a requirement, open **Correct the requirements**: it is one line until you need it. If the plan or its specification changes later, it needs a new approval.
    If you changed the specification after its review, the page says so: press **Review again** under **Quality** before you trust the points.
 
 ## Publish

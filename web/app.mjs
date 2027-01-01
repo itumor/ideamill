@@ -8,6 +8,7 @@ import { startInterview } from "./interview.mjs";
 import { startLessons } from "./lessons.mjs";
 import { startNewRepo } from "./newrepo.mjs";
 import { startNoRequirement } from "./norequirement.mjs";
+import { startParts } from "./parts.mjs";
 import { startPlan } from "./plan.mjs";
 import { startProgress } from "./progress.mjs";
 import { startPublish } from "./publish.mjs";
@@ -54,6 +55,7 @@ const specification = startSpecification(show);
 const trace = startTrace();
 const quality = startQuality(show, step);
 const revisions = startRevisions();
+const parts = startParts();
 const backlog = startBacklog(async (id) => {
   if (overview?.part === backlog) location.hash = sessionHash(id); // or the person went on to something else
   await refreshList();
@@ -103,6 +105,7 @@ function show(session) {
   trace.show(session);
   quality.show(session);
   revisions.show(session);
+  parts.show(session); // the last one, because it lists the parts that are shown
   markCurrent();
 }
 
