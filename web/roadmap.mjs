@@ -1,7 +1,8 @@
 // The rules of the card at the end of a Quick start: what it shows, what its button does, and when it asks once more.
 // Nothing here touches the page or the server.
+import { withoutStars } from "./bold.mjs";
 import { leftOutOf } from "./doubles.mjs";
-import { plainWords } from "./interview.mjs";
+import { plainWords, pointTitle, wordsIn as same } from "./interview.mjs";
 import { fullName, nameProblem } from "./newrepo.mjs";
 import { issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
 import { progressOf, readersOf } from "./publish.mjs";
@@ -51,12 +52,11 @@ export const assumptionsOf = (brief) => filled(brief?.assumptions).map((assumpti
   return { text: plainWords(text), why: why.join(whyMark) };
 });
 
-const same = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
-// openPointsOf returns {text, tickets} for each point that only a person decides: those of the brief, and the questions that
+// openPointsOf returns {text, title, tickets} for each point that only a person decides: those of the brief, and the questions that
 // stayed open in tickets. tickets has the names of the tickets with it. groups is same_questions of the session: the questions
-// of a group are one point, in the words of the first one that is open.
-export function openPointsOf(brief, plan, groups = {}) {
+// of a group are one point, in the words of the first one that is open. notes is
+// point_notes of the session: title says what the point is about, and is missing if nobody knows.
+export function openPointsOf(brief, plan, groups = {}, notes = {}) {
   const groupOf = new Map(Object.values(groups ?? {}).flatMap((texts) => texts.map((text) => [same(text), texts.map(same)])));
   const points = new Map();
   const add = (text, ticket) => {
@@ -71,19 +71,31 @@ export function openPointsOf(brief, plan, groups = {}) {
   };
   for (const risk of filled(brief?.risks)) if (risk.startsWith(openPointMark)) add(risk.slice(openPointMark.length));
   for (const ticket of listsOf(plan).tickets) for (const text of filled(ticket.open)) add(text, ticket);
-  return [...points.values()].map(({ text, tickets }) => ({ text, tickets: tickets.map(nameOf) }));
+  return [...points.values()].map(({ text, tickets }) => {
+    const title = pointTitle(text, notes);
+    return { text, ...(title && { title }), tickets: tickets.map(nameOf) };
+  });
 }
 
-// summaryText says in short what the card shows, to be read aloud, or "" without a card. It has numbers only, no names of
-// tickets, and what is missing first if the specification is not ready. session has the brief, and report is the plan with its scores.
+// pointsText says how many open points there are, and what those are about that have a title.
+function pointsText(points) {
+  if (!points.length) return "No open point is left that only you can decide.";
+  const titles = points.flatMap(({ title }) => title ?? []);
+  const text = `${count(points.length, "open point is", "open points are")} left that only you can decide`;
+  if (!titles.length) return `${text}.`;
+  const names = withoutStars(titles.join("; "));
+  return `${text}${titles.length < points.length ? ", among them" : ""}: ${names}${/[?!]$/.test(names) ? "" : "."}`;
+}
+
+// summaryText says in short what the card shows, to be read aloud, or "" without a card. It has numbers and the
+// titles of the open points, no names of tickets, and what is missing first if the specification is not ready. session has the brief, and report is the plan with its scores.
 export function summaryText({ session, report, missing } = {}) {
   if (!report?.plan) return "";
   const { milestones, epics, tickets } = listsOf(report.plan);
-  const points = openPointsOf(session?.brief, report.plan, session?.same_questions).length;
   return [
     `The roadmap has ${count(milestones.length, "milestone")}, ${count(epics.length, "epic")} and ${count(tickets.length, "ticket")}.`,
     readyText(report, missing),
-    points ? `${count(points, "open point is", "open points are")} left that only you can decide.` : "No open point is left that only you can decide.",
+    pointsText(openPointsOf(session?.brief, report.plan, session?.same_questions, session?.point_notes)),
   ].filter(Boolean).join(" ");
 }
 

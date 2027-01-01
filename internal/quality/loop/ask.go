@@ -189,7 +189,7 @@ func (r *runner) askedAgain(next session.Asked) (session.Asked, bool) {
 }
 
 // ask puts a question about the finding to the person, unless it was asked before or the mode allows no more. In the mode autonomous it
-// becomes an open point of the brief.
+// becomes an open point of the brief, and its title and recommendation become a note of it.
 func (r *runner) ask(q session.Question, place, quote, wrong string) {
 	q.Title, q.Text, q.Recommended = oneLine(q.Title), oneLine(q.Text), oneLine(q.Recommended)
 	next := session.Asked{Text: q.Text, Place: place, Quote: quote, About: wrong}
@@ -207,6 +207,7 @@ func (r *runner) ask(q session.Question, place, quote, wrong string) {
 	case waits:
 	case limit == 0:
 		r.points = append(r.points, q.Text)
+		r.notes[session.QuestionID(q.Text)] = session.PointNote{Text: q.Text, Title: q.Title, Recommended: q.Recommended}
 		r.sess.Brief.Risks = append(r.sess.Brief.Risks, session.OpenPointMark+q.Text)
 		r.sess.NumberStatements(session.NoMessage, nil)
 	case len(r.sess.Questions) >= limit:

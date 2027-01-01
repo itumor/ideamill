@@ -32,7 +32,7 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. While the specification as a whole is not
    ready, it says "No ticket can be built yet" instead, with what is missing first and how many more things are. Below stand what Ideamill assumed and why, and
-   apart from that what only you can decide. A ticket with such a point is not ready until you have decided: write the answer as a message in the chat.
+   apart from that what only you can decide. A point that came from the improvement begins with what it is about, such as "Note on the currency: ...". A ticket with such a point is not ready until you have decided: write the answer as a message in the chat.
 6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
    **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
    If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
@@ -48,7 +48,7 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
 typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
-epics and tickets there are, how many tickets are ready to be built, or that none can be built yet and why, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
+epics and tickets there are, how many tickets are ready to be built, or that none can be built yet and why, and how many open points only you can decide, with what they are about. **Stop reading**, Escape or speaking ends that.
 
 The side bar has your earlier Quick starts, and you can go on in each of them. It also leads to the other pages: **Step by step**, **Backlog** and **Rules**.
 

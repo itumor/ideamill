@@ -192,7 +192,7 @@ export function startInterview(changed, step = noStep) {
     }
     draw("questions", questions, drawCard);
     $("accept-all").hidden = questions.length === 0;
-    draw("brief", briefParts(brief), drawPart);
+    draw("brief", briefParts(brief, session.point_notes), drawPart);
     const missing = missingParts(session.proposal);
     draw("missing-parts", missing, (name) => make("li", name));
     $("missing").hidden = missing.length === 0;
@@ -371,6 +371,21 @@ function sendButtons(element) {
   });
 }
 
+// wordsIn is the same for texts that differ only in case, spaces and signs.
+export const wordsIn = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// pointTitle says what an open point is about, or "" if nobody knows. notes is point_notes of the session.
+export function pointTitle(text, notes) {
+  const note = Object.values(notes ?? {}).find((one) => wordsIn(one.text) === wordsIn(text));
+  return plainWords(note?.title ?? "").trim().replace(/[\s.:]+$/, "");
+}
+
+// titledPoint puts the title before the text, unless the text begins with it.
+export function titledPoint(title, text) {
+  if (!title || `${wordsIn(text)} `.startsWith(`${wordsIn(title)} `)) return text;
+  return `${title}${/[?!]$/.test(title) ? "" : ":"} ${text}`;
+}
+
 // openPointMark starts a risk that is an open point. internal/session writes it.
 const openPointMark = "Open point: ";
 
@@ -383,8 +398,8 @@ export function missingParts(proposal) {
     .map(([, name]) => name);
 }
 
-// briefParts lists what the brief shows, in order. A part has a text or items.
-export function briefParts(brief) {
+// briefParts lists what the brief shows, in order. A part has a text or items. notes is point_notes of the session.
+export function briefParts(brief, notes = {}) {
   const isOpen = (risk) => risk.startsWith(openPointMark);
   const open = brief.risks?.filter(isOpen).map((risk) => risk.slice(openPointMark.length)) ?? [];
   return [
@@ -395,7 +410,7 @@ export function briefParts(brief) {
     { title: "Not in scope", items: brief.out_of_scope },
     { title: "Decisions", items: brief.decisions?.map(({ what, why }) => (why ? `${what}\nWhy: ${why}` : what)) },
     { title: "Assumptions", items: brief.assumptions, assumptions: true },
-    ...(open.length ? [{ title: "Open points", items: open }] : []),
+    ...(open.length ? [{ title: "Open points", items: open.map((text) => titledPoint(pointTitle(text, notes), text)) }] : []),
     { title: "Risks", items: brief.risks?.filter((risk) => !isOpen(risk)) },
   ];
 }
