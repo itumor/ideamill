@@ -14,6 +14,7 @@ import { startQuality } from "./quality.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startRequirements } from "./requirements.mjs";
+import { startRevisions } from "./revisions.mjs";
 import { startSpecification } from "./specification.mjs";
 import { startTrace } from "./trace.mjs";
 import { startWriteSpec } from "./writespec.mjs";
@@ -44,6 +45,7 @@ const feedback = startFeedback(show);
 const specification = startSpecification(show);
 const trace = startTrace();
 const quality = startQuality();
+const revisions = startRevisions();
 const backlog = startBacklog(async (id) => {
   if (overview?.part === backlog) location.hash = sessionHash(id); // or the person went on to something else
   await refreshList();
@@ -86,6 +88,7 @@ function show(session) {
   specification.show(session);
   trace.show(session);
   quality.show(session);
+  revisions.show(session);
   markCurrent();
 }
 

@@ -32,6 +32,7 @@ import "embed"
 //go:embed release.mjs
 //go:embed repo.mjs
 //go:embed requirements.mjs
+//go:embed revisions.mjs
 //go:embed sessions.mjs
 //go:embed specification.mjs
 //go:embed trace.mjs
