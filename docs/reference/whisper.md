@@ -13,5 +13,5 @@ whisper-server -m ggml-base.bin -l auto --port 8178
 400                    Invalid request          (plain text; for a file that is no WAV)
 ```
 
-Trim the text. Other formats such as WebM need the server flag `--convert` and ffmpeg, so the page sends WAV.
+Trim the text. A long one has a line break after each segment, also in the middle of a sentence: turn each into one space. Other formats such as WebM need the server flag `--convert` and ffmpeg, so the page sends WAV.
 A silent recording can give an empty text or something like `[BLANK_AUDIO]`: treat text that is only one pair of brackets as empty.

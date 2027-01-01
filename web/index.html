@@ -185,6 +185,14 @@
             <meter id="speak-level" aria-label="Level of the sound" min="0" max="1" value="0" hidden></meter>
             <p id="speak-news" role="status"></p>
             <p id="speak-problem" role="alert"></p>
+            <div id="speak-hint" class="hint" role="alert"></div>
+            <div id="speak-kept" role="group" aria-label="Recording that was not written down" hidden>
+              <p>Your recording is still here, only in this page and until you close or reload it.</p>
+              <div class="buttons">
+                <button id="speak-again" type="button">Try again</button>
+                <button id="speak-discard" type="button">Discard</button>
+              </div>
+            </div>
             <p class="empty">The space bar works too, outside a text field.</p>
             <div class="choice">
               <input id="speak-send" type="checkbox" checked>
@@ -248,6 +256,14 @@
             <meter id="instruct-speak-level" aria-label="Level of the sound" min="0" max="1" value="0" hidden></meter>
             <p id="instruct-speak-news" role="status"></p>
             <p id="instruct-speak-problem" role="alert"></p>
+            <div id="instruct-speak-hint" class="hint" role="alert"></div>
+            <div id="instruct-speak-kept" role="group" aria-label="Recording that was not written down" hidden>
+              <p>Your recording is still here, only in this page and until you close or reload it.</p>
+              <div class="buttons">
+                <button id="instruct-speak-again" type="button">Try again</button>
+                <button id="instruct-speak-discard" type="button">Discard</button>
+              </div>
+            </div>
           </div>
           <label>What should be different in the plan
             <textarea id="instruct" rows="2" aria-describedby="instruct-help"></textarea>
@@ -416,6 +432,14 @@
             <meter id="feedback-speak-level" aria-label="Level of the sound" min="0" max="1" value="0" hidden></meter>
             <p id="feedback-speak-news" role="status"></p>
             <p id="feedback-speak-problem" role="alert"></p>
+            <div id="feedback-speak-hint" class="hint" role="alert"></div>
+            <div id="feedback-speak-kept" role="group" aria-label="Recording that was not written down" hidden>
+              <p>Your recording is still here, only in this page and until you close or reload it.</p>
+              <div class="buttons">
+                <button id="feedback-speak-again" type="button">Try again</button>
+                <button id="feedback-speak-discard" type="button">Discard</button>
+              </div>
+            </div>
           </div>
           <label id="feedback-label" for="feedback-text">What you think</label>
           <textarea id="feedback-text" rows="3" required aria-describedby="feedback-help feedback-question"></textarea>

@@ -192,8 +192,12 @@ func form(wav []byte) (io.Reader, string, error) {
 // [BLANK_AUDIO] or (silence): one pair of brackets and nothing else.
 var noSpeech = regexp.MustCompile(`^(\[[^\[\]]*\]|\([^()]*\))$`)
 
+// lineBreak matches a line break with the white space around it. Whisper breaks
+// lines between its segments, also in the middle of a sentence.
+var lineBreak = regexp.MustCompile(`\s*[\r\n]\s*`)
+
 func clean(text string) string {
-	text = strings.TrimSpace(text)
+	text = lineBreak.ReplaceAllString(strings.TrimSpace(text), " ")
 	if noSpeech.MatchString(text) {
 		return ""
 	}

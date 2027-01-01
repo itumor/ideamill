@@ -20,7 +20,11 @@ export const active = (sessions) => sessions.filter((s) => !s.archived);
 export const listSessions = () => call("GET", "api/sessions");
 export const createSession = (title, mode) => call("POST", "api/sessions", { title, mode });
 export const readSession = (id) => call("GET", path(id));
-export const readHealth = () => call("GET", "api/health");
+// readHealth returns what works now. signal gives up.
+export const readHealth = (signal) => call("GET", "api/health", undefined, signal);
+// readSpeech returns {command, model, hint}: how to start the speech server that Ideamill expects. command and model are
+// empty where starting one does not help. signal gives up.
+export const readSpeech = (signal) => call("GET", "api/speech", undefined, signal);
 export const changeSession = (id, change) => call("PATCH", path(id), change);
 // readRepo lets the server read a repo, written owner/name, and returns the session with what was read.
 export const readRepo = (id, repo) => call("POST", `${path(id)}/repo`, { repo });
