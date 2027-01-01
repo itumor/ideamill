@@ -19,7 +19,8 @@ refused, the reasons stand behind the object. Correct exactly those and return t
 Return only what changes. Whatever you leave out stays word for word as it is. Empty lists mean that nothing changes there.
 
 - `requirements`: each changed requirement as a whole, with its `id` and with all of its scenarios, also those that stay. A new one has an
-  empty `id`, and so has a new scenario. A scenario is missing only if `take_out` names it. A new requirement needs a scenario that carries a criterion of a ticket.
+  empty `id`, and so has a new scenario. A scenario is missing only if `take_out` names it.
+  Every scenario, also a new one of an old requirement, names at least one criterion of a ticket in `of`, see "The criterion of a scenario".
 - `take_out`: each requirement or scenario that goes away because another one says the same. `id` is its number, and `stays` the number of the
   one that stays: a requirement such as R5 for a requirement, a scenario such as R5.1 for a scenario. A requirement goes with all of its
   scenarios, so leave it out of `requirements`. Leave `take_out` out, or empty, if nothing goes away. See "What says the same".
@@ -30,6 +31,15 @@ Return only what changes. Whatever you leave out stays word for word as it is. E
   a few words what it is about, `text` is the question, and `recommended` is the answer that you would give, worded so that "yes" accepts it.
   Somebody who does not write programs has to understand all three, see "Questions in plain words". Ask only what `messages`, `statements`
   and `evidence` do not answer, and never what stands in `open_questions`. Do not correct such a finding.
+
+# The criterion of a scenario
+
+Every scenario names at least one criterion in `of`, copied character by character from `acceptance` of the ticket. This is so for a new
+requirement, for a new scenario of an old requirement, and for a scenario that you change. A scenario with an empty `of` is refused.
+
+- It may be a criterion that exists already and that another scenario names too, if the new scenario shows it.
+- If none fits and the ticket has room, return the ticket with one more entry in `acceptance`, and name that one.
+- If none fits and the ticket is full, leave the finding: add neither the scenario nor the criterion.
 
 # Questions in plain words
 

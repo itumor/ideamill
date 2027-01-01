@@ -471,7 +471,14 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 			if out.Stop == session.StopQuestions && settled.Settled > 0 && len(settled.Questions) == 0 {
 				why = "only open questions were left"
 			}
-			return fmt.Sprintf("The specification has %d of 100 points after %s: %s.", report.Score, count(out.Rounds, "improvement"), why) + says, nil
+			ended := ": " + why + "."
+			switch {
+			case out.Refused != "" && out.Stop == session.StopNoGain:
+				ended = ". " + out.Refused // and not that it was no better
+			case out.Refused != "":
+				ended += " " + out.Refused
+			}
+			return fmt.Sprintf("The specification has %d of 100 points after %s", report.Score, count(out.Rounds, "improvement")) + ended + says, nil
 		}),
 	}
 	if repo != "" {

@@ -74,12 +74,16 @@ func (s *Session) revisionsByAge() []string {
 	})
 }
 
-// keepNewestRevisions drops the oldest ones above the limit.
+// keepNewestRevisions drops the oldest ones above the limit, and what was refused in a run whose revision is gone.
 func (s *Session) keepNewestRevisions() {
 	keys := s.revisionsByAge()
 	for _, key := range keys[min(len(keys), maxRevisions):] {
 		delete(s.Revisions, key)
 	}
+	maps.DeleteFunc(s.Refused, func(key, _ string) bool {
+		_, ok := s.Revisions[key]
+		return !ok
+	})
 }
 
 // NoteDesign remembers each entry of the design that a person words in another way than it is in old. It reports whether

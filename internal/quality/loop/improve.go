@@ -149,7 +149,7 @@ type question struct {
 }
 
 // write asks the model once for an improvement of the best revision and returns the revision with it. An answer that Go
-// refuses goes back once; a second one is errRefused.
+// refuses goes back once. Of a second one the changes stay that Go does not refuse; if there is none, it is errRefused.
 func (r *runner) write(ctx context.Context, work []task) (revision, error) {
 	ctx, cancel := r.step(ctx)
 	defer cancel()
@@ -161,17 +161,30 @@ func (r *runner) write(ctx context.Context, work []task) (revision, error) {
 		return revision{}, fmt.Errorf("encode the data for the model: %w", err)
 	}
 	var next revision
+	var second *answer // only if Go could read it
+	used, before := 0, r.calls
 	request := llm.Request{System: rules, Prompt: prompt.String(), Schema: json.RawMessage(schema)}
-	given, err := llm.Ask(ctx, r.Writer, request, func(a answer) (err error) {
-		next, err = r.apply(a, q)
-		return err
+	given, err := llm.Ask(ctx, r.Writer, request, func(a answer) error {
+		if r.calls == before+2 {
+			second = &a
+		}
+		c := r.apply(a, q)
+		next, used = c.next, c.used
+		return c.err()
 	})
-	if err != nil {
-		if r.failed == nil { // the model answered, and Go did not take it
+	left := 0
+	if err != nil && r.failed == nil { // the model answered, and Go did not take it
+		rest, ok := r.leaveOut(second, q)
+		if !ok {
+			r.refused.whole = true
 			return revision{}, fmt.Errorf("%w: %w", errRefused, err)
 		}
+		next, given, left, used, err = rest.next, rest.answer, rest.left, rest.used, nil
+	}
+	if err != nil {
 		return revision{}, err
 	}
+	r.refused.note(left, used)
 	for _, one := range given.Questions {
 		about := work[one.Finding-1]
 		r.ask(session.Question{Title: one.Title, Text: one.Text, Recommended: one.Recommended}, about.Place, about.Evidence, about.Wrong)
@@ -209,7 +222,7 @@ func (r *runner) questionAbout(work []task) question {
 		}
 		seen := requirement{one.ID, one.Epic, one.Name, one.Kind, one.Text, one.Critical, one.From, []scenario{}, one.Edited}
 		for _, s := range one.Scenarios {
-			seen.Scenarios = append(seen.Scenarios, scenario{s.ID, s.Name, s.Given, s.When, s.Then, s.Of, s.Test})
+			seen.Scenarios = append(seen.Scenarios, seenScenario(s))
 		}
 		q.Requirements = append(q.Requirements, seen)
 	}
@@ -236,6 +249,10 @@ func (r *runner) questionAbout(work []task) question {
 	return q
 }
 
+func seenScenario(s plan.Scenario) scenario {
+	return scenario{s.ID, s.Name, s.Given, s.When, s.Then, s.Of, s.Test}
+}
+
 // closed reports whether the model may not have the code of the repo, or not the one on which the design rests. Nobody can
 // tell whether a repo without an entry in Code is private, so it counts as closed.
 func (r *runner) closed() bool {
@@ -260,23 +277,33 @@ func (r *runner) partLocked(part plan.DesignPart) bool {
 	return r.sess.PartCorrected(part) || part.Topic == plan.TopicCurrentState && len(r.best.code.Evidence) == 0
 }
 
-// change collects the reasons against an answer.
+// change is an answer that is put into the best revision. It collects the reasons against it.
 type change struct {
 	*runner
+	a       answer
+	next    revision // counts only without a reason
+	used    int      // changes of the answer that are in next
 	q       question
 	source  map[string]bool // every number that stands somewhere in the question
 	doubles []double        // what the answer takes out, without the entries that name nothing
+	outAt   map[string]int  // where the answer has the entry of doubles with this ID
+	givenAt []int           // where the answer has each of the requirements, -1 for one that stays as it is
+	about   []entry         // what the next reasons are about
+	blamed  []entry         // what all reasons so far are about
 	reasons []error
 }
 
 func (c *change) refuse(format string, args ...any) {
 	c.reasons = append(c.reasons, fmt.Errorf(format, args...))
+	c.blamed = append(c.blamed, c.about...)
 }
 
-// apply returns the best revision with the improvement, or every reason against it at once, because the model gets only
+func (c *change) err() error { return errors.Join(c.reasons...) }
+
+// apply puts the improvement into the best revision, or finds every reason against it at once, because the model gets only
 // one more try.
-func (r *runner) apply(a answer, q question) (revision, error) {
-	c := &change{runner: r, q: q, source: map[string]bool{}}
+func (r *runner) apply(a answer, q question) *change {
+	c := &change{runner: r, a: a, q: q, source: map[string]bool{}, outAt: map[string]int{}}
 	for _, text := range q.texts() {
 		for _, n := range numbersIn(text) {
 			c.source[n] = true
@@ -292,6 +319,7 @@ func (r *runner) apply(a answer, q question) (revision, error) {
 	spec.Design = c.design(a.Design)
 	c.checkCriteria(next.plan, spec)
 	for i, one := range a.Questions {
+		c.about = []entry{{inQuestions, i}}
 		if one.Finding < 1 || one.Finding > len(q.Findings) {
 			c.refuse("question %d names the finding %d, which does not exist", i+1, one.Finding)
 		}
@@ -300,14 +328,17 @@ func (r *runner) apply(a answer, q question) (revision, error) {
 		}
 	}
 	if len(c.reasons) > 0 {
-		return revision{}, errors.Join(c.reasons...)
+		return c
 	}
+	c.about = nil
 
 	spec, err := plan.ReplaceSpec(next.plan, r.best.spec, spec, r.sess.LastScenarios)
 	if err != nil {
-		return revision{}, err
+		c.refuse("%w", err)
+		return c
 	}
 	for _, one := range taken {
+		c.about = []entry{{inTakeOut, c.outAt[one.ID]}}
 		if _, ok := requirementOf(spec, one.Stays); !ok {
 			c.refuse("%s cannot stay for %s: it is a plain requirement, which goes away for the worded one with its criteria", one.Stays, one.ID)
 		}
@@ -317,15 +348,18 @@ func (r *runner) apply(a answer, q question) (revision, error) {
 		next.code.Plan = now // the design was looked at together with the new plan
 	}
 	c.checkWhole(next)
-	return next, errors.Join(c.reasons...)
+	c.next, c.used = next, c.used+len(c.doubles)
+	return c
 }
 
 func (c *change) tickets(given []ticket) []plan.Ticket {
 	tickets := slices.Clone(c.best.plan.Tickets)
 	seen := map[string]bool{}
-	for _, g := range given {
+	for at, g := range given {
+		c.about = []entry{{inTickets, at}}
 		i := slices.IndexFunc(tickets, func(t plan.Ticket) bool { return t.Key == g.Key })
 		if i < 0 || seen[g.Key] {
+			c.about = c.ticketEntries(g.Key) // nobody knows which of two counts
 			c.refuse("the ticket %q is not in the plan, or you return it twice: return only changed tickets, each once", g.Key)
 			continue
 		}
@@ -363,6 +397,7 @@ func (c *change) tickets(given []ticket) []plan.Ticket {
 		c.keepNumbers(name, old.NotIn, t.NotIn, false)
 		c.keepNumbers(name, old.Tests, t.Tests, true)
 		tickets[i] = t
+		c.used++
 	}
 	return tickets
 }
@@ -382,10 +417,11 @@ func (c *change) requirements(given []requirement) []plan.Requirement {
 			continue
 		}
 		one.Scenarios = slices.DeleteFunc(slices.Clone(one.Scenarios), func(s plan.Scenario) bool { return c.goes(s.ID) })
-		all = append(all, one)
+		all, c.givenAt = append(all, one), append(c.givenAt, -1)
 	}
 	seen := map[string]bool{}
-	for _, g := range given {
+	for i, g := range given {
+		c.about = []entry{{inRequirements, i}}
 		if c.goes(g.ID) {
 			continue // whatever it says, it goes away
 		}
@@ -394,6 +430,7 @@ func (c *change) requirements(given []requirement) []plan.Requirement {
 		at := slices.IndexFunc(all, func(one plan.Requirement) bool { return g.ID != "" && one.ID == g.ID })
 		if g.ID != "" {
 			if at < 0 || seen[g.ID] || c.hidden(all[at]) {
+				c.about = c.requirementsNamed(g.ID)
 				c.refuse("the requirement %q does not exist, or you return it twice: leave the id of a new one empty", g.ID)
 				continue
 			}
@@ -406,12 +443,14 @@ func (c *change) requirements(given []requirement) []plan.Requirement {
 			if !slices.ContainsFunc(c.q.Epics, func(e epic) bool { return e.Key == g.Epic }) {
 				c.refuse("the new requirement %q names the epic %q, which does not exist", g.Name, g.Epic)
 			}
-			all = append(all, one)
+			all, c.givenAt = append(all, one), append(c.givenAt, i)
+			c.used++
 		case reflect.DeepEqual(tidy(one), tidy(old)):
 		case old.Edited:
 			c.refuse("the requirement %s was corrected by a person: leave it out", g.ID)
 		default:
-			all[at] = one
+			all[at], c.givenAt[at] = one, i
+			c.used++
 		}
 	}
 	return all
@@ -425,7 +464,8 @@ func (c *change) goes(id string) bool {
 // takeOut notes what goes away. It refuses an entry that names nothing, that a person corrected on one of its sides, or
 // without one that stays.
 func (c *change) takeOut(given []double) {
-	for _, d := range given {
+	for i, d := range given {
+		c.about = []entry{{inTakeOut, i}}
 		d.ID, d.Stays = strings.TrimSpace(d.ID), strings.TrimSpace(d.Stays)
 		gone, one, ok := c.numbered(d.ID)
 		kept, other, found := c.numbered(d.Stays)
@@ -437,6 +477,7 @@ func (c *change) takeOut(given []double) {
 			c.refuse("%s cannot stay for %s: name another requirement for a requirement, and another scenario for a scenario", d.Stays, d.ID)
 			continue
 		case c.goes(d.ID):
+			c.about = append(c.about, entry{inTakeOut, c.outAt[d.ID]}) // nobody knows which of the two counts
 			c.refuse("take_out has %s twice", d.ID)
 			continue
 		case gone.Edited:
@@ -446,9 +487,10 @@ func (c *change) takeOut(given []double) {
 		case !gone.IsNew():
 			c.refuse("%s changes what the repo has already: it is not taken out", d.ID)
 		}
-		c.doubles = append(c.doubles, d)
+		c.doubles, c.outAt[d.ID] = append(c.doubles, d), i
 	}
 	for _, d := range c.doubles {
+		c.about = []entry{{inTakeOut, c.outAt[d.ID]}}
 		if kept, _, _ := c.numbered(d.Stays); !c.goesWhole(d) && (c.goes(d.Stays) || c.goes(kept.ID)) {
 			c.refuse("%s cannot stay for %s: it is taken out too", d.Stays, d.ID)
 		}
@@ -489,6 +531,7 @@ func (c *change) checkTakenOut(spec plan.Spec) []TakenOut {
 		if c.goesWhole(d) {
 			continue
 		}
+		c.about = []entry{{inTakeOut, c.outAt[d.ID]}}
 		gone, one, _ := c.numbered(d.ID)
 		kept, _, _ := c.numbered(d.Stays)
 		at := slices.IndexFunc(spec.Requirements, func(r plan.Requirement) bool { return r.ID == kept.ID })
@@ -604,6 +647,7 @@ func (c *change) design(given design) *plan.Design {
 		return c.best.spec.Design
 	}
 	if c.q.Design == nil {
+		c.about = c.designEntries("")
 		c.refuse("there is no design that you could change: leave its lists empty")
 		return c.best.spec.Design
 	}
@@ -618,7 +662,8 @@ func (c *change) design(given design) *plan.Design {
 		return !seen[name]
 	}
 
-	for _, part := range given.Parts {
+	for at, part := range given.Parts {
+		c.about = []entry{{inParts, at}}
 		part.Text, part.Evidence = strings.TrimSpace(part.Text), filled(part.Evidence)
 		name := fmt.Sprintf("the part %q of the design", part.Topic)
 		if !once(name) {
@@ -633,6 +678,7 @@ func (c *change) design(given design) *plan.Design {
 			d.NotNeeded = slices.DeleteFunc(d.NotNeeded, func(skip plan.DesignSkip) bool { return skip.Topic == part.Topic })
 			c.keepNumbers(name, nil, []string{part.Text}, false)
 			d.Parts = append(d.Parts, part)
+			c.used++
 			continue
 		}
 		was := d.Parts[i]
@@ -649,8 +695,10 @@ func (c *change) design(given design) *plan.Design {
 		c.keepNumbers(name, []string{was.Text}, []string{part.Text}, false)
 		c.keepStatements(name, []string{was.Text}, []string{part.Text})
 		d.Parts[i] = part
+		c.used++
 	}
-	for _, one := range given.Decisions {
+	for at, one := range given.Decisions {
+		c.about = []entry{{inDecisions, at}}
 		one.What, one.Why, one.Alternatives, one.Evidence = strings.TrimSpace(one.What), strings.TrimSpace(one.Why), filled(one.Alternatives), filled(one.Evidence)
 		name := fmt.Sprintf("the decision %q of the design", one.What)
 		if !once(name) {
@@ -660,6 +708,7 @@ func (c *change) design(given design) *plan.Design {
 		if i < 0 {
 			c.keepNumbers(name, nil, append([]string{one.What, one.Why}, one.Alternatives...), false)
 			d.Decisions = append(d.Decisions, one)
+			c.used++
 			continue
 		}
 		was := d.Decisions[i]
@@ -675,8 +724,10 @@ func (c *change) design(given design) *plan.Design {
 		c.keepNumbers(name, before, after, false)
 		c.keepStatements(name, before, after)
 		d.Decisions[i] = one
+		c.used++
 	}
-	for _, skip := range given.NotNeeded {
+	for at, skip := range given.NotNeeded {
+		c.about = []entry{{inNotNeeded, at}}
 		skip.Why = strings.TrimSpace(skip.Why)
 		name := fmt.Sprintf("the topic %q that does not apply", skip.Topic)
 		if !once(name) {
@@ -690,6 +741,7 @@ func (c *change) design(given design) *plan.Design {
 		if i < 0 {
 			c.keepNumbers(name, nil, []string{skip.Why}, false)
 			d.NotNeeded = append(d.NotNeeded, skip)
+			c.used++
 			continue
 		}
 		was := d.NotNeeded[i]
@@ -703,6 +755,7 @@ func (c *change) design(given design) *plan.Design {
 		c.keepNumbers(name, []string{was.Why}, []string{skip.Why}, false)
 		c.keepStatements(name, []string{was.Why}, []string{skip.Why})
 		d.NotNeeded[i] = skip
+		c.used++
 	}
 	return &d
 }
@@ -722,11 +775,16 @@ func (c *change) checkCriteria(p plan.Plan, spec plan.Spec) {
 			one := plan.Criterion{Ticket: t.Key, Text: text}
 			exists[one] = true
 			if !blank(text) && !after[one] && (before[one] || !old[one]) {
+				c.about = c.without(one)
+				if !old[one] {
+					c.about = c.ticketEntries(t.Key)
+				}
 				c.refuse("no scenario carries the criterion %q of the ticket %q: name it in of, word for word", text, t.Key)
 			}
 		}
 	}
-	for _, r := range spec.Requirements {
+	for i, r := range spec.Requirements {
+		c.about = c.requirementEntry(i)
 		for _, s := range r.Scenarios {
 			for _, one := range s.Of {
 				if !exists[one] && !before[one] {
@@ -765,6 +823,7 @@ func (c *change) checkWhole(next revision) {
 	old := problems(c.best)
 	for _, problem := range problems(next) {
 		if !slices.Contains(old, problem) {
+			c.about = c.entriesAt(next.spec, problem.Key, problem.Text)
 			c.refuse("%s: %s", problem.Key, problem.Text)
 		}
 	}
@@ -778,6 +837,7 @@ func (c *change) checkWhole(next revision) {
 	}
 	if len(c.reasons) == 0 && len(files(c.best)) == 0 {
 		for _, reason := range files(next) {
+			c.about = c.entriesAt(next.spec, reason.Place, reason.Text)
 			c.refuse("%s", reason.Text)
 		}
 	}
