@@ -27,6 +27,7 @@ import "embed"
 //go:embed newrepo.mjs
 //go:embed norequirement.mjs
 //go:embed notes.mjs
+//go:embed parts.mjs
 //go:embed plan.mjs
 //go:embed planchanges.mjs
 //go:embed progress.mjs

@@ -139,9 +139,16 @@
     <section id="session" aria-labelledby="session-title" hidden>
       <h2 id="session-title" tabindex="-1"></h2>
       <p id="session-archived" class="empty" hidden>This session is archived.</p>
-      <div id="step" role="group" aria-label="What Ideamill is doing" hidden>
-        <p><span id="step-name"></span> <span id="step-time"></span></p>
-        <button id="step-stop" type="button" aria-describedby="step-name">Stop</button>
+      <div id="bar">
+        <nav id="parts" aria-labelledby="parts-name">
+          <p id="parts-name">Parts of this idea</p>
+          <button id="parts-open" type="button" aria-expanded="false" aria-controls="parts-list">Parts of this idea</button>
+          <ul id="parts-list"></ul>
+        </nav>
+        <div id="step" role="group" aria-label="What Ideamill is doing" hidden>
+          <p><span id="step-name"></span> <span id="step-time"></span></p>
+          <button id="step-stop" type="button" aria-describedby="step-name">Stop</button>
+        </div>
       </div>
       <p id="step-news" class="spoken" role="status"></p>
       <p id="step-problem" role="alert"></p>
@@ -161,7 +168,7 @@
         <p id="mode-help" class="empty">A new choice counts from the next answer on. Nothing is published without your approval.</p>
       </div>
       <section id="repo" aria-labelledby="repo-title">
-        <h3 id="repo-title">Repo</h3>
+        <h3 id="repo-title" tabindex="-1">Repo</h3>
         <form id="repo-form" aria-labelledby="repo-title">
           <label for="repo-name">Repo that the idea is about: owner/name on GitHub, gitlab.com/group/project on GitLab, or jira:example.atlassian.net/KEY in Jira</label>
           <input id="repo-name" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="repo-help">
@@ -173,7 +180,7 @@
         <div id="repo-read"></div>
       </section>
       <section id="start" aria-labelledby="start-title" hidden>
-        <h3 id="start-title">What this session starts from</h3>
+        <h3 id="start-title" tabindex="-1">What this session starts from</h3>
         <div id="start-view"></div>
       </section>
       <div class="interview">
@@ -303,7 +310,7 @@
         </section>
       </section>
       <section id="code" aria-labelledby="code-title" hidden>
-        <h3 id="code-title">Code</h3>
+        <h3 id="code-title" tabindex="-1">Code</h3>
         <p id="code-help">The model names the files that matter for the plan. Ideamill reads at most 12 of them, 120,000 bytes together, gives them to the model and checks that each statement about them has a quote. Files that can hold secrets are not read.</p>
         <div id="code-choice" class="choice" hidden>
           <input id="code-allow" type="checkbox">
@@ -328,14 +335,19 @@
         <p id="writespec-problem" role="alert"></p>
       </section>
       <section id="requirements" aria-labelledby="requirements-title" hidden>
-        <h3 id="requirements-title" tabindex="-1">Correct the requirements</h3>
-        <p id="requirements-state"></p>
-        <ul id="requirements-problems" aria-label="What is wrong beside the requirements"></ul>
-        <div id="requirements-view"></div>
-        <div id="requirements-buttons" class="buttons" hidden>
-          <button id="requirements-save" type="button" aria-describedby="requirements-state">Save the requirements</button>
-          <button id="requirements-drop" type="button" hidden>Drop my changes</button>
-        </div>
+        <details id="requirements-fold">
+          <summary id="requirements-line">
+            <h3 id="requirements-title" tabindex="-1">Correct the requirements</h3>
+            <span id="requirements-count"></span>
+          </summary>
+          <p id="requirements-state"></p>
+          <ul id="requirements-problems" aria-label="What is wrong beside the requirements"></ul>
+          <div id="requirements-view"></div>
+          <div id="requirements-buttons" class="buttons" hidden>
+            <button id="requirements-save" type="button" aria-describedby="requirements-state">Save the requirements</button>
+            <button id="requirements-drop" type="button" hidden>Drop my changes</button>
+          </div>
+        </details>
         <p id="requirements-working" role="status"></p>
         <p id="requirements-problem" role="alert"></p>
       </section>
@@ -385,7 +397,7 @@
         <p id="revisions-problem" role="alert"></p>
       </section>
       <section id="publish" aria-labelledby="publish-title" hidden>
-        <h3 id="publish-title">Publish</h3>
+        <h3 id="publish-title" tabindex="-1">Publish</h3>
         <p id="publish-state"></p>
         <section id="newrepo" aria-labelledby="newrepo-title" hidden>
           <h4 id="newrepo-title">New repo</h4>
@@ -438,7 +450,7 @@
         <p id="publish-problem" role="alert"></p>
       </section>
       <section id="release" aria-labelledby="release-title" hidden>
-        <h3 id="release-title">Build</h3>
+        <h3 id="release-title" tabindex="-1">Build</h3>
         <p id="release-help">Proofmill builds the tickets that you choose, in the right order. It needs <code>features.after_labels</code> turned on in its settings; without it a ticket does not wait for the others.</p>
         <div id="release-view"></div>
         <button id="release-send" type="button" aria-describedby="release-help">Build with Proofmill</button>
@@ -447,14 +459,14 @@
         <div id="release-result"></div>
       </section>
       <section id="progress" aria-labelledby="progress-title" hidden>
-        <h3 id="progress-title">Progress</h3>
+        <h3 id="progress-title" tabindex="-1">Progress</h3>
         <p id="progress-time" hidden>Last look at GitHub: <time id="progress-read"></time></p>
         <p id="progress-working" role="status"></p>
         <p id="progress-problem" role="status"></p>
         <div id="progress-view"></div>
       </section>
       <section id="feedback" aria-labelledby="feedback-title" hidden>
-        <h3 id="feedback-title">How is it?</h3>
+        <h3 id="feedback-title" tabindex="-1">How is it?</h3>
         <form id="feedback-form" aria-labelledby="feedback-title">
           <p id="feedback-help" class="empty">Try what was built and say what you think. Your words are kept as they are, beside what Ideamill understood.</p>
           <div id="feedback-about">
@@ -491,7 +503,7 @@
         <ol id="feedback-list" aria-label="What was said"></ol>
       </section>
       <section id="specification" aria-labelledby="specification-title" hidden>
-        <h3 id="specification-title">Specification</h3>
+        <h3 id="specification-title" tabindex="-1">Specification</h3>
         <p id="specification-help">Ideamill opens a pull request with the OpenSpec files, or updates the open one. The files hold the brief and the plan, and everybody who can read the repo can read them. Nothing is merged: a person does that on GitHub.</p>
         <button id="specification-send" type="button" aria-describedby="specification-help">Bring the specification into the repo</button>
         <p id="specification-working" role="status"></p>
