@@ -27,8 +27,8 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
 
 1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
 2. Press **Send** and watch the steps: **Repo** if you named one, **Brief**, **Plan**, **Code**, **Assumptions**, **Requirements**, **Design**, **Review** and **Improvement**. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
-3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
-   assumptions of the brief with the reason. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
+3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and with the reason in the brief and
+   on the card under **Small things that Ideamill chose. Say so if one is wrong.** You need not confirm these, and they cost no points. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. While the specification as a whole is not
    ready, it says "No ticket can be built yet" instead, with what is missing first and how many more things are. Below stand what Ideamill assumed and why, and
@@ -56,7 +56,7 @@ The side bar has your earlier Quick starts, and you can go on in each of them. I
 
 - What your sentence leaves out, such as who uses it and what does not belong to it. Each assumption stands on the card with its reason.
 - The milestones, the epics, the tickets and their order.
-- Small questions that the plan leaves open, each with its reason.
+- Small questions that the plan leaves open, each with its reason. They stand on the card under **Small things that Ideamill chose. Say so if one is wrong.** You say so in the chat.
 - The requirements, the technical design, and what it improves after its own review.
 
 ### What it never does without you
@@ -197,6 +197,7 @@ window it is one line: press it to open the list.
    in the field. The browser asks once whether the page may use the microphone.
 4. Answer the questions. Each has a recommended answer that you can accept. On the side grows the **Brief**: what is settled so far. Press **Confirm** at each assumption that is right, or **Confirm all**: that
    takes no time, and they become decisions. **Correct** puts the start of a message into the field, and you write what is true instead.
+   What Ideamill chose for small questions stands below, under **Small things that Ideamill chose. Say so if one is wrong.** It needs no confirmation and has only **Correct**.
 5. Press **Make the plan from the brief**. It gives milestones, epics and tickets with their order. Change them by hand, or under **Change the plan by talking**.
 6. Answer what stands under **Still to decide** below the plan. Each open question has a recommended answer with the reason. Press **Take this answer**, type another one first, or press
    **Take all recommendations**. What Ideamill settled by itself stands there too; **Correct** replaces it. The recommendations and what you typed are still there when the page is loaded again.

@@ -1,13 +1,14 @@
 // The card at the end of a Quick start: the roadmap, and one button that approves exactly this plan and creates its issues.
 // The rules are in roadmap.mjs. Nothing is approved or written before the button is pressed. What can follow is in quickbuild.mjs.
 import { doublesOf, drawDoubles } from "./doubles.mjs";
+import { choicesTitle, smallChoices } from "./interview.mjs";
 import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } from "./newrepo.mjs";
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
 import { startQuickBuild } from "./quickbuild.mjs";
 import { answerHere, readMissing } from "./release.mjs";
 import { repoIn } from "./repo.mjs";
-import { assumptionsOf, buttonText, canHaveNewRepo, earlierCardOf, issuesText, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
+import { assumptionsOf, buttonText, canHaveNewRepo, choicesOf, earlierCardOf, issuesText, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
 import { approvePlan, chooseDouble, createRepo, publishPlan, readNewRepo, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
 
 const lookEvery = 2000; // milliseconds between two looks at how many issues exist
@@ -36,7 +37,8 @@ function setLink(link, address) {
 // viewOf returns the parts of a card that belong to the plan and the brief. withMark(element, {key, title}) names an epic or a
 // ticket in element. The present card gets ids, because an id stands once in a page, and says how an open question is answered and which
 // tickets are not ready. groups is same_questions of the session, which an earlier card does not have. With missing the specification as a whole is not ready, and so is no ticket.
-function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null, groups = {} }) {
+// choices has the small choices of the session, which stand apart from the assumptions.
+function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null, groups = {}, choices = [] }) {
   const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
   const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
     const part = make("section");
@@ -54,17 +56,20 @@ function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = n
     return part;
   });
 
-  const assumptions = assumptionsOf(brief);
-  if (assumptions.length) {
+  for (const [id, title, entries] of [
+    ["roadmap-assumptions", "What Ideamill assumed", assumptionsOf(brief, choices)],
+    ["roadmap-choices", choicesTitle, choicesOf(brief, choices)],
+  ]) {
+    if (!entries.length) continue;
     const part = make("section");
     const list = make("ul");
-    list.append(...assumptions.map(({ text, why }) => {
+    list.append(...entries.map(({ text, why }) => {
       const item = make("li", text);
       if (why) item.append(make("small", ` Why: ${why}`));
       return item;
     }));
-    if (present) part.setAttribute("id", "roadmap-assumptions");
-    part.append(make("h4", "What Ideamill assumed"), list);
+    if (present) part.setAttribute("id", id);
+    part.append(make("h4", title), list);
     parts.push(part);
   }
   const points = openPointsOf(brief, plan, groups);
@@ -90,7 +95,8 @@ function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = n
 
 // drawEarlier returns an earlier card from what was stored of it. Its button is off for good. Whether the specification as a whole
 // was ready is not stored, so the card says of no ticket whether it is ready: the points of the tickets alone do not tell.
-export function drawEarlier(stored) {
+// choices has the small choices of the session, because the stored card has them among its assumptions.
+export function drawEarlier(stored, choices = []) {
   const { session, brief, report, button: name } = earlierCardOf(stored);
   const card = make("section", "", "earlier-card");
   const withMark = (element, { key, title }) => {
@@ -107,7 +113,7 @@ export function drawEarlier(stored) {
   button.setAttribute("disabled", "");
   card.setAttribute("aria-label", "Earlier card");
   card.append(
-    make("h3", "Earlier roadmap"), make("p", "Only the newest card says which tickets can be built."), ...viewOf(brief, report, withMark, { present: false }),
+    make("h3", "Earlier roadmap"), make("p", "Only the newest card says which tickets can be built."), ...viewOf(brief, report, withMark, { present: false, choices }),
     make("p", "You wrote a message after this card, so it can no longer create anything."), button,
   );
   return card;
@@ -423,13 +429,15 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
-  function drawView({ id, brief, same_questions: groups }, report, missing) {
+  function drawView(session, report, missing) {
+    const { id, brief, same_questions: groups } = session;
+    const choices = smallChoices(session);
     const { plan, waves, scores } = report;
-    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing), groups]);
+    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing), groups, choices]);
     if (now === drawn) return;
     drawn = now;
     marks = new Map();
-    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing, groups }));
+    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing, groups, choices }));
   }
 
   function withMark(element, { key, title }) {

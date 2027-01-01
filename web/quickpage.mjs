@@ -1,5 +1,6 @@
 // The chat "Quick start": one field for the idea, the course of the run, and the earlier chats beside it. The rules are
 // in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
+import { smallChoices } from "./interview.mjs";
 import { askEvery, canGoOn, chatsOf, earlierLines, endingOf, hasNews, isAtEnd, newestChanges, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
 import { startQuickVoice } from "./quickvoice.mjs";
 import { summaryText } from "./roadmap.mjs";
@@ -202,6 +203,7 @@ export function startQuick(refresh) {
     const ending = endingOf(run, session?.plan);
     if (ending) wanted.push({ key: "ending", state: "ending", name: "", text: ending });
 
+    const choices = session ? smallChoices(session) : []; // an earlier card shows them apart
     const keys = new Set(wanted.map(({ key }) => key));
     for (const [key, { item }] of lines) {
       if (keys.has(key)) continue;
@@ -210,11 +212,11 @@ export function startQuick(refresh) {
     }
     const news = [];
     for (const line of wanted) {
-      const said = line.card ? JSON.stringify(line.card) : `${spoken[line.state] ?? ""}${line.name ? `${line.name}: ` : ""}${line.text}`;
+      const said = line.card ? JSON.stringify([line.card, choices]) : `${spoken[line.state] ?? ""}${line.name ? `${line.name}: ` : ""}${line.text}`;
       const old = lines.get(line.key);
       if (old?.said === said && old.state === line.state) continue;
       const item = old?.item ?? document.createElement("li");
-      fill(item, line);
+      fill(item, line, choices);
       if (!old) $("quick-lines").append(item);
       lines.set(line.key, { item, said, state: line.state });
       if (line.state !== "person" && !line.quiet) news.push(said);
@@ -240,10 +242,10 @@ export function startQuick(refresh) {
     if (follow) box.scrollTop = box.scrollHeight;
   }
 
-  function fill(item, { state, name, text: content, card }) {
+  function fill(item, { state, name, text: content, card }, choices) {
     item.className = `quick-${state}`;
     if (card) {
-      item.replaceChildren(drawEarlier(card));
+      item.replaceChildren(drawEarlier(card, choices));
       return;
     }
     if (!(state in marks)) {

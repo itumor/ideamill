@@ -79,7 +79,8 @@ The gate decides whether a factory may get a ticket. It opens only if every mand
 - There is a success criterion.
 - No question and no open point is left. The page lists the open questions of the tickets and of the improvement under **Still to decide**, with a recommended
   answer for each, and takes your answers. `POST /api/sessions/{id}/settle` does the same for a program.
-- No critical assumption is refuted or unknown.
+- No critical assumption is refuted or unknown. A small choice is no such assumption: when Ideamill settled a small question by itself, nobody has to confirm the answer,
+  and it costs no points. You see each one and can correct it. If the answer is about the code that exists, or has other words by now, it counts as an assumption.
 - The trace has no critical gap, the plan has no errors, and the OpenSpec files are valid.
 - The specification was not changed after its review. If it was, its points say little, because the findings belong to the older text.
   Press **Review again** beside the score. When the change is taken back, the old review counts again. A specification that was never

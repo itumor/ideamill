@@ -1,7 +1,7 @@
 // The rules of the card at the end of a Quick start: what it shows, what its button does, and when it asks once more.
 // Nothing here touches the page or the server.
 import { leftOutOf } from "./doubles.mjs";
-import { plainWords } from "./interview.mjs";
+import { plainWords, splitAssumptions } from "./interview.mjs";
 import { fullName, nameProblem } from "./newrepo.mjs";
 import { issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
 import { progressOf, readersOf } from "./publish.mjs";
@@ -45,11 +45,17 @@ export function readyText({ plan, scores }, missing = null) {
   return `${ready} of ${count(listsOf(plan).tickets.length, "ticket is", "tickets are")} ready to be built.`;
 }
 
-// assumptionsOf returns {text, why} for each assumption of the brief. why is "" if none is known.
-export const assumptionsOf = (brief) => filled(brief?.assumptions).map((assumption) => {
+const withReason = (assumption) => {
   const [text, ...why] = assumption.split(whyMark);
   return { text: plainWords(text), why: why.join(whyMark) };
-});
+};
+
+// assumptionsOf returns {text, why} for each assumption of the brief that is no small choice. why is "" if none is known.
+// choices is what smallChoices of interview.mjs returns.
+export const assumptionsOf = (brief, choices = []) => filled(splitAssumptions(brief?.assumptions, choices).assumed).map(withReason);
+
+// choicesOf returns the same for what Ideamill chose for small questions.
+export const choicesOf = (brief, choices = []) => filled(splitAssumptions(brief?.assumptions, choices).chosen).map(withReason);
 
 const same = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 

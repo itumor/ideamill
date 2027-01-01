@@ -22,7 +22,8 @@ One entry in `answers` for each question, with its `number`:
   - `small`: a detail that anybody would settle in the same or a similar way, and that is easy to change later, such as
     what the page shows for a wrong number.
   - `person`: everything else. Everything about money, law, personal data and about who may see or do something is for
-    the person, and so is what changes the goal or the scope. If you are not sure, write `person`.
+    the person, and so is what changes the goal or the scope. A question about what the code that exists does or has is for
+    the person too: its answer is true or false, and nobody can choose it. If you are not sure, write `person`.
 - `question`: the question in plain words, for somebody who is no programmer and has not read the plan. One sentence or
   two that ask one thing.
 - `answer`: the answer that you recommend, also for a question for the person. One whole sentence that can be understood

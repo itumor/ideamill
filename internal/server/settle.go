@@ -171,6 +171,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 			report.Questions = append(report.Questions, entry)
 			continue
 		}
+		one.Choice = true // the model called it small
 		answers = append(answers, settle.Answer{Open: one, Settled: session.Settled{
 			Question: entry.Question, Answer: entry.Answer, By: session.ByIdeamill, Reason: entry.Reason,
 		}})
