@@ -536,6 +536,20 @@
               <button id="roadmap-create" type="button" hidden>Create the issues</button>
               <button id="roadmap-files" type="button">Download as OpenSpec files</button>
             </div>
+            <section id="quick-build" aria-labelledby="quick-build-title" hidden>
+              <h4 id="quick-build-title" tabindex="-1">Build</h4>
+              <p id="quick-build-ready"></p>
+              <div id="quick-build-others"></div>
+              <p id="quick-build-help">This is a decision of its own: no ticket is built before you press the button. Proofmill then builds all tickets that are ready, in the right order. It needs <code>features.after_labels</code> turned on in its settings; without it a ticket does not wait for the others.</p>
+              <div class="buttons">
+                <button id="quick-build-send" type="button" aria-describedby="quick-build-help">Build with Proofmill</button>
+              </div>
+              <p id="quick-build-state"></p>
+              <p id="quick-build-problem"></p>
+              <div id="quick-build-result"></div>
+              <div id="quick-build-progress"></div>
+              <p id="quick-build-look"></p>
+            </section>
           </section>
           <div id="quick-next" class="buttons">
             <button id="quick-goon" type="button" hidden>Go on</button>

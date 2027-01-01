@@ -194,13 +194,27 @@ the page of a session has too, and stores nothing of its own: `issues`, `doubles
 - **The repo** comes from `target` of `GET /quick`, with who can read it and what is missing, such as the token. `internal/server/quicktarget.go` asks with
   `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card has a field, which sends `POST /repo`.
 - **The button** says what it does: "Create 12 issues in owner/name", the epics and tickets without those that a person left out. It calls `approve` with both
-  hashes of the `readiness` from which the card was drawn, `publish` as a dry run, and `publish`. Without a press nothing but `GET` is sent.
+  hashes of the `readiness` from which the card was drawn, `publish` as a dry run, and `publish`. Before the plan is published nothing but `GET` is sent without a press.
 - **It asks once more** only if the dry run names a double for which no choice is stored, or a public repo of which the card did not say so. The next press is the
   answer: a double without another choice is stored as `create`, and the same calls run again.
 - **A changed plan** or specification is refused by `approve` or `publish` with 409. Then nothing was created, and the card is drawn anew.
 - **Meanwhile** the page reads the session every two seconds and says how many issues exist. In the end each epic and ticket links to its issue, also after a reload.
   After a break the button names how many are missing and goes on, as `tracker.Publish` does. Closing the page while it publishes is such a break.
 - **With errors in the plan, without a repo or with a `problem` of the target** there is no button. The OpenSpec files can be downloaded all the same.
+
+### The second decision of a Quick start
+
+When the plan of the card is `published` on GitHub, the card offers "Build with Proofmill". `web/quickbuild.mjs` has the rules and the page of this part, and
+`web/roadmappage.mjs` tells it what the card shows. It uses `offerOf` and `outcomeOf` of `web/release.mjs`, `stateText` of `web/progress.mjs` and the routes
+`readiness`, `release` and `progress`. Nothing new is stored, and no switch presses the button in advance.
+
+- **The offer** says how many tickets are `ready` and names each other one with its reasons. Tickets that were left out for an old issue are not in it, nor those that
+  Proofmill has by their progress. One that was given and waits for another looks in its progress as if nobody gave it, so after a reload it can be offered again;
+  `release` then names it in `already` and starts nothing twice.
+- **The press** sends the keys that are ready, with the hash and the repo of the card, to `POST /release`. A refusal, such as of a specification that is not ready, is shown with
+  the sentence of the route. `not_released` is shown with its blockers or its reason: a ready ticket can wait for one that is not.
+- **What became of them** comes from `POST /progress`, which writes nothing to GitHub. The page asks when a published chat is opened, after a release, and every 5 minutes while it
+  is open, but not right after publishing. A look that fails keeps the last known states and says why below them. Leaving the chat ends the looking.
 
 ## Stages of a session
 
