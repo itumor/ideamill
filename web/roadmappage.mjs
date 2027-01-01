@@ -5,6 +5,7 @@ import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } 
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
 import { startQuickBuild } from "./quickbuild.mjs";
+import { answerHere, readMissing } from "./release.mjs";
 import { repoIn } from "./repo.mjs";
 import { assumptionsOf, buttonText, canHaveNewRepo, earlierCardOf, issuesText, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
 import { approvePlan, chooseDouble, createRepo, publishPlan, readNewRepo, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
@@ -33,8 +34,9 @@ function setLink(link, address) {
 }
 
 // viewOf returns the parts of a card that belong to the plan and the brief. withMark(element, {key, title}) names an epic or a
-// ticket in element. With ids only the present card gets them, because an id stands once in a page.
-function viewOf(brief, { plan, waves, scores }, withMark, ids) {
+// ticket in element. The present card gets ids, because an id stands once in a page, and says how an open question is answered and which
+// tickets are not ready. With missing the specification as a whole is not ready, and so is no ticket.
+function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null }) {
   const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
   const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
     const part = make("section");
@@ -44,7 +46,7 @@ function viewOf(brief, { plan, waves, scores }, withMark, ids) {
       const list = make("ol");
       list.append(...epic.tickets.map((ticket) => {
         const item = withMark(make("li"), ticket);
-        if (ready.get(ticket.key) === false) item.append(make("small", " not ready yet"));
+        if (present && (missing || ready.get(ticket.key) === false)) item.append(make("small", " not ready yet"));
         return item;
       }));
       part.append(withMark(make("h5", "Epic: "), epic), list);
@@ -61,7 +63,7 @@ function viewOf(brief, { plan, waves, scores }, withMark, ids) {
       if (why) item.append(make("small", ` Why: ${why}`));
       return item;
     }));
-    if (ids) part.setAttribute("id", "roadmap-assumptions");
+    if (present) part.setAttribute("id", "roadmap-assumptions");
     part.append(make("h4", "What Ideamill assumed"), list);
     parts.push(part);
   }
@@ -72,9 +74,10 @@ function viewOf(brief, { plan, waves, scores }, withMark, ids) {
     list.append(...points.map(({ text, tickets }) => {
       const item = make("li", text);
       if (tickets.length) item.append(make("small", ` In: ${tickets.join("; ")}`));
+      if (present) item.append(make("small", ` ${answerHere}`));
       return item;
     }));
-    if (ids) part.setAttribute("id", "roadmap-open");
+    if (present) part.setAttribute("id", "roadmap-open");
     part.append(
       make("h4", "What only you can decide"),
       make("p", "Such as money, law, personal data and access. A ticket with such a point is not ready to be built until you have decided. Its issue can be created all the same."),
@@ -85,7 +88,8 @@ function viewOf(brief, { plan, waves, scores }, withMark, ids) {
   return parts;
 }
 
-// drawEarlier returns an earlier card as it was. Its button is off for good.
+// drawEarlier returns an earlier card from what was stored of it. Its button is off for good. Whether the specification as a whole
+// was ready is not stored, so the card says of no ticket whether it is ready: the points of the tickets alone do not tell.
 export function drawEarlier(stored) {
   const { session, brief, report, button: name } = earlierCardOf(stored);
   const card = make("section", "", "earlier-card");
@@ -103,7 +107,7 @@ export function drawEarlier(stored) {
   button.setAttribute("disabled", "");
   card.setAttribute("aria-label", "Earlier card");
   card.append(
-    make("h3", "Earlier roadmap"), make("p", readyText(report)), ...viewOf(brief, report, withMark, false),
+    make("h3", "Earlier roadmap"), make("p", "Only the newest card says which tickets can be built."), ...viewOf(brief, report, withMark, { present: false }),
     make("p", "You wrote a message after this card, so it can no longer create anything."), button,
   );
   return card;
@@ -126,6 +130,7 @@ export function startRoadmap({ reload, announce }) {
     if (!states.has(id)) {
       states.set(id, {
         session: null, report: null, target: null, // what the card shows
+        missing: null, // what the specification as a whole still needs before a ticket can be built, or null
         typed: null, // the values of the form for a new repo, or null before the first look
         owner: "", // "asked" while the server looks who owns the token, then "known"
         ownerProblem: "", // why nobody knows
@@ -141,8 +146,8 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // show draws the card for a run that is ready, and hides it otherwise. The plan comes with its hash from one reading, and
-  // only what was drawn from it is ever approved. It returns {session, report} as they were drawn just now, or null if there is no
-  // card, it could not be read, or a later call took over.
+  // only what was drawn from it is ever approved. It returns {session, report, missing} as they were drawn just now, or null if
+  // there is no card, it could not be read, or a later call took over.
   async function show(session, run) {
     if (!session?.plan || run?.state !== "ready") {
       leave();
@@ -154,6 +159,7 @@ export function startRoadmap({ reload, announce }) {
     const state = stateOf(id);
     shown = id;
     const turn = ++state.turn;
+    const reading = readMissing(session); // at the same time; it never throws
     let report = null;
     let problem = "";
     try {
@@ -161,18 +167,19 @@ export function startRoadmap({ reload, announce }) {
     } catch (error) {
       problem = error.message;
     }
+    const missing = await reading;
     if (turn !== state.turn) return null;
     if (report) {
       // A question belongs to the plan and the repo for which it was asked.
       if (state.report && (hashesOf(report) !== hashesOf(state.report) || run.target?.repo !== state.target.repo)) Object.assign(state, { asking: null, problem: "", done: "" });
-      Object.assign(state, { session, report, target: run.target ?? { repo: session.repo ?? "" } });
+      Object.assign(state, { session, report, missing, target: run.target ?? { repo: session.repo ?? "" } });
     }
     state.unread = problem;
     if (!isOpen(id)) return null;
-    if (report) build.open({ session, report, target: state.target });
+    if (report) build.open({ session, report, target: state.target, missing });
     draw();
     if (report) proposeOwner(id);
-    return report && { session, report };
+    return report && { session, report, missing };
   }
 
   // leave ends the looking when the person goes on to something else. A reading that still runs must not begin it again.
@@ -296,6 +303,7 @@ export function startRoadmap({ reload, announce }) {
       }
       state.done = leftAlone(result);
       state.session = await readSession(id);
+      state.missing = await readMissing(state.session); // a ticket without an issue can have been what was missing
     });
   }
 
@@ -357,7 +365,7 @@ export function startRoadmap({ reload, announce }) {
 
   function draw() {
     const state = stateOf(shown);
-    const { session, report, target, working, asking } = state;
+    const { session, report, target, missing, working, asking } = state;
     const card = $("roadmap");
     const box = $("quick-scroll");
     const follow = card.hidden && isAtEnd(box);
@@ -365,9 +373,9 @@ export function startRoadmap({ reload, announce }) {
     write("roadmap-problem", state.problem || state.unread);
     for (const id of ["roadmap-ready", "roadmap-view", "roadmap-target", "roadmap-issues", "roadmap-files"]) $(id).hidden = !report;
     if (report) {
-      drawView(session, report);
+      drawView(session, report, missing);
       drawMarks(session);
-      write("roadmap-ready", readyText(report));
+      write("roadmap-ready", readyText(report, missing));
       write("roadmap-target", targetText(target));
       write("roadmap-issues", issuesText(state));
     }
@@ -382,7 +390,7 @@ export function startRoadmap({ reload, announce }) {
     const wanted = wantedIn(state);
     drawNew(state, wanted);
     drawQuestion(state);
-    build.update({ session, report, target });
+    build.update({ session, report, target, missing });
     write("roadmap-state", report ? stateText(state) : "");
     write("roadmap-done", state.done);
 
@@ -415,13 +423,13 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
-  function drawView({ id, brief }, report) {
+  function drawView({ id, brief }, report, missing) {
     const { plan, waves, scores } = report;
-    const now = JSON.stringify([id, brief, plan, waves, scores]);
+    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing)]);
     if (now === drawn) return;
     drawn = now;
     marks = new Map();
-    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, true));
+    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing }));
   }
 
   function withMark(element, { key, title }) {

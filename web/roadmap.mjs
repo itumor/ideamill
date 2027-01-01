@@ -27,8 +27,19 @@ export function roadmapOf(plan, waves) {
   ].filter((group) => group.title || group.epics.length);
 }
 
-// readyText says how many tickets can be built as they are, or "" if the server gave no scores.
-export function readyText({ plan, scores }) {
+// blockedText says that no ticket can be built, and why. missing is what readMissing of release.mjs returns.
+export function blockedText({ text, more, unread }) {
+  return [
+    "No ticket can be built yet.",
+    `${unread ? "" : "Missing first: "}${text}`,
+    more ? `After that ${count(more, "more thing is", "more things are")} missing.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// readyText says how many tickets can be built as they are, or "" if the server gave no scores. While something is missing for
+// the specification as a whole, it says that instead, because then Proofmill gets no ticket.
+export function readyText({ plan, scores }, missing = null) {
+  if (missing) return blockedText(missing);
   if (!scores) return "";
   const ready = scores.filter(({ result }) => result === "ready").length;
   return `${ready} of ${count(listsOf(plan).tickets.length, "ticket is", "tickets are")} ready to be built.`;
@@ -55,15 +66,15 @@ export function openPointsOf(brief, plan) {
   return [...points.values()];
 }
 
-// summaryText says in at most three sentences what the card shows, to be read aloud, or "" without a card. It has numbers only,
-// no names of tickets. session has the brief, and report is the plan with its scores.
-export function summaryText({ session, report } = {}) {
+// summaryText says in short what the card shows, to be read aloud, or "" without a card. It has numbers only, no names of
+// tickets, and what is missing first if the specification is not ready. session has the brief, and report is the plan with its scores.
+export function summaryText({ session, report, missing } = {}) {
   if (!report?.plan) return "";
   const { milestones, epics, tickets } = listsOf(report.plan);
   const points = openPointsOf(session?.brief, report.plan).length;
   return [
     `The roadmap has ${count(milestones.length, "milestone")}, ${count(epics.length, "epic")} and ${count(tickets.length, "ticket")}.`,
-    readyText(report),
+    readyText(report, missing),
     points ? `${count(points, "open point is", "open points are")} left that only you can decide.` : "No open point is left that only you can decide.",
   ].filter(Boolean).join(" ");
 }

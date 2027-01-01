@@ -30,8 +30,9 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
 3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
    assumptions of the brief with the reason. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
-5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
-   apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
+5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. While the specification as a whole is not
+   ready, it says "No ticket can be built yet" instead, with what is missing first and how many more things are. Below stand what Ideamill assumed and why, and
+   apart from that what only you can decide. A ticket with such a point is not ready until you have decided: write the answer as a message in the chat.
 6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
    **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
    If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
@@ -39,15 +40,15 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
    its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
    once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
 8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
-   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. If the specification is not good enough, none gets it and the card says why:
-   correct it under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
+   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. While the specification is not ready, the button gives nothing and says why:
+   answer open questions in the chat, and correct the rest under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
 9. Afterwards the card says what became of each ticket: it waits, is being built, is in review, merged or stuck. It looks when you open the chat and every 5 minutes while it is open.
 
 **Details** opens the same idea [step by step](#step-by-step), where you can change the plan before you press the button. If the plan changed after the card was drawn, nothing is created and you see the new card.
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
 typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
-epics and tickets there are, how many tickets are ready to be built, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
+epics and tickets there are, how many tickets are ready to be built, or that none can be built yet and why, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
 
 The side bar has your earlier Quick starts, and you can go on in each of them. It also leads to the other pages: **Step by step**, **Backlog** and **Rules**.
 
@@ -82,7 +83,7 @@ A spoken word never presses one of these buttons.
 Do you want something else? Write it in the same chat, such as "leave out the export". Ideamill brings the brief up to date, changes the plan and does the steps after it again.
 
 - The chat then names the tickets that are new, changed or removed, and what was not done with the reason. Below is a new card, which needs its own press of the button.
-- The earlier card stays above, but its button is off: it can no longer create anything.
+- The earlier card stays above, but its button is off: it can no longer create anything. Only the newest card says which tickets can be built.
 - A ticket that you edited by hand under **Details** changes only if your message names it. One thing leaves it all the same: an open point that your message settles.
 - If Ideamill advised against your idea, write why you want it all the same. Then it makes the plan.
 - If issues exist already, the card says before you press what happens to them. Missing ones are created. Those that exist get the new text, unless somebody edited, closed or deleted
