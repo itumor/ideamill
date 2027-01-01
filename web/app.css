@@ -1234,6 +1234,17 @@ body:has(#quick:not([hidden])) > main {
   color: var(--problem);
 }
 
+#roadmap-new:not([hidden]) {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.375rem;
+}
+
+#roadmap-new h4 {
+  margin: 0;
+}
+
 #roadmap-question {
   margin: 0.75rem 0;
   padding: 0.75rem;

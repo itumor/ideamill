@@ -124,6 +124,9 @@ export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {
 // gets these tickets yet.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
 
+// readNewRepo returns {owner}: to whom a new repo would belong, which is the owner of the token. It creates nothing.
+export const readNewRepo = (id) => call("GET", `${path(id)}/newrepo`);
+
 // createRepo creates the repo {owner, name, private, license} for the approved plan with that hash, after the person
 // confirmed it, or goes on with it after a break. It returns {repo, private, commit}.
 export const createRepo = (id, hash, { owner, name, private: closed, license }) =>

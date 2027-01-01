@@ -524,6 +524,35 @@
               <input id="roadmap-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
               <button id="roadmap-pick" type="submit">Use this repo</button>
             </form>
+            <div id="roadmap-new" role="group" aria-labelledby="roadmap-new-title" hidden>
+              <h4 id="roadmap-new-title">Or create a new repo</h4>
+              <div id="roadmap-new-fields">
+                <label for="roadmap-new-owner">Owner on GitHub: you or an organisation</label>
+                <input id="roadmap-new-owner" type="text" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false">
+                <label for="roadmap-new-name">Name of the new repo</label>
+                <input id="roadmap-new-name" type="text" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false">
+                <label for="roadmap-new-visibility">Who can read it</label>
+                <select id="roadmap-new-visibility">
+                  <option value="private" selected>Private: only people with access</option>
+                  <option value="public">Public: everybody</option>
+                </select>
+                <label for="roadmap-new-license">Licence</label>
+                <select id="roadmap-new-license">
+                  <option value="" selected>No licence</option>
+                  <option value="apache-2.0">Apache License 2.0</option>
+                  <option value="mit">MIT License</option>
+                  <option value="bsd-2-clause">BSD 2-Clause License</option>
+                  <option value="bsd-3-clause">BSD 3-Clause License</option>
+                  <option value="mpl-2.0">Mozilla Public License 2.0</option>
+                  <option value="lgpl-3.0">GNU LGPL 3.0</option>
+                  <option value="gpl-3.0">GNU GPL 3.0</option>
+                  <option value="agpl-3.0">GNU AGPL 3.0</option>
+                  <option value="unlicense">The Unlicense</option>
+                </select>
+              </div>
+              <p id="roadmap-new-about"></p>
+              <p id="roadmap-new-hint"></p>
+            </div>
             <div id="roadmap-question" role="group" aria-labelledby="roadmap-question-title" hidden>
               <h4 id="roadmap-question-title" tabindex="-1">One more question before anything is created</h4>
               <p id="roadmap-public"></p>
