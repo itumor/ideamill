@@ -68,6 +68,7 @@ type statement struct {
 	Kind      string `json:"kind"`
 	Text      string `json:"text"`
 	Confirmed bool   `json:"confirmed"`
+	Needs     bool   `json:"needs_requirement,omitempty"` // a person said that this decision needs a requirement
 }
 
 // existing is what the model sees of a requirement that stays.
@@ -82,10 +83,12 @@ type answer struct {
 	Requirements []plan.Requirement `json:"requirements"`
 }
 
-// sizedAnswer is an answer with the sizes of the tickets. They stay raw, because no size refuses an answer.
+// sizedAnswer is an answer with the sizes of the tickets and the decisions without a requirement. Both stay raw, because
+// neither refuses an answer.
 type sizedAnswer struct {
 	answer
-	Sizes json.RawMessage `json:"sizes"`
+	Sizes         json.RawMessage `json:"sizes"`
+	NoRequirement json.RawMessage `json:"no_requirement"`
 }
 
 // sizesOf returns the sizes of these tickets, without what is no size and without other tickets.
@@ -118,11 +121,18 @@ func (r *refusal) Error() string { return strings.Join(r.reasons, "\n") }
 // The specification is complete also when there is an error, which says what the model failed to do. Write changes
 // neither the plan nor the session.
 func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, error) {
+	spec, _, err := WriteAll(ctx, provider, sess)
+	return spec, err
+}
+
+// WriteAll is Write that also returns the decisions of which the model says that they need no requirement, by the number
+// of the statement, for Session.NoteNoRequirement.
+func WriteAll(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, error) {
 	if sess.Plan == nil {
-		return plan.Spec{}, errors.New("write the requirements: the session has no plan")
+		return plan.Spec{}, nil, errors.New("write the requirements: the session has no plan")
 	}
 	p, old := *sess.Plan, sess.Specs[plan.Hash(*sess.Plan)]
-	w := writer{plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess)}
+	w := writer{plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess), without: map[int]string{}}
 	evidence := evidenceOf(sess)
 
 	var failed []error
@@ -152,9 +162,9 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (p
 		failed = append(failed, fmt.Errorf("give the numbers: %w", err))
 	}
 	if len(failed) > 0 {
-		return spec, fmt.Errorf("write the requirements: %w", errors.Join(failed...))
+		return spec, w.noRequirement(spec), fmt.Errorf("write the requirements: %w", errors.Join(failed...))
 	}
-	return spec, nil
+	return spec, w.noRequirement(spec), nil
 }
 
 // writer collects the specification epic by epic.
@@ -164,6 +174,7 @@ type writer struct {
 	spec       plan.Spec // the same with the new requirements, which have no numbers yet
 	statements []statement
 	existing   []session.Capability // what the repo has already
+	without    map[int]string       // number of a statement -> why it needs no requirement, as the model says
 }
 
 // open returns the criteria of the epic that no scenario carries, or only a plain one that no person edited.
@@ -218,13 +229,15 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 
 	var last []plan.Requirement
 	var sizes map[string]string
-	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(form)}
+	var reasons map[int]string
+	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(askingForNoRequirement(form))}
 	_, err := llm.Ask(ctx, provider, request, func(a sizedAnswer) error {
-		sizes = a.sizesOf(q.Tickets)
+		sizes, reasons = a.sizesOf(q.Tickets), a.reasons()
 		last = w.tidy(a.Requirements, epic.Key)
 		return w.check(base, last, epic.Key, open)
 	})
 	w.spec = w.withUsable(last, open)
+	maps.Copy(w.without, reasons)
 	if len(sizes) > 0 {
 		all := maps.Clone(w.spec.Sizes) // the map belongs to the session
 		if all == nil {
@@ -428,7 +441,7 @@ func statementsOf(sess *session.Session) []statement {
 	list := []statement{}
 	for id, s := range sess.Statements {
 		if n, err := strconv.Atoi(strings.TrimPrefix(id, "S")); err == nil && !s.Gone {
-			list = append(list, statement{n, s.Kind, s.Text, s.Confirmed})
+			list = append(list, statement{n, s.Kind, s.Text, s.Confirmed, sess.NeedsRequirement(id)})
 		}
 	}
 	slices.SortFunc(list, func(a, b statement) int { return a.Number - b.Number })

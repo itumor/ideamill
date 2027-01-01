@@ -41,10 +41,13 @@ export const outdatedText = "The last review was for an older text. Review it ag
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
 // signatureOf has all that the score is made from. Of a repo that was read the time is enough.
-const signatureOf = ({ id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews, revisions }) =>
+const signatureOf = ({
+  id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews,
+  revisions, no_requirement: noRequirement,
+}) =>
   JSON.stringify([
     id, stage, repo, Object.entries(repos ?? {}).map(([name, { read }]) => [name, read]), code, brief, questions, proposal, plan, specs,
-    designCode, statements, checks, issues, doubles, reviews,
+    designCode, statements, checks, issues, doubles, reviews, noRequirement,
     Object.values(revisions ?? {}).map(({ time, asked }) => [time, asked]),
   ]);
 

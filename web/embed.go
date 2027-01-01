@@ -22,6 +22,7 @@ import "embed"
 //go:embed interview.mjs
 //go:embed lessons.mjs
 //go:embed newrepo.mjs
+//go:embed norequirement.mjs
 //go:embed notes.mjs
 //go:embed plan.mjs
 //go:embed planchanges.mjs

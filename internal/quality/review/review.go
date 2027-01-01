@@ -46,7 +46,7 @@ var (
 )
 
 // question is what the model gets. It has nothing of how the specification was made: no rules of another step, no
-// answer of a model, no score and no finding.
+// message of Ideamill, no score and no finding.
 type question struct {
 	Messages   []string    `json:"messages"` // only those of the person
 	Statements []statement `json:"statements"`
@@ -54,6 +54,14 @@ type question struct {
 	Files      []file      `json:"files"`
 	Places     []string    `json:"places"`
 	LeftOut    []string    `json:"left_out,omitempty"`
+
+	NoRequirement []unneeded `json:"no_requirement,omitempty"`
+}
+
+// unneeded is a decision that is no gap although no requirement carries it.
+type unneeded struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
 }
 
 type statement struct {
@@ -132,8 +140,12 @@ func questionAbout(sess *session.Session, spec plan.Spec) (question, error) {
 			q.Messages = append(q.Messages, m.Text)
 		}
 	}
+	reasons := sess.WithoutRequirement(spec)
 	for _, st := range sess.LiveStatements() {
 		q.Statements = append(q.Statements, statement{st.ID, st.Kind, st.Text, st.Confirmed})
+		if reason, ok := reasons[st.ID]; ok {
+			q.NoRequirement = append(q.NoRequirement, unneeded{st.ID, reason})
+		}
 	}
 
 	code, designCode := sess.Code[sess.Repo], sess.DesignCode[hash]
@@ -246,6 +258,9 @@ func filter(given []session.ReviewFinding, q question, spec plan.Spec, known []q
 	texts := slices.Clone(q.Messages)
 	for _, st := range q.Statements {
 		texts = append(texts, st.Text)
+	}
+	for _, one := range q.NoRequirement {
+		texts = append(texts, one.Reason)
 	}
 	for _, e := range q.Evidence {
 		texts = append(texts, e.Quote, e.Says)
