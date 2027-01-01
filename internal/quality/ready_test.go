@@ -255,3 +255,35 @@ func TestReadyJudgesRemovals(t *testing.T) {
 		t.Errorf("a removal without a scenario: %+v", reasons)
 	}
 }
+
+// The review counts in the gate as it does in the score of the page, but only while it is about the present plan.
+func TestReadyCountsThePresentReview(t *testing.T) {
+	finding := func(severity string) session.ReviewFinding {
+		return session.ReviewFinding{Category: Design, Severity: severity, Place: "Design", Quote: "a", Wrong: "It is vague", Write: "Say more"}
+	}
+	major := finding(Major)
+	for name, one := range map[string]struct {
+		findings []session.ReviewFinding
+		lapsed   bool
+		want     []string
+	}{
+		"no finding":      {[]session.ReviewFinding{}, false, []string{}},
+		"one major":       {[]session.ReviewFinding{major}, false, []string{}},
+		"blocker":         {[]session.ReviewFinding{finding(Blocker)}, false, []string{MustScore}},
+		"many major":      {[]session.ReviewFinding{major, major, major}, false, []string{MustScore}},
+		"of another plan": {[]session.ReviewFinding{finding(Blocker)}, true, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, r := good(), rubric(t)
+			hash := plan.Hash(*s.Plan)
+			review := session.Review{Plan: hash, Findings: one.findings}
+			if one.lapsed {
+				review.Plan = "another"
+			}
+			s.Reviews = map[string]session.Review{plan.HashSpec(s.Specs[hash]): review}
+			if got := failed(MandatoryChecks(s, &r)); !slices.Equal(got, one.want) {
+				t.Errorf("failed %q, want %q: %+v", got, one.want, Ready(s, &r))
+			}
+		})
+	}
+}

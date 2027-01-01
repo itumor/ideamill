@@ -112,6 +112,10 @@ type Session struct {
 	// TakenOut has the requirements that a person took out of the specification, by their number, which is never given
 	// again. Like Quotes the map is never nil once a session was created, written or read.
 	TakenOut map[string]TakenOut `json:"taken_out"`
+
+	// Reviews has what the independent reviewer found, by the spec_sha256 of the specification that it looked at. Only
+	// the one of PresentReview counts. Like Quotes the map is never nil once a session was created, written or read.
+	Reviews map[string]Review `json:"reviews"`
 }
 
 // TakenOut is why a person took a requirement out, and the criteria that it carried then.
@@ -328,7 +332,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks and requirements that were taken out into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out and reviews into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -378,11 +382,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.TakenOut == nil {
 		s.TakenOut = map[string]TakenOut{}
 	}
+	if s.Reviews == nil {
+		s.Reviews = map[string]Review{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks and requirements that were taken out into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out and reviews into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -429,6 +436,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.TakenOut == nil {
 		s.TakenOut = map[string]TakenOut{}
+	}
+	if s.Reviews == nil {
+		s.Reviews = map[string]Review{}
 	}
 	return nil
 }

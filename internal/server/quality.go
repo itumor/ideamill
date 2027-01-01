@@ -1,11 +1,16 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality"
+	"github.com/itumor/ideamill/internal/quality/review"
+	"github.com/itumor/ideamill/internal/session"
 )
+
+var errNoRubric = errors.New("the rubric cannot be used")
 
 func init() {
 	register(func(s *Server) {
@@ -37,22 +42,39 @@ func (s *Server) getQuality(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
-	if sess.Plan == nil {
-		writePlanError(w, errNoPlan)
+	report, err := s.qualityOf(sess)
+	if err != nil {
+		writeQualityError(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+// qualityOf scores the present specification, with the findings of its review if there is one.
+func (s *Server) qualityOf(sess *session.Session) (qualityReport, error) {
+	if sess.Plan == nil {
+		return qualityReport{}, errNoPlan
 	}
 	hash := planHash(sess)
 	spec, ok := sess.Specs[hash]
 	if !ok {
-		writePlanError(w, errNoSpec)
-		return
+		return qualityReport{}, errNoSpec
 	}
 	if s.rubric == nil {
+		return qualityReport{}, errNoRubric
+	}
+	present, _ := sess.PresentReview() // none has no findings
+	return qualityReport{
+		Hash: hash, SpecHash: plan.HashSpec(spec),
+		Report: quality.Check(quality.Input{Session: sess}, *s.rubric, review.ForQuality(present)),
+		Checks: quality.MandatoryChecks(sess, s.rubric),
+	}, nil
+}
+
+func writeQualityError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoRubric) {
 		writeError(w, http.StatusInternalServerError, "Correct the file that --rubric names and start Ideamill again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, qualityReport{
-		Hash: hash, SpecHash: plan.HashSpec(spec), Report: quality.Check(quality.Input{Session: sess}, *s.rubric, nil),
-		Checks: quality.MandatoryChecks(sess, s.rubric),
-	})
+	writePlanError(w, err)
 }

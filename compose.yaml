@@ -14,6 +14,8 @@ services:
       # Without a value: passed through from your environment, and not set if it is not set there.
       IDEAMILL_LLM_URL:
       IDEAMILL_MODEL:
+      # Another model of the same provider for the review of a specification.
+      IDEAMILL_REVIEW_MODEL:
       ANTHROPIC_API_KEY:
       OPENAI_API_KEY:
       IDEAMILL_GITHUB_TOKEN:

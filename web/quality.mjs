@@ -34,10 +34,10 @@ export function sectionOf(check, place = "") {
 const hasSpec = (session) => Boolean(session?.plan) && Object.keys(session.specs ?? {}).length > 0;
 
 // signatureOf has all that the score is made from. Of a repo that was read the time is enough.
-const signatureOf = ({ id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles }) =>
+const signatureOf = ({ id, stage, repo, repos, code, brief, questions, proposal, plan, specs, design_code: designCode, statements, checks, issues, doubles, reviews }) =>
   JSON.stringify([
     id, stage, repo, Object.entries(repos ?? {}).map(([name, { read }]) => [name, read]), code, brief, questions, proposal, plan, specs,
-    designCode, statements, checks, issues, doubles,
+    designCode, statements, checks, issues, doubles, reviews,
   ]);
 
 const $ = (id) => document.getElementById(id);

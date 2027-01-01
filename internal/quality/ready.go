@@ -120,9 +120,20 @@ func (g *gate) checkScore() {
 		g.add(placeSpec, "Correct the file that --rubric names and start Ideamill again: without it there is no score.")
 		return
 	}
-	if report := Check(Input{Session: g.sess}, *g.rubric, nil); report.Score < report.Threshold {
+	if report := Check(Input{Session: g.sess}, *g.rubric, reviewed(g.sess)); report.Score < report.Threshold {
 		g.add(placeSpec, "Correct what costs points: the score is %d of 100, and at least %d are needed.", report.Score, report.Threshold)
 	}
+}
+
+// reviewed returns the findings of the present review with what the score needs, so that it is the score that the page
+// shows. review.ForQuality makes the whole findings, but its package imports this one.
+func reviewed(sess *session.Session) []Finding {
+	present, _ := sess.PresentReview() // none has no findings
+	var findings []Finding
+	for _, f := range present.Findings {
+		findings = append(findings, Finding{Category: f.Category, Severity: f.Severity, Place: f.Place, Wrong: f.Wrong, Write: f.Write})
+	}
+	return findings
 }
 
 // checkRequirements counts the statements that the trace counts: what is out of scope needs no requirement.

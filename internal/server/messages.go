@@ -27,6 +27,9 @@ func init() {
 		if p, err := newProvider(s.cfg); err == nil {
 			s.provider = p
 		}
+		if p, err := reviewerFrom(s.cfg, os.Getenv); err == nil {
+			s.reviewer = p
+		}
 		s.handle("POST /api/sessions/{id}/messages", s.sendMessage)
 	})
 }
@@ -38,9 +41,12 @@ func newProvider(cfg Config) (llm.Provider, error) {
 }
 
 // CheckProvider returns the error with which Run would refuse the choice of the
-// model. The key of anthropic is read with getenv.
+// model, or of the one for the review. The key of anthropic is read with getenv.
 func CheckProvider(cfg Config, getenv func(string) string) error {
-	_, err := providerFrom(cfg, getenv)
+	if _, err := providerFrom(cfg, getenv); err != nil {
+		return err
+	}
+	_, err := reviewerFrom(cfg, getenv)
 	return err
 }
 
@@ -78,6 +84,33 @@ func providerFrom(cfg Config, getenv func(string) string) (llm.Provider, error) 
 		return p, nil
 	}
 	return nil, fmt.Errorf("check --llm: use claude, anthropic, openai or fake, not %q", cfg.LLM)
+}
+
+// reviewerFrom returns the model of --review-model at the same provider, or nil if none is named.
+func reviewerFrom(cfg Config, getenv func(string) string) (llm.Provider, error) {
+	if cfg.ReviewModel == "" {
+		return nil, nil
+	}
+	other := cfg
+	other.Model = cfg.ReviewModel
+	// The page tells by --model alone where the words go, so it must not promise that they stay on this machine.
+	place := llm.SendsTo(other.LLM, other.LLMURL, other.Model)
+	if place != "" && llm.SendsTo(cfg.LLM, cfg.LLMURL, cfg.Model) == "" {
+		return nil, fmt.Errorf("check --review-model: name a model that runs on this machine, as that of --model does, because %q sends your words to %s", cfg.ReviewModel, place)
+	}
+	p, err := providerFrom(other, getenv)
+	if err != nil {
+		return nil, fmt.Errorf("check --review-model, which is used in place of --model: %w", err)
+	}
+	return p, nil
+}
+
+// reviewModel returns the model that reviews a specification, or nil without a usable one.
+func (s *Server) reviewModel() llm.Provider {
+	if s.cfg.ReviewModel == "" {
+		return s.provider
+	}
+	return s.reviewer
 }
 
 // sendMessage takes what the person typed and runs one round.

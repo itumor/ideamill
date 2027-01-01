@@ -343,3 +343,24 @@ func TestPublishWarnsWhenNotReady(t *testing.T) {
 		t.Errorf("a ready specification has the warning %q", got.Warning)
 	}
 }
+
+// What the review found costs points, and the gate judges the score that the page shows.
+func TestGateCountsTheReview(t *testing.T) {
+	s := gatedServer(t, "")
+	h := withLabelHub(t, s)
+	id, hash := complete(t, s)
+	publishComplete(t, s, h, id, hash)
+	change(t, s, id, func(v *session.Session) {
+		v.Reviews = map[string]session.Review{plan.HashSpec(v.Specs[hash]): {Plan: hash, Findings: []session.ReviewFinding{
+			{Category: "design", Severity: "blocker", Place: "Design", Quote: "A timer", Wrong: "Nobody starts the timer", Write: "Say who starts it"},
+		}}}
+	})
+	wantPoints(t, s, id, 85)
+	wantRefused(t, s, h, id, hash, "85 of 100")
+	if got := unpacked(t, download(s, id))["openspec/changes/ideamill-"+id+"/proposal.md"]; !strings.Contains(got, "DRAFT") {
+		t.Errorf("the download is no draft:\n%s", got)
+	}
+	if got := answer[publishReport](t, publish(s, id, hash, "octo/shop", true), http.StatusOK); !strings.Contains(got.Warning, "85 of 100") {
+		t.Errorf("the warning is %q", got.Warning)
+	}
+}
