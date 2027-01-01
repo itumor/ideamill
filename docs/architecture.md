@@ -304,7 +304,7 @@ type Session struct {
 	Start     map[string]Start     `json:"start"`    // id of a proposal -> that proposal, with which the session began; one at most; never nil
 	DesignCode map[string]DesignCode `json:"design_code"` // plan_sha256 -> the code that the design of that plan was written with; never nil
 	Checks    map[string]Check     `json:"checks"`   // S1 -> what the code says about that technical assumption; never nil
-	TakenOut  map[string]TakenOut  `json:"taken_out"` // R1 -> why a person took that requirement out; never nil
+	TakenOut  map[string]TakenOut  `json:"taken_out"` // R1 -> why a person or an improvement took that requirement out; never nil
 	Reviews   map[string]Review    `json:"reviews"`  // spec_sha256 -> what the independent reviewer found in that specification; never nil
 	Revisions map[string]Revision  `json:"revisions"` // spec_sha256 -> the best specification of one run of improving, the newest 20; never nil
 	Reports   map[string]Report    `json:"reports"`  // hash over plan_sha256 and spec_sha256 -> how good that revision was, the newest 40; never nil
@@ -416,7 +416,7 @@ type Revision struct {
 	Answered bool `json:"answered"` // the run was stopped before a review looked at an answer, so the next one has to
 }
 
-// TakenOut has the criteria that the requirement carried then. Its number is never given again.
+// TakenOut has the criteria that the requirement carried then. Its number is never given again. An improvement names the one that stays in the reason.
 type TakenOut struct {
 	Reason   string           `json:"reason"`
 	Criteria []plan.Criterion `json:"criteria"`
@@ -747,7 +747,8 @@ type DesignSkip struct{ Topic, Why string } // JSON: topic, why; a topic that do
   The design stays and gets the depth that the changed plan needs. So do the sizes of the tickets that are still there.
 - **`plan.ReplaceSpec(plan, old, next, lastScenarios)`** takes over what a person edited. `last` never falls below a number that was given.
   A requirement or a scenario gets a new number if its own is missing, wrong or doubled, or belonged to one that is gone; the scenarios of a
-  requirement with a new number follow it. A number above 1,000,000 is refused, unless one that high was given already.
+  requirement with a new number follow it. A requirement that has only plain scenarios and not the mark `edited` goes away if worded ones carry all of
+  its criteria and all numbers in its `from`. So no plain one stays beside a worded one for the same criterion. A number above 1,000,000 is refused, unless one that high was given already.
 - **`plan.LastScenarios(known, spec)`** adds the scenarios of a specification to the highest numbers known so far. The server keeps the result in
   `last_scenarios` of the session, because a specification does not know the scenarios that were taken out.
 - **`plan.HashSpec(spec)`** is the `spec_sha256`.
@@ -1321,12 +1322,18 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
 - **A review that is there** for the present plan and specification is used, so the step before is not repeated. It is made anew if the person answered a question
   since, or if code of a private repo is closed now.
 - **An improvement** is one question to the model of `--model` with the findings (`improve.md`). It returns only changed requirements, entries of the design and tickets, and
-  Go copies everything else: kind, epic, risk, order, `open` and `covers` stay. It can add a requirement, a scenario or a criterion, but no ticket, and it takes nothing out.
+  Go copies everything else: kind, epic, risk, order, `open` and `covers` stay. It can add a requirement, a scenario or a criterion, but no ticket.
+- **Taking out doubles.** The optional list `take_out` of the answer names requirements and scenarios that say the same as another one, each as `{id, stays}` with the number
+  of the one that stays: a requirement for a requirement, a scenario for a scenario. Go accepts an entry only if another scenario still names each of its criteria, if the
+  requirement that stays has each number in `from` of the one that goes, if neither of the two has `edited`, and if the one that stays is not taken out too. A confirmed
+  statement that stood there word for word has to stand in what stays. A requirement that changes what the repo has is not taken out. The one that stays becomes critical if the other one was.
+  With the best revision each requirement that went away is noted in `taken_out` of the session with its criteria, and the one that stays as the reason.
 - **Go refuses an improvement** as a whole, and sends it back once with the reasons, if it
   - takes a confirmed statement out of a text in which it stands word for word, or its number out of `from`,
   - changes a requirement with `edited`, a ticket in `hand_edited`, or an entry of the design that has one of its texts in `design_edits`,
   - loses a number, or has one that stands nowhere else; only an example in a condition or a test can have a new one,
-  - loses or rewords an acceptance criterion, loses a scenario, or leaves a criterion without a scenario,
+  - loses or rewords an acceptance criterion, loses a scenario that `take_out` does not name, or leaves a criterion without a scenario,
+  - takes something out against the rules above,
   - gives a ticket more than 7 things to build or 10 criteria, the limits of `readiness`, unless it had as many or more before,
   - brings a problem of form that was not there before.
 - **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.

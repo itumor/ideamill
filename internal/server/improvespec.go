@@ -215,6 +215,9 @@ func storeImproved(v *session.Session, result *loop.Result) {
 			setPlan(v, result.Plan)
 		}
 		setSpec(v, result.Spec)
+		for _, one := range result.TakenOut {
+			v.TakenOut[one.ID] = session.TakenOut{Reason: one.Stays + " stays and says the same.", Criteria: one.Criteria}
+		}
 		if result.HasCode {
 			v.DesignCode[planHash(v)] = result.Code
 		}

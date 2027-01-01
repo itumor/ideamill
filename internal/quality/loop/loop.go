@@ -49,12 +49,21 @@ type Result struct {
 	Plain   map[string]session.PlainQuestion // for Session.PlainQuestions, also of findings that Review does not have
 	Changed bool                             // the plan or the specification is another one than before
 
+	TakenOut []TakenOut // requirements that Spec does not have any more, in the order in which they went away
+
 	Questions  []session.Question // new ones
 	OpenPoints []string           // new ones, without the mark; only in the mode autonomous
 
 	Revision session.Revision
 	Reports  []session.Report // of the revision that the run started from, and of the best one if Changed
 	Problem  error            // why the last round gave nothing, or nil
+}
+
+// TakenOut is a requirement that an improvement took out because another one says the same.
+type TakenOut struct {
+	ID       string
+	Stays    string           // number of the other one
+	Criteria []plan.Criterion // what it carried then
 }
 
 // revision is one state of the plan and its specification.
@@ -64,6 +73,8 @@ type revision struct {
 	code    session.DesignCode
 	hasCode bool
 	review  *session.Review
+
+	takenOut []TakenOut // since the start of the run
 }
 
 // runner holds the state of one run.
@@ -322,7 +333,7 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 	}
 	return &Result{
 		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review, Plain: r.sess.PlainQuestions,
-		Changed: !same(r.best, start), Questions: r.questions, OpenPoints: r.points, Problem: problem,
+		Changed: !same(r.best, start), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, Problem: problem,
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,
 			Report: session.RevisionReport{Score: r.fullScore(r.best), Threshold: v.report.Threshold, Failed: v.failed()},

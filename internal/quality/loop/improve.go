@@ -41,6 +41,10 @@ const (
 "of": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["ticket", "text"], "properties": {
 "ticket": {"type": "string"}, "text": {"type": "string", "description": "Word for word"}}}},
 "test": {"type": "string"}}}}}}},
+"take_out": {"type": "array", "description": "Requirements and scenarios that say the same as another one", "items": {
+"type": "object", "additionalProperties": false, "required": ["id", "stays"], "properties": {
+"id": {"type": "string", "description": "Goes away, such as R2 or R2.1"},
+"stays": {"type": "string", "description": "Stays and says the same: a requirement for a requirement, a scenario for a scenario"}}}},
 "design": {"type": "object", "additionalProperties": false, "required": ["parts", "decisions", "not_needed"], "properties": {
 "parts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["topic", "text", "evidence"], "properties": {
 "topic": {"type": "string"}, "text": {"type": "string"}, "evidence": ` + textList + `}}},
@@ -99,9 +103,16 @@ type design struct {
 	Locked    []string              `json:"locked,omitempty"` // topics and decisions; only in the question
 }
 
+// double is a requirement or a scenario that goes away, and the one that stays and says the same.
+type double struct {
+	ID    string `json:"id"`
+	Stays string `json:"stays"`
+}
+
 // answer is what the model returns.
 type answer struct {
 	Requirements []requirement `json:"requirements"`
+	TakeOut      []double      `json:"take_out"` // can be missing
 	Design       design        `json:"design"`
 	Tickets      []ticket      `json:"tickets"`
 	Questions    []struct {
@@ -254,6 +265,7 @@ type change struct {
 	*runner
 	q       question
 	source  map[string]bool // every number that stands somewhere in the question
+	doubles []double        // what the answer takes out, without the entries that name nothing
 	reasons []error
 }
 
@@ -274,7 +286,9 @@ func (r *runner) apply(a answer, q question) (revision, error) {
 	next.review = nil
 	next.plan.Tickets = c.tickets(a.Tickets)
 	spec := r.best.spec
+	c.takeOut(a.TakeOut)
 	spec.Requirements = c.requirements(a.Requirements)
+	taken := c.checkTakenOut(spec)
 	spec.Design = c.design(a.Design)
 	c.checkCriteria(next.plan, spec)
 	for i, one := range a.Questions {
@@ -293,7 +307,12 @@ func (r *runner) apply(a answer, q question) (revision, error) {
 	if err != nil {
 		return revision{}, err
 	}
-	next.spec = spec
+	for _, one := range taken {
+		if _, ok := requirementOf(spec, one.Stays); !ok {
+			c.refuse("%s cannot stay for %s: it is a plain requirement, which goes away for the worded one with its criteria", one.Stays, one.ID)
+		}
+	}
+	next.spec, next.takenOut = spec, slices.Concat(r.best.takenOut, taken)
 	if old, now := plan.Hash(r.best.plan), plan.Hash(next.plan); next.code.Plan == old {
 		next.code.Plan = now // the design was looked at together with the new plan
 	}
@@ -355,10 +374,22 @@ func (c *change) keepSmall(name, what string, old, next []string, limit int) {
 	}
 }
 
+// requirements returns those of the best revision with the changes, and without what the answer takes out.
 func (c *change) requirements(given []requirement) []plan.Requirement {
-	all := slices.Clone(c.best.spec.Requirements)
+	all := []plan.Requirement{}
+	for _, one := range c.best.spec.Requirements {
+		if c.goes(one.ID) {
+			continue
+		}
+		one.Scenarios = slices.DeleteFunc(slices.Clone(one.Scenarios), func(s plan.Scenario) bool { return c.goes(s.ID) })
+		all = append(all, one)
+	}
 	seen := map[string]bool{}
 	for _, g := range given {
+		if c.goes(g.ID) {
+			continue // whatever it says, it goes away
+		}
+		g.Scenarios = slices.DeleteFunc(slices.Clone(g.Scenarios), func(s scenario) bool { return c.goes(s.ID) })
 		var old plan.Requirement
 		at := slices.IndexFunc(all, func(one plan.Requirement) bool { return g.ID != "" && one.ID == g.ID })
 		if g.ID != "" {
@@ -384,6 +415,126 @@ func (c *change) requirements(given []requirement) []plan.Requirement {
 		}
 	}
 	return all
+}
+
+// goes reports whether the answer takes out the requirement or the scenario with this number.
+func (c *change) goes(id string) bool {
+	return slices.ContainsFunc(c.doubles, func(d double) bool { return d.ID == id })
+}
+
+// takeOut notes what goes away. It refuses an entry that names nothing, that a person corrected on one of its sides, or
+// without one that stays.
+func (c *change) takeOut(given []double) {
+	for _, d := range given {
+		d.ID, d.Stays = strings.TrimSpace(d.ID), strings.TrimSpace(d.Stays)
+		gone, one, ok := c.numbered(d.ID)
+		kept, other, found := c.numbered(d.Stays)
+		switch {
+		case !ok || !found:
+			c.refuse("take_out names %q and %q: both have to be numbers of requirements or scenarios that exist", d.ID, d.Stays)
+			continue
+		case d.ID == d.Stays || (one == nil) != (other == nil):
+			c.refuse("%s cannot stay for %s: name another requirement for a requirement, and another scenario for a scenario", d.Stays, d.ID)
+			continue
+		case c.goes(d.ID):
+			c.refuse("take_out has %s twice", d.ID)
+			continue
+		case gone.Edited:
+			c.refuse("%s was corrected by a person: it is not taken out", d.ID)
+		case kept.Edited:
+			c.refuse("%s was corrected by a person: nothing is taken out for it", d.Stays)
+		case !gone.IsNew():
+			c.refuse("%s changes what the repo has already: it is not taken out", d.ID)
+		}
+		c.doubles = append(c.doubles, d)
+	}
+	for _, d := range c.doubles {
+		if kept, _, _ := c.numbered(d.Stays); !c.goesWhole(d) && (c.goes(d.Stays) || c.goes(kept.ID)) {
+			c.refuse("%s cannot stay for %s: it is taken out too", d.Stays, d.ID)
+		}
+	}
+}
+
+// goesWhole reports whether d is a scenario whose whole requirement goes away, so that the entry of that one counts.
+func (c *change) goesWhole(d double) bool {
+	r, s, _ := c.numbered(d.ID)
+	return s != nil && c.goes(r.ID)
+}
+
+// numbered returns the requirement of the best revision with this number. For the number of a scenario it returns the
+// scenario too. What the model may not see does not exist for it.
+func (c *change) numbered(id string) (plan.Requirement, *plan.Scenario, bool) {
+	for _, r := range c.best.spec.Requirements {
+		if c.hidden(r) || id == "" {
+			continue
+		}
+		if r.ID == id {
+			return r, nil, true
+		}
+		for i := range r.Scenarios {
+			if r.Scenarios[i].ID == id {
+				return r, &r.Scenarios[i], true
+			}
+		}
+	}
+	return plan.Requirement{}, nil, false
+}
+
+// checkTakenOut refuses what would be lost with the things that go away: a criterion, a statement in from, or the words of a
+// confirmed statement. It returns the requirements among them, and the ones that stay for them get as critical as they were.
+func (c *change) checkTakenOut(spec plan.Spec) []TakenOut {
+	taken := []TakenOut{}
+	after := carried(spec)
+	for _, d := range c.doubles {
+		if c.goesWhole(d) {
+			continue
+		}
+		gone, one, _ := c.numbered(d.ID)
+		kept, _, _ := c.numbered(d.Stays)
+		at := slices.IndexFunc(spec.Requirements, func(r plan.Requirement) bool { return r.ID == kept.ID })
+		if at < 0 {
+			continue // it is taken out too, which takeOut refused
+		}
+		kept = spec.Requirements[at]
+		old, next, scenarios := textsOf(gone), textsOf(kept), gone.Scenarios
+		if one != nil {
+			rest, _ := requirementOf(spec, gone.ID)
+			old, next, scenarios = textsOfScenario(*one), append(next, textsOf(rest)...), []plan.Scenario{*one}
+		}
+		criteria := []plan.Criterion{}
+		for _, s := range scenarios {
+			for _, of := range s.Of {
+				if slices.Contains(criteria, of) {
+					continue
+				}
+				criteria = append(criteria, of)
+				if !after[of] {
+					c.refuse("without %s no scenario names the criterion %q of the ticket %q: name it in of of one that stays", d.ID, of.Text, of.Ticket)
+				}
+			}
+		}
+		c.keepStatements("taking out "+d.ID, old, next)
+		if one != nil {
+			continue
+		}
+		for _, n := range gone.From {
+			if !slices.Contains(kept.From, n) {
+				c.refuse("%s has the statement %d in from, and %s does not: add it there if it says that too, or leave %s in", d.ID, n, d.Stays, d.ID)
+			}
+		}
+		spec.Requirements[at].Critical = kept.Critical || gone.Critical
+		taken = append(taken, TakenOut{ID: d.ID, Stays: d.Stays, Criteria: criteria})
+	}
+	return taken
+}
+
+func requirementOf(spec plan.Spec, id string) (plan.Requirement, bool) {
+	for _, r := range spec.Requirements {
+		if r.ID == id {
+			return r, true
+		}
+	}
+	return plan.Requirement{}, false
 }
 
 // requirement puts the words of the model into the old requirement, which has no ID if there is none.
@@ -668,6 +819,9 @@ func CheckConfirmed(before *session.Session, result *Result, confirmed []session
 		return nil
 	}
 	next := textsByPlace(result.Plan, result.Spec)
+	for _, one := range slices.Backward(result.TakenOut) { // from the last one, because what stayed first can be taken out later
+		next[placeOf(one.ID)] = next[placeOf(one.Stays)]
+	}
 	for place, old := range textsByPlace(*before.Plan, before.Specs[plan.Hash(*before.Plan)]) {
 		if lost := lostStatements(fresh, old, next[place]); len(lost) > 0 {
 			return fmt.Errorf("%w: %s changes %q", ErrConfirmedMeanwhile, place, lost[0].Text)
@@ -684,7 +838,7 @@ func textsByPlace(p plan.Plan, spec plan.Spec) map[string][]string {
 		places["the ticket "+t.Key] = textsOfTicket(t)
 	}
 	for _, one := range spec.Requirements {
-		places["the requirement "+one.ID] = textsOf(one)
+		places[placeOf(one.ID)] = textsOf(one)
 	}
 	if spec.Design == nil {
 		return places
@@ -701,6 +855,8 @@ func textsByPlace(p plan.Plan, spec plan.Spec) map[string][]string {
 	}
 	return places
 }
+
+func placeOf(requirement string) string { return "the requirement " + requirement }
 
 // hasWords reports whether part stands in text as whole words. Both come from words.
 func hasWords(text, part string) bool { return strings.Contains(" "+text+" ", " "+part+" ") }
@@ -770,10 +926,13 @@ func textsOfDecision(d plan.DesignDecision) []string {
 func textsOf(r plan.Requirement) []string {
 	texts := []string{r.Name, r.Text}
 	for _, s := range r.Scenarios {
-		texts = append(texts, s.Name)
-		texts = slices.Concat(texts, s.Given, s.When, s.Then)
+		texts = append(texts, textsOfScenario(s)...)
 	}
 	return texts
+}
+
+func textsOfScenario(s plan.Scenario) []string {
+	return slices.Concat([]string{s.Name}, s.Given, s.When, s.Then)
 }
 
 // tidy makes a requirement comparable with one that the model returned unchanged.
