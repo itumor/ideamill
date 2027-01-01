@@ -17,7 +17,8 @@ import (
 // step takes the lock first and gives it back with endRound. Only repoStep also works without it: a person can choose
 // another repo while the model works, and the other steps look after that themselves.
 //
-// A step ends with its context, with the program and at its own time limit. When the context of the caller is over,
+// A step ends with its context, with the program and at its own time limit. The routes of the page take that context from
+// startStep in running.go, so it does not end with the request; only repoStep gets the one of the request. When it is over,
 // nothing is stored, see storeStep. Only improveStep stores its best revision then, because that is how a person stops it.
 
 // stepError is an error of a step together with what a route answers because of it.
@@ -50,6 +51,15 @@ func writeStepError(w http.ResponseWriter, err error) {
 	default:
 		writeQualityError(w, err) // knows the errors of plans, specifications and sessions too
 	}
+}
+
+// writeAnyStepError is writeStepError that also knows the error of the accepted rules, which only the plan reads.
+func writeAnyStepError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errRules) {
+		writeLessonsError(w, err)
+		return
+	}
+	writeStepError(w, err)
 }
 
 // writeStep answers with the session that a step stored, or with its error.

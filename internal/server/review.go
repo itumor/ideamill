@@ -11,6 +11,7 @@ import (
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality"
 	"github.com/itumor/ideamill/internal/quality/review"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -37,20 +38,20 @@ func (s *Server) reviewSpecification(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// The other steps change what is reviewed here, so they never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then review the specification.")
+	step := s.startStep(w, r, id, quickstart.StepReview, "review the specification")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, reviewTimeout+10*time.Second)
-	sess, err := s.reviewStep(r.Context(), id, in.Hash)
+	sess, err := s.reviewStep(step.ctx, id, in.Hash)
 	if err != nil {
-		writeStepError(w, err)
+		step.fail(w, err)
 		return
 	}
 	report, err := s.qualityOf(sess)
 	if err != nil {
-		writeQualityError(w, err)
+		step.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, report)

@@ -45,8 +45,7 @@ func (s *Server) proposeChanges(w http.ResponseWriter, r *http.Request, instruct
 		return
 	}
 	id := r.PathValue("id")
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then change the plan.")
+	if !s.startNamed(w, id, "change the plan", work{name: workChanges}) {
 		return
 	}
 	defer s.endRound(id)
@@ -103,8 +102,7 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round ends with a whole new brief, which would bring back the scope that is dropped here.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then take the changes over.")
+	if !s.startNamed(w, id, "take the changes over", work{name: workChanges}) {
 		return
 	}
 	defer s.endRound(id)

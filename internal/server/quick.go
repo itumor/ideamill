@@ -94,8 +94,7 @@ func (s *Server) launchQuick(w http.ResponseWriter, id string, prepare func(*ses
 		writeStepError(w, errNoProvider)
 		return
 	}
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then start the run.")
+	if !s.startNamed(w, id, "start the run", work{name: workQuick}) {
 		return
 	}
 	ctx, cancel := context.WithCancelCause(s.life)
@@ -502,22 +501,19 @@ func quickSentence(err error) string {
 		return quickCutOff
 	}
 	out := &sentenceWriter{header: http.Header{}}
-	if errors.Is(err, errRules) {
-		writeLessonsError(out, err)
-	} else {
-		writeStepError(out, err)
-	}
+	writeAnyStepError(out, err)
 	return out.sentence
 }
 
-// sentenceWriter takes the sentence out of an answer of writeError, so that a run and the routes say the same.
+// sentenceWriter takes the status and the sentence out of an answer of writeError, so that a run and the routes say the same.
 type sentenceWriter struct {
 	header   http.Header
+	status   int
 	sentence string
 }
 
-func (w *sentenceWriter) Header() http.Header { return w.header }
-func (w *sentenceWriter) WriteHeader(int)     {}
+func (w *sentenceWriter) Header() http.Header    { return w.header }
+func (w *sentenceWriter) WriteHeader(status int) { w.status = status }
 func (w *sentenceWriter) Write(b []byte) (int, error) {
 	var answer struct {
 		Error string `json:"error"`

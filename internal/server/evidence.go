@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/itumor/ideamill/internal/evidence"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/github"
 	"github.com/itumor/ideamill/internal/tracker/issue"
@@ -37,14 +38,14 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round and the plan change what the model gets here, so they never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then read the code.")
+	step := s.startStep(w, r, id, quickstart.StepCode, "read the code")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, evidenceTimeout+10*time.Second)
-	sess, err := s.evidenceStep(r.Context(), id, in.Repo, in.Allow)
-	writeStep(w, sess, err)
+	sess, err := s.evidenceStep(step.ctx, id, in.Repo, in.Allow)
+	step.write(w, sess, err)
 }
 
 // evidenceStep reads the code that the plan touches and stores what it proves. shown is the repo that the caller means, or

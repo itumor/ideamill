@@ -15,6 +15,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality/loop"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -90,7 +91,7 @@ type improvedSpec struct {
 }
 
 // improveSpecification improves the saved specification and answers with the report of the best revision. Meanwhile the run
-// can be watched and stopped. It ends too when the person leaves the page.
+// can be watched and stopped. It goes on when the person leaves the page.
 func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string `json:"plan_sha256"`
@@ -109,26 +110,24 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// The other steps change what is improved here, so they never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then improve the specification.")
+	step := s.startStep(w, r, id, quickstart.StepImprove, "improve the specification")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	// The first review, and an improvement with its review in each round.
 	extendDeadlines(w, time.Duration(1+2*rounds)*improveStepTimeout+10*time.Second)
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	run := &improving{stop: cancel, now: improveProgress{Running: true, Limit: rounds}}
+	run := &improving{stop: func() { step.stop(errStepStopped) }, now: improveProgress{Running: true, Limit: rounds}}
 	s.improving.Store(id, run)
 	defer s.improving.Delete(id)
-	sess, out, err := s.improveStep(ctx, id, in.Hash, run.set)
+	sess, out, err := s.improveStep(step.ctx, id, in.Hash, run.set)
 	if err != nil {
-		writeStepError(w, err)
+		step.fail(w, err)
 		return
 	}
 	out.qualityReport, err = s.qualityOf(sess)
 	if err != nil {
-		writeQualityError(w, err)
+		step.fail(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -140,7 +140,7 @@ The top of the page says who gets your words for the model. These are all the wa
 | Your recording | the whisper.cpp server on this machine. To another one only if you start with `--whisper-remote` | you stop speaking |
 | What you say or type, notes, and the brief | the model | you send a message or start from notes, or a program starts a run with `POST /api/sessions/{id}/quick` or lets it go on. With "Send what I said after 2 seconds", and in a conversation, this happens without another press |
 | README, `AGENTS.md` or `CLAUDE.md`, names of files and open issues of the repo, **also of a private one** | the model | with each message after **Read the repo**, and in a run with a repo |
-| Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them. A run does all of it after one message, also when the page is closed |
+| Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them. What you started goes on when the page is closed. A run does all of it after one message |
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
 | Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
 | The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation** |
@@ -174,7 +174,12 @@ You can always type. To speak, go by what the page says below the button:
 ### The model gives no answer
 
 An answer can take minutes. One call ends after 5 minutes, and an answer that cannot be used is asked for once more. Then the page says that the model gave no
-usable answer. The session is as it was before, and your message is still in the page: do not reload it, and press **Try again**. If that does not help:
+usable answer. The session is as it was before, and your message is still in the page: do not reload it, and press **Try again**.
+
+If you reload or close the page while the model works, the step goes on, and its result is in the session afterwards. Load the page again a little later to see it.
+Until the step has ended, another one is refused with a sentence that names what to wait for. Only when Ideamill itself is closed the step ends without a result.
+
+If trying again does not help:
 
 1. Look at the terminal in which Ideamill runs: it names the reason.
 2. Run `./ideamill doctor` with the same variables and flags. It finds a wrong key, an unknown model and a server that is not running.

@@ -99,8 +99,9 @@ type Server struct {
 	openJira      func() (*jira.Client, error)
 	publishing    sync.Map // ids of the sessions that are being published
 
-	roundsMu sync.Mutex      // guards rounds
-	rounds   map[string]bool // ids of the sessions in which a round runs
+	roundsMu sync.Mutex        // guards rounds and problems
+	rounds   map[string]*work  // id of a session -> what holds the lock of startRound for it
+	problems map[string]string // id of a session -> the sentence of a step that failed when nobody waited for it
 
 	improving sync.Map // id of a session -> the *improving that runs for it
 
@@ -133,7 +134,7 @@ func register(part func(*Server)) {
 func newServer(cfg Config, addr *net.TCPAddr) *Server {
 	s := &Server{
 		cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr),
-		life: context.Background(), rounds: make(map[string]bool), quicks: make(map[string]*quickRun),
+		life: context.Background(), rounds: make(map[string]*work), problems: make(map[string]string), quicks: make(map[string]*quickRun),
 	}
 	for _, part := range parts {
 		part(s)
