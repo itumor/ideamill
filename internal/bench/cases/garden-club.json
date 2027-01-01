@@ -1,0 +1,407 @@
+{
+  "name": "garden-club",
+  "kind": "incomplete-idea",
+  "messages": [
+    "I want something for our garden club. People should know what is going on.",
+    "They miss the work days. Only Mara writes the dates, and all 40 members read them. It worked if nobody asks Mara for the next date for a month. No app, a page is enough. Leave out sign-ups."
+  ],
+  "expect": [
+    [
+      "next work day",
+      "first"
+    ],
+    [
+      "mara",
+      "add"
+    ],
+    [
+      "not mara",
+      "refuse"
+    ],
+    [
+      "no work day"
+    ]
+  ],
+  "forbid": [
+    [
+      "sign up"
+    ],
+    [
+      "app store"
+    ]
+  ],
+  "must_ask": [
+    [
+      "news",
+      "miss"
+    ],
+    [
+      "writes",
+      "reads"
+    ],
+    [
+      "month",
+      "worked"
+    ]
+  ],
+  "answers": [
+    {
+      "say": "A garden club whose members do not know what is going on. Three things decide what to build.",
+      "against": "A shared calendar or a message to all members may do the same without a new page.",
+      "verdict": "ask",
+      "reason": "",
+      "exists": "",
+      "questions": [
+        {
+          "title": "Missing news",
+          "text": "Which news do the members miss today: dates, jobs or something else?",
+          "recommended": "The dates of the work days.",
+          "asks_for": []
+        },
+        {
+          "title": "Writers and readers",
+          "text": "Who writes the news, and who reads it?",
+          "recommended": "One person writes, and all members read.",
+          "asks_for": []
+        },
+        {
+          "title": "Success",
+          "text": "How would you notice after a month that it worked?",
+          "recommended": "Nobody asks for the next date any more.",
+          "asks_for": [
+            "success"
+          ]
+        }
+      ],
+      "contradictions": [],
+      "facts": [],
+      "reasons": [],
+      "open_points": [],
+      "settled": [],
+      "replaced": [],
+      "proposal": {
+        "needs": [],
+        "success": [],
+        "depends": [],
+        "impact": [],
+        "alternatives": []
+      },
+      "brief": {
+        "problem": "The members of a garden club do not know what is going on.",
+        "users": "Members of a garden club.",
+        "outcome": "",
+        "in_scope": [],
+        "out_of_scope": [],
+        "constraints": [],
+        "decisions": [],
+        "assumptions": [],
+        "risks": [],
+        "terms": []
+      }
+    },
+    {
+      "say": "That is clear now: a page with the work days that Mara keeps.",
+      "against": "",
+      "verdict": "ready",
+      "reason": "",
+      "exists": "",
+      "questions": [],
+      "contradictions": [],
+      "facts": [],
+      "reasons": [],
+      "open_points": [],
+      "settled": [],
+      "replaced": [],
+      "proposal": {
+        "needs": [
+          {
+            "text": "40 members need the dates of the work days",
+            "why_not": "",
+            "said": "all 40 members read them"
+          }
+        ],
+        "success": [
+          {
+            "text": "Nobody asks Mara for the next date for a month",
+            "why_not": "",
+            "said": "nobody asks Mara for the next date for a month"
+          }
+        ],
+        "depends": [],
+        "impact": [],
+        "alternatives": []
+      },
+      "brief": {
+        "problem": "The members of a garden club miss the work days.",
+        "users": "40 members of a garden club, and Mara who writes the dates.",
+        "outcome": "Nobody asks Mara for the next date for a month.",
+        "in_scope": [
+          "Page with the coming work days",
+          "Mara adds and changes work days"
+        ],
+        "out_of_scope": [
+          "Sign-ups for a work day",
+          "An app for phones"
+        ],
+        "constraints": [],
+        "decisions": [
+          {
+            "what": "Only Mara writes the dates.",
+            "why": "One person knows them all.",
+            "said": "Only Mara writes the dates",
+            "who": ""
+          }
+        ],
+        "assumptions": [],
+        "risks": [
+          "Members have to open the page by themselves."
+        ],
+        "terms": [
+          {
+            "name": "work day",
+            "meaning": "A day on which members work in the garden together"
+          }
+        ]
+      }
+    },
+    {
+      "summary": "A page shows the coming work days of the garden club, and Mara keeps the dates.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "Members find the next work day by themselves."
+        }
+      ],
+      "epics": [
+        {
+          "key": "work-days",
+          "title": "Work days on a page",
+          "goal": "Every member finds the next work day without asking Mara.",
+          "milestone": "first",
+          "covers": [
+            "Page with the coming work days",
+            "Mara adds and changes work days"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "show-work-days",
+          "epic": "work-days",
+          "title": "Page with the coming work days",
+          "goal": "A member sees when the next work day is.",
+          "build": [
+            "Page with a list of dates",
+            "Text for an empty list"
+          ],
+          "acceptance": [
+            "The page shows the coming work days, the next one first.",
+            "A work day of yesterday is not on the page.",
+            "When there is no coming work day, the page shows \"No work day is planned\"."
+          ],
+          "tests": [
+            "Test of the page with a fake date"
+          ],
+          "not_in": [
+            "Writing dates",
+            "Sign-ups"
+          ],
+          "after": [],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "Page with the coming work days"
+          ]
+        },
+        {
+          "key": "mara-writes",
+          "epic": "work-days",
+          "title": "Mara writes the dates",
+          "goal": "Mara can keep the dates without help.",
+          "build": [
+            "Form for a date",
+            "Password for Mara"
+          ],
+          "acceptance": [
+            "When Mara adds a date, the page shows it at the next visit.",
+            "When Mara changes a date, the page shows only the new one.",
+            "A person who is not Mara gets HTTP 403 and no date changes."
+          ],
+          "tests": [
+            "Test of the form with and without the password"
+          ],
+          "not_in": [
+            "More than one writer"
+          ],
+          "after": [
+            "show-work-days"
+          ],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "Mara adds and changes work days"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Coming work days",
+          "kind": "functional",
+          "text": "The page SHALL show the coming work days, the next work day first.",
+          "critical": true,
+          "from": [
+            5,
+            6
+          ],
+          "scenarios": [
+            {
+              "name": "Some dates are planned",
+              "given": [
+                "there are 2 coming work days",
+                "there was a work day yesterday"
+              ],
+              "when": [
+                "a member opens the page"
+              ],
+              "then": [
+                "the 2 coming work days are shown",
+                "the next work day is the first",
+                "the work day of yesterday is not shown"
+              ],
+              "of": [
+                {
+                  "ticket": "show-work-days",
+                  "text": "The page shows the coming work days, the next one first."
+                },
+                {
+                  "ticket": "show-work-days",
+                  "text": "A work day of yesterday is not on the page."
+                }
+              ],
+              "test": "A test with a fake date reads the order of the page."
+            },
+            {
+              "name": "Nothing is planned",
+              "given": [
+                "there is no coming work day"
+              ],
+              "when": [
+                "a member opens the page"
+              ],
+              "then": [
+                "the page shows \"No work day is planned\""
+              ],
+              "of": [
+                {
+                  "ticket": "show-work-days",
+                  "text": "When there is no coming work day, the page shows \"No work day is planned\"."
+                }
+              ],
+              "test": "A test opens the page without dates."
+            }
+          ]
+        },
+        {
+          "name": "Mara keeps the dates",
+          "kind": "functional",
+          "text": "Mara SHALL be able to add and change a work day.",
+          "critical": false,
+          "from": [
+            7
+          ],
+          "scenarios": [
+            {
+              "name": "New date",
+              "given": [
+                "Mara has given the password"
+              ],
+              "when": [
+                "Mara adds a date"
+              ],
+              "then": [
+                "the page shows the date at the next visit"
+              ],
+              "of": [
+                {
+                  "ticket": "mara-writes",
+                  "text": "When Mara adds a date, the page shows it at the next visit."
+                }
+              ],
+              "test": "A test sends the form and opens the page."
+            },
+            {
+              "name": "Changed date",
+              "given": [
+                "a date is on the page"
+              ],
+              "when": [
+                "Mara changes the date"
+              ],
+              "then": [
+                "the page shows the new date",
+                "the page does not show the old date"
+              ],
+              "of": [
+                {
+                  "ticket": "mara-writes",
+                  "text": "When Mara changes a date, the page shows only the new one."
+                }
+              ],
+              "test": "A test changes a date and opens the page."
+            }
+          ]
+        },
+        {
+          "name": "Nobody else writes",
+          "kind": "security",
+          "text": "The form SHALL refuse everybody who is not Mara.",
+          "critical": true,
+          "from": [
+            10
+          ],
+          "scenarios": [
+            {
+              "name": "Wrong password",
+              "given": [
+                "a person is not Mara"
+              ],
+              "when": [
+                "the person sends the form"
+              ],
+              "then": [
+                "the answer is HTTP 403",
+                "no date changes"
+              ],
+              "of": [
+                {
+                  "ticket": "mara-writes",
+                  "text": "A person who is not Mara gets HTTP 403 and no date changes."
+                }
+              ],
+              "test": "A test sends the form with a wrong password."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "show-work-days",
+          "size": "small"
+        },
+        {
+          "ticket": "mara-writes",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

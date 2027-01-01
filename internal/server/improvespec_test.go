@@ -180,6 +180,39 @@ func TestImproveAfterAnswerRunsOneRound(t *testing.T) {
 	}
 }
 
+// A run that is stopped before it looked at the answer leaves the answer, and its one round, to the next run.
+func TestImproveStoppedKeepsAnswer(t *testing.T) {
+	s, id, hash := perfectWith(t, func(s *Server, id string) []string {
+		ready := text(t, map[string]any{"say": "Good.", "against": "A list may be enough.", "verdict": "ready", "questions": []any{}, "brief": read(t, s, id).Brief})
+		return []string{accessFlaw(t), ready, flaws(t, 4), betterText(t, s, id, better), flaws(t, 3)}
+	})
+	answer[improvedSpec](t, improveIt(s, id, hash), http.StatusOK)
+	answer[session.Session](t, say(s, id, "Only for your own team."), http.StatusOK)
+
+	model := s.provider
+	for range 2 { // stopping twice does not lose it either
+		waiting := slow{model, make(chan struct{}), make(chan struct{}, 1)}
+		s.provider = waiting
+		running := make(chan *httptest.ResponseRecorder, 1)
+		go func() { running <- improveIt(s, id, hash) }()
+		<-waiting.waiting // in the first review
+		answer[improveProgress](t, call(s, "POST", "/api/sessions/"+id+"/improve/stop", ""), http.StatusOK)
+		if got := answer[improvedSpec](t, <-running, http.StatusOK); got.Stop != session.StopPerson || got.Rounds != 0 || got.Changed {
+			t.Errorf("answer %+v", got)
+		}
+	}
+
+	s.provider = model
+	got := answer[improvedSpec](t, improveIt(s, id, hash), http.StatusOK)
+	if got.Stop != session.StopLimit || got.Rounds != 1 || got.Calls != 3 {
+		t.Errorf("stopped by %q after %d rounds and %d calls", got.Stop, got.Rounds, got.Calls)
+	}
+	v := read(t, s, id)
+	if latest, _ := v.LatestRevision(); latest.Answered {
+		t.Error("the answer still waits")
+	}
+}
+
 func TestImproveTakesApprovalBack(t *testing.T) {
 	s, id, hash := perfectWith(t, func(s *Server, id string) []string {
 		return []string{flaws(t, 1), flaws(t, 3), betterText(t, s, id, better), flaws(t, 0)}

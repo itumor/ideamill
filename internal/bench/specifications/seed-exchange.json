@@ -1,0 +1,531 @@
+{
+  "name": "seed-exchange",
+  "repo": "example-org/seed-exchange",
+  "messages": [
+    "People offer seeds on our list, but half of the offers are from last year. An offer should leave the list after 30 days.",
+    "The owner can renew it. Write a mail to the owner 3 days before. Never delete an offer, and we do not sell anything."
+  ],
+  "brief": {
+    "problem": "Half of the offers on the list of seeds are from last year.",
+    "users": "Gardeners who offer seeds or look for them.",
+    "outcome": "No offer on the list is older than 30 days.",
+    "in_scope": [
+      "An offer leaves the list after 30 days",
+      "The owner renews an offer"
+    ],
+    "out_of_scope": [
+      "Payment for seeds"
+    ],
+    "constraints": [
+      "No offer is deleted"
+    ],
+    "decisions": [
+      {
+        "what": "The owner gets a mail 3 days before the offer leaves the list.",
+        "why": "Otherwise the owner forgets it."
+      }
+    ],
+    "assumptions": [],
+    "risks": [],
+    "terms": []
+  },
+  "proposal": {
+    "needs": [
+      {
+        "text": "Gardeners look for seeds that somebody still has"
+      }
+    ],
+    "success": [
+      {
+        "text": "No offer on the list is older than 30 days"
+      }
+    ],
+    "depends": [
+      {
+        "text": "The mail server of the club"
+      }
+    ],
+    "impact": [
+      {
+        "text": "Old offers leave the list on the first day"
+      }
+    ],
+    "alternatives": [
+      {
+        "text": "Deleting old offers",
+        "why_not": "The club wants to keep them"
+      }
+    ]
+  },
+  "plan": {
+    "summary": "Offers leave the list after 30 days unless their owner renews them.",
+    "milestones": [
+      {
+        "key": "first",
+        "title": "First version",
+        "goal": "The list has only offers that still hold."
+      }
+    ],
+    "epics": [
+      {
+        "key": "fresh-offers",
+        "title": "Fresh offers",
+        "goal": "Every offer on the list was made or renewed in the last 30 days.",
+        "milestone": "first"
+      }
+    ],
+    "tickets": [
+      {
+        "key": "end-of-offer",
+        "epic": "fresh-offers",
+        "title": "End of an offer",
+        "goal": "A gardener sees only offers of the last 30 days.",
+        "build": [
+          "Date at which an offer ends",
+          "List without ended offers"
+        ],
+        "acceptance": [
+          "An offer that was made 31 days ago is not on the list.",
+          "An offer that was made 29 days ago is on the list.",
+          "An ended offer is still in the database."
+        ],
+        "tests": [
+          "Table test with a fake clock"
+        ],
+        "not_in": [
+          "Payment for seeds"
+        ],
+        "after": [],
+        "risk": "high",
+        "open": [],
+        "covers": [
+          "An offer leaves the list after 30 days"
+        ]
+      },
+      {
+        "key": "renew-offer",
+        "epic": "fresh-offers",
+        "title": "Renew an offer",
+        "goal": "An owner keeps an offer on the list with one click.",
+        "build": [
+          "Mail with a link",
+          "Page that renews the offer"
+        ],
+        "acceptance": [
+          "When 27 days have passed, the owner gets 1 mail with a link.",
+          "When the owner opens the link, the offer stays on the list for 30 more days.",
+          "When somebody opens a link with a wrong secret, the offer does not change."
+        ],
+        "tests": [
+          "Test with a fake mail server",
+          "Test of the link with a wrong secret"
+        ],
+        "not_in": [
+          "Mails about new offers"
+        ],
+        "after": [
+          "end-of-offer"
+        ],
+        "risk": "medium",
+        "open": [],
+        "covers": [
+          "The owner renews an offer"
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "last": 5,
+    "requirements": [
+      {
+        "id": "R1",
+        "epic": "fresh-offers",
+        "name": "Only fresh offers",
+        "kind": "functional",
+        "text": "The list SHALL show only offers of the last 30 days.",
+        "critical": true,
+        "from": [
+          3,
+          4
+        ],
+        "scenarios": [
+          {
+            "id": "R1.1",
+            "name": "Old offer",
+            "given": [
+              "an offer was made 31 days ago"
+            ],
+            "when": [
+              "a gardener opens the list"
+            ],
+            "then": [
+              "the offer is not on the list"
+            ],
+            "of": [
+              {
+                "ticket": "end-of-offer",
+                "text": "An offer that was made 31 days ago is not on the list."
+              }
+            ],
+            "test": "A table test with a fake clock.",
+            "plain": false
+          },
+          {
+            "id": "R1.2",
+            "name": "Fresh offer",
+            "given": [
+              "an offer was made 29 days ago"
+            ],
+            "when": [
+              "a gardener opens the list"
+            ],
+            "then": [
+              "the offer is on the list"
+            ],
+            "of": [
+              {
+                "ticket": "end-of-offer",
+                "text": "An offer that was made 29 days ago is on the list."
+              }
+            ],
+            "test": "A table test with a fake clock.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R2",
+        "epic": "fresh-offers",
+        "name": "Ended offers are kept",
+        "kind": "functional",
+        "text": "An offer SHALL stay in the database when it ends.",
+        "critical": false,
+        "from": [
+          7
+        ],
+        "scenarios": [
+          {
+            "id": "R2.1",
+            "name": "Offer has ended",
+            "given": [
+              "an offer has left the list"
+            ],
+            "when": [
+              "somebody looks into the database"
+            ],
+            "then": [
+              "the offer is there"
+            ],
+            "of": [
+              {
+                "ticket": "end-of-offer",
+                "text": "An ended offer is still in the database."
+              }
+            ],
+            "test": "A test reads the table after the end.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R3",
+        "epic": "fresh-offers",
+        "name": "Renewing an offer",
+        "kind": "functional",
+        "text": "The owner SHALL be able to renew an offer with a link.",
+        "critical": false,
+        "from": [
+          5
+        ],
+        "scenarios": [
+          {
+            "id": "R3.1",
+            "name": "Right link",
+            "given": [
+              "the owner has the mail"
+            ],
+            "when": [
+              "the owner opens the link"
+            ],
+            "then": [
+              "the offer stays on the list for 30 more days"
+            ],
+            "of": [
+              {
+                "ticket": "renew-offer",
+                "text": "When the owner opens the link, the offer stays on the list for 30 more days."
+              }
+            ],
+            "test": "A test opens the link and moves the fake clock.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R4",
+        "epic": "fresh-offers",
+        "name": "Link of the owner",
+        "kind": "security",
+        "text": "A link with a wrong secret SHALL change nothing.",
+        "critical": true,
+        "from": [
+          5
+        ],
+        "scenarios": [
+          {
+            "id": "R4.1",
+            "name": "Wrong secret",
+            "given": [],
+            "when": [
+              "somebody opens a link with a wrong secret"
+            ],
+            "then": [
+              "the offer does not change"
+            ],
+            "of": [
+              {
+                "ticket": "renew-offer",
+                "text": "When somebody opens a link with a wrong secret, the offer does not change."
+              }
+            ],
+            "test": "A test opens a link with another secret.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R5",
+        "epic": "fresh-offers",
+        "name": "Mail before the end",
+        "kind": "functional",
+        "text": "The owner SHALL get a mail 3 days before the offer leaves the list.",
+        "critical": false,
+        "from": [
+          8
+        ],
+        "scenarios": [
+          {
+            "id": "R5.1",
+            "name": "27 days have passed",
+            "given": [
+              "an offer was not renewed"
+            ],
+            "when": [
+              "27 days have passed since it was made"
+            ],
+            "then": [
+              "the owner gets 1 mail with a link"
+            ],
+            "of": [
+              {
+                "ticket": "renew-offer",
+                "text": "When 27 days have passed, the owner gets 1 mail with a link."
+              }
+            ],
+            "test": "A test with a fake mail server counts the mails.",
+            "plain": false
+          }
+        ]
+      }
+    ],
+    "design": {
+      "depth": "deep",
+      "parts": [
+        {
+          "topic": "current_state",
+          "text": "The list shows every offer with the day on which it was made.",
+          "evidence": [
+            "E1",
+            "E2"
+          ]
+        },
+        {
+          "topic": "proposed_architecture",
+          "text": "The query for the list leaves out what has ended. A daily job sends the mails.",
+          "evidence": [
+            "E2"
+          ]
+        },
+        {
+          "topic": "components",
+          "text": "The query for the list, the daily job and the page that renews.",
+          "evidence": []
+        },
+        {
+          "topic": "contracts",
+          "text": "GET /renew/{secret} shows a button, and POST /renew/{secret} renews the offer.",
+          "evidence": []
+        },
+        {
+          "topic": "data_and_states",
+          "text": "An offer gets the day on which it ends. Ended offers stay in the table.",
+          "evidence": []
+        },
+        {
+          "topic": "security_and_privacy",
+          "text": "The link has a secret of 128 random bits that counts for one offer.",
+          "evidence": []
+        },
+        {
+          "topic": "failures",
+          "text": "If the mail server does not answer, the job tries again on the next day.",
+          "evidence": []
+        },
+        {
+          "topic": "compatibility",
+          "text": "The address of the list stays the same.",
+          "evidence": []
+        },
+        {
+          "topic": "migration",
+          "text": "Each old offer ends 30 days after it was made.",
+          "evidence": [
+            "E1"
+          ]
+        },
+        {
+          "topic": "rollback",
+          "text": "The column with the end can stay when the old version is installed again, which shows all offers.",
+          "evidence": []
+        },
+        {
+          "topic": "observability",
+          "text": "The job writes to the log how many mails it has sent.",
+          "evidence": []
+        }
+      ],
+      "decisions": [
+        {
+          "what": "The query leaves ended offers out",
+          "why": "Nothing has to run on time for a right list",
+          "alternatives": [
+            "A job that moves ended offers to another table"
+          ],
+          "evidence": [
+            "E2"
+          ]
+        }
+      ],
+      "not_needed": [
+        {
+          "topic": "performance_and_reliability",
+          "why": "The list has fewer than 500 offers."
+        }
+      ]
+    }
+  },
+  "files": {
+    "offer.go": "package seeds\n\nimport \"time\"\n\n// Offer is a bag of seeds that somebody gives away.\ntype Offer struct {\n\tPlant string\n\tOwner string\n\tMade  time.Time\n}\n",
+    "list.sql": "-- All offers, the newest first.\nSELECT plant, owner, made FROM offers ORDER BY made DESC;\n"
+  },
+  "evidence": [
+    {
+      "file": "offer.go",
+      "quote": "Made  time.Time",
+      "says": "An offer knows when it was made"
+    },
+    {
+      "file": "list.sql",
+      "quote": "SELECT plant, owner, made FROM offers ORDER BY made DESC;",
+      "says": "The list has every offer"
+    }
+  ],
+  "reviews": {
+    "good": {
+      "findings": []
+    },
+    "requirement-removed": {
+      "findings": [
+        {
+          "category": "specification",
+          "severity": "major",
+          "place": "S8",
+          "quote": "Write a mail to the owner 3 days before.",
+          "against": "",
+          "wrong": "No requirement words the mail of its own.",
+          "write": "The owner SHALL get a mail 3 days before the offer leaves the list.",
+          "asks": ""
+        }
+      ]
+    },
+    "criterion-changed": {
+      "findings": []
+    },
+    "contradiction": {
+      "findings": [
+        {
+          "category": "specification",
+          "severity": "blocker",
+          "place": "R1",
+          "quote": "The list SHALL show only offers of the last 30 days.",
+          "against": "The list SHALL NOT show only offers of the last 30 days.",
+          "wrong": "Both cannot be true.",
+          "write": "Take the second one out.",
+          "asks": ""
+        }
+      ]
+    },
+    "double": {
+      "findings": [
+        {
+          "category": "specification",
+          "severity": "minor",
+          "place": "R6",
+          "quote": "The list SHALL show only offers of the last 30 days.",
+          "against": "The list SHALL show only offers of the last 30 days.",
+          "wrong": "The same requirement stands there twice.",
+          "write": "Keep R1.",
+          "asks": ""
+        }
+      ]
+    },
+    "ticket-without-requirement": {
+      "findings": [
+        {
+          "category": "scope",
+          "severity": "major",
+          "place": "colour-of-the-week",
+          "quote": "Colour of the week",
+          "against": "",
+          "wrong": "The person never spoke of colours.",
+          "write": "Take the ticket out.",
+          "asks": ""
+        }
+      ]
+    },
+    "wrong-quote": {
+      "findings": [
+        {
+          "category": "repository",
+          "severity": "minor",
+          "place": "offer.go",
+          "quote": "never Made  time.Time",
+          "against": "",
+          "wrong": "The quote does not look like a line of Go.",
+          "write": "Read the file again.",
+          "asks": ""
+        }
+      ]
+    },
+    "invented-scope": {
+      "findings": []
+    },
+    "vague-criterion": {
+      "findings": []
+    },
+    "no-way-back": {
+      "findings": [
+        {
+          "category": "design",
+          "severity": "major",
+          "place": "Design",
+          "quote": "Ended offers stay in the table.",
+          "against": "",
+          "wrong": "The design does not say how to go back to the old version.",
+          "write": "Write what happens with the new column after a rollback.",
+          "asks": ""
+        }
+      ]
+    }
+  }
+}

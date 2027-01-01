@@ -106,7 +106,7 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 	answered := false
 	if latest, ok := own.LatestRevision(); ok {
 		r.asked = slices.Clone(latest.Asked)
-		answered = latest.Open > 0 && slices.ContainsFunc(own.Messages, func(m session.Message) bool {
+		answered = latest.Answered || latest.Open > 0 && slices.ContainsFunc(own.Messages, func(m session.Message) bool {
 			return m.Role == "person" && m.At.After(latest.Time)
 		})
 	}
@@ -130,7 +130,9 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 		r.askReview()
 		stop, problem = r.improve(ctx)
 	}
-	return r.result(start, stop, problem), nil
+	result := r.result(start, stop, problem)
+	result.Revision.Answered = answered && r.best.review == nil && stop == session.StopPerson && r.round == 0
+	return result, nil
 }
 
 // improve runs the rounds and returns why it stopped.

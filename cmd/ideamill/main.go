@@ -19,7 +19,8 @@ import (
 const usage = "Usage:\n" +
 	"  ideamill serve [flags]   serve the page\n" +
 	"  ideamill doctor [flags]  check model, speech, GitHub and the data folder\n" +
-	"  ideamill bench [flags]   measure the specifications, or compare two reports\n\n" +
+	"  ideamill bench [flags]   measure the specifications, or compare two reports\n" +
+	"  ideamill demo [flags]    try it with a prepared idea; nothing goes to the internet\n\n" +
 	"The first two take the same flags. Run a command with -h to see its flags.\n"
 
 func main() {
@@ -27,7 +28,7 @@ func main() {
 }
 
 func run(args []string) int {
-	if len(args) == 0 || args[0] != "serve" && args[0] != "doctor" && args[0] != "bench" {
+	if len(args) == 0 || args[0] != "serve" && args[0] != "doctor" && args[0] != "bench" && args[0] != "demo" {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
 	}
@@ -40,6 +41,12 @@ func run(args []string) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return runBench(ctx, args[1:], os.Getenv, os.Stdout, os.Stderr)
+	}
+	if args[0] == "demo" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		context.AfterFunc(ctx, stop) // a second Ctrl-C ends the program at once
+		return runDemo(ctx, args[1:], os.Stdout, os.Stderr)
 	}
 	cfg, err := serveConfig(args[1:], os.Getenv, os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {

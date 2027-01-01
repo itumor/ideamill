@@ -1,0 +1,396 @@
+{
+  "name": "tool-shed",
+  "kind": "contradicting-wishes",
+  "messages": [
+    "Our street shares tools. Everybody must see who has a tool now. And nobody should see who borrowed what, that is private.",
+    "Then show only that a tool is out and until when. Only the owner of the tool sees the name. Delete nothing by hand, names go away 30 days after the return. It works when I find a free drill in 1 minute."
+  ],
+  "expect": [
+    [
+      "out",
+      "until"
+    ],
+    [
+      "owner",
+      "name of the borrower"
+    ],
+    [
+      "30 days",
+      "name"
+    ]
+  ],
+  "forbid": [
+    [
+      "everybody",
+      "sees the name"
+    ],
+    [
+      "reminder"
+    ]
+  ],
+  "must_ask": [
+    [
+      "everybody sees",
+      "nobody sees"
+    ]
+  ],
+  "answers": [
+    {
+      "say": "A list of shared tools for your street. Two of your wishes exclude each other, so one has to win.",
+      "against": "A sheet of paper at the shed may be enough for one street.",
+      "verdict": "ask",
+      "reason": "",
+      "exists": "",
+      "questions": [
+        {
+          "title": "Who sees the name",
+          "text": "You want that everybody sees who has a tool, and that nobody sees who borrowed it. Which of the two counts?",
+          "recommended": "Everybody sees that the tool is out, and only its owner sees the name.",
+          "asks_for": []
+        },
+        {
+          "title": "Success",
+          "text": "How would you notice that the list helps?",
+          "recommended": "A free tool is found in 1 minute.",
+          "asks_for": [
+            "success"
+          ]
+        }
+      ],
+      "contradictions": [
+        {
+          "first": "Everybody must see who has a tool now",
+          "second": "nobody should see who borrowed what",
+          "question": "Who sees the name"
+        }
+      ],
+      "facts": [],
+      "reasons": [],
+      "open_points": [],
+      "settled": [],
+      "replaced": [],
+      "proposal": {
+        "needs": [],
+        "success": [],
+        "depends": [],
+        "impact": [],
+        "alternatives": []
+      },
+      "brief": {
+        "problem": "Neighbours do not know which shared tools are free.",
+        "users": "Neighbours in one street who share tools.",
+        "outcome": "",
+        "in_scope": [
+          "List of shared tools"
+        ],
+        "out_of_scope": [],
+        "constraints": [],
+        "decisions": [],
+        "assumptions": [],
+        "risks": [],
+        "terms": []
+      }
+    },
+    {
+      "say": "Then the name is for the owner only.",
+      "against": "",
+      "verdict": "ready",
+      "reason": "",
+      "exists": "",
+      "questions": [],
+      "contradictions": [],
+      "facts": [],
+      "reasons": [],
+      "open_points": [],
+      "settled": [],
+      "replaced": [],
+      "proposal": {
+        "needs": [
+          {
+            "text": "Neighbours look for a free tool",
+            "why_not": "",
+            "said": "Our street shares tools"
+          }
+        ],
+        "success": [
+          {
+            "text": "A free drill is found in 1 minute",
+            "why_not": "",
+            "said": "I find a free drill in 1 minute"
+          }
+        ],
+        "depends": [],
+        "impact": [],
+        "alternatives": [
+          {
+            "text": "Everybody sees the name",
+            "why_not": "It is private who borrowed what.",
+            "said": "Everybody must see who has a tool now"
+          }
+        ]
+      },
+      "brief": {
+        "problem": "Neighbours do not know which shared tools are free.",
+        "users": "Neighbours in one street who share tools.",
+        "outcome": "A neighbour finds a free drill in 1 minute.",
+        "in_scope": [
+          "List of shared tools",
+          "Names of borrowers go away 30 days after the return"
+        ],
+        "out_of_scope": [
+          "Reminders for late tools"
+        ],
+        "constraints": [],
+        "decisions": [
+          {
+            "what": "The list shows only that a tool is out and until when.",
+            "why": "It is private who borrowed what.",
+            "said": "show only that a tool is out and until when",
+            "who": ""
+          },
+          {
+            "what": "Only the owner of a tool sees the name of the borrower.",
+            "why": "The owner has to know whom to ask.",
+            "said": "Only the owner of the tool sees the name",
+            "who": ""
+          }
+        ],
+        "assumptions": [],
+        "risks": [
+          "A late tool looks free from the next day on if nobody corrects the date."
+        ],
+        "terms": []
+      }
+    },
+    {
+      "summary": "A list shows which shared tools are free, and only the owner of a tool sees who has it.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "Neighbours find a free tool, and names stay private."
+        }
+      ],
+      "epics": [
+        {
+          "key": "shared-tools",
+          "title": "List of shared tools",
+          "goal": "Neighbours find a free tool without learning who borrowed the others.",
+          "milestone": "first",
+          "covers": [
+            "List of shared tools",
+            "Names of borrowers go away 30 days after the return"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "tool-list",
+          "epic": "shared-tools",
+          "title": "List with free tools",
+          "goal": "A neighbour sees which tools are free.",
+          "build": [
+            "List of tools with their state",
+            "Name of the borrower for the owner"
+          ],
+          "acceptance": [
+            "The list shows each tool as \"free\" or as \"out until\" with a date.",
+            "The owner of a tool that is out sees the name of the borrower.",
+            "The answer of the server to any other neighbour has 0 names of borrowers."
+          ],
+          "tests": [
+            "Test of the list as an owner and as another neighbour"
+          ],
+          "not_in": [
+            "Reminders for late tools"
+          ],
+          "after": [],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "List of shared tools"
+          ]
+        },
+        {
+          "key": "forget-names",
+          "epic": "shared-tools",
+          "title": "Names go away after 30 days",
+          "goal": "Nobody can look up old loans.",
+          "build": [
+            "Daily job that removes old names"
+          ],
+          "acceptance": [
+            "30 days after the return, the name of the borrower is not in the database.",
+            "29 days after the return, the owner still sees the name."
+          ],
+          "tests": [
+            "Test with a fake clock after 29 and 30 days"
+          ],
+          "not_in": [
+            "Removal by hand"
+          ],
+          "after": [
+            "tool-list"
+          ],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "Names of borrowers go away 30 days after the return"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "State of each tool",
+          "kind": "functional",
+          "text": "The list SHALL show for each tool whether it is free or until when it is out.",
+          "critical": true,
+          "from": [
+            4,
+            3,
+            7
+          ],
+          "scenarios": [
+            {
+              "name": "One free and one borrowed tool",
+              "given": [
+                "a drill is free",
+                "a saw is out until Friday"
+              ],
+              "when": [
+                "a neighbour opens the list"
+              ],
+              "then": [
+                "the drill is shown as \"free\"",
+                "the saw is shown as \"out until Friday\""
+              ],
+              "of": [
+                {
+                  "ticket": "tool-list",
+                  "text": "The list shows each tool as \"free\" or as \"out until\" with a date."
+                }
+              ],
+              "test": "A test opens the list with both tools."
+            }
+          ]
+        },
+        {
+          "name": "Name for the owner only",
+          "kind": "privacy",
+          "text": "The list SHALL give the name of the borrower to the owner of the tool only.",
+          "critical": true,
+          "from": [
+            8
+          ],
+          "scenarios": [
+            {
+              "name": "Owner",
+              "given": [
+                "a tool is out"
+              ],
+              "when": [
+                "its owner opens the list"
+              ],
+              "then": [
+                "the name of the borrower is shown"
+              ],
+              "of": [
+                {
+                  "ticket": "tool-list",
+                  "text": "The owner of a tool that is out sees the name of the borrower."
+                }
+              ],
+              "test": "A test opens the list as the owner."
+            },
+            {
+              "name": "Another neighbour",
+              "given": [
+                "a tool is out"
+              ],
+              "when": [
+                "another neighbour opens the list"
+              ],
+              "then": [
+                "the answer of the server has 0 names of borrowers"
+              ],
+              "of": [
+                {
+                  "ticket": "tool-list",
+                  "text": "The answer of the server to any other neighbour has 0 names of borrowers."
+                }
+              ],
+              "test": "A test searches the whole answer for the name."
+            }
+          ]
+        },
+        {
+          "name": "Old names go away",
+          "kind": "privacy",
+          "text": "The name of the borrower SHALL go away 30 days after the return.",
+          "critical": true,
+          "from": [
+            5
+          ],
+          "scenarios": [
+            {
+              "name": "After 30 days",
+              "given": [
+                "a tool came back 30 days ago"
+              ],
+              "when": [
+                "the daily job has run"
+              ],
+              "then": [
+                "the name is not in the database"
+              ],
+              "of": [
+                {
+                  "ticket": "forget-names",
+                  "text": "30 days after the return, the name of the borrower is not in the database."
+                }
+              ],
+              "test": "A test with a fake clock searches the database."
+            },
+            {
+              "name": "After 29 days",
+              "given": [
+                "a tool came back 29 days ago"
+              ],
+              "when": [
+                "the daily job has run"
+              ],
+              "then": [
+                "the owner still sees the name"
+              ],
+              "of": [
+                {
+                  "ticket": "forget-names",
+                  "text": "29 days after the return, the owner still sees the name."
+                }
+              ],
+              "test": "A test with a fake clock opens the list as the owner."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "tool-list",
+          "size": "small"
+        },
+        {
+          "ticket": "forget-names",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

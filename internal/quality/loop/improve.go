@@ -162,7 +162,7 @@ func (r *runner) write(ctx context.Context, work []task) (revision, error) {
 	}
 	for _, one := range given.Questions {
 		about := work[one.Finding-1]
-		r.ask(session.Question{Title: one.Title, Text: one.Text, Recommended: one.Recommended}, about.Place, about.Evidence)
+		r.ask(session.Question{Title: one.Title, Text: one.Text, Recommended: one.Recommended}, about.Place, about.Evidence, about.Wrong)
 	}
 	return next, nil
 }

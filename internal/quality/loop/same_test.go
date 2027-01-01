@@ -29,7 +29,7 @@ func TestSameQuestion(t *testing.T) {
 		{"Who may read the reports?", "Is a statement private?", "something else", false},
 	} {
 		asked := session.Asked{Text: c.old, Place: "R1", Quote: reports}
-		if got := sameQuestion(asked, c.now, c.quote); got != c.want {
+		if got := sameQuestion(asked, session.Asked{Text: c.now, Place: "R1", Quote: c.quote}); got != c.want {
 			t.Errorf("%q and %q: %v, want %v", c.old, c.now, got, c.want)
 		}
 	}
@@ -47,5 +47,31 @@ func TestLoopAsksSecondAccessDecision(t *testing.T) {
 	got, _ := run(t, good(), 3, map[string]any{"findings": findings})
 	if len(got.Questions) != 2 || got.Revision.Stop != session.StopQuestions {
 		t.Errorf("stopped by %q with the questions %+v", got.Revision.Stop, got.Questions)
+	}
+}
+
+// The reasons of the mandatory checks have no quote, so only what they say tells them apart.
+func TestQuestionsWithoutQuote(t *testing.T) {
+	const ticket = "send-mail"
+	kept := session.Asked{Text: "Should logs be kept?", Place: ticket, About: "Nothing says what happens to logs."}
+	export := session.Asked{Text: "Who may export the data?", Place: ticket, About: "Nothing says who exports."}
+	r := &runner{sess: good()}
+	r.sess.Mode = "guided"
+	for _, one := range []session.Asked{kept, export} {
+		if _, ok := r.wasAsked(session.Asked{Place: ticket, About: one.About}); ok {
+			t.Errorf("the finding %q is hidden before its question", one.About)
+		}
+		r.ask(session.Question{Title: "Open", Text: one.Text, Recommended: "No."}, one.Place, one.Quote, one.About)
+		if got, ok := r.wasAsked(session.Asked{Place: ticket, About: one.About}); !ok || got.Text != one.Text {
+			t.Errorf("the finding %q belongs to %+v", one.About, got)
+		}
+	}
+	if len(r.questions) != 2 {
+		t.Errorf("questions %+v", r.questions)
+	}
+	// Other words for the same finding are no new question.
+	r.ask(session.Question{Title: "Open", Text: "Is a history needed?", Recommended: "No."}, ticket, "", kept.About)
+	if len(r.questions) != 2 {
+		t.Errorf("asked again: %+v", r.questions)
 	}
 }

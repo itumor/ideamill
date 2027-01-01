@@ -37,6 +37,10 @@ type Revision struct {
 	// how many of them nobody had answered when the revision was stored.
 	Asked []Asked `json:"asked"`
 	Open  int     `json:"open"`
+
+	// Answered means that the person had answered one of them and stopped the run before a review looked at the answer, so
+	// that the next run still has to.
+	Answered bool `json:"answered"`
 }
 
 // RevisionReport is how good the revision was.
@@ -51,6 +55,7 @@ type Asked struct {
 	Text  string `json:"text"`
 	Place string `json:"place"`
 	Quote string `json:"quote"`
+	About string `json:"about"` // what is wrong there; it tells findings without a quote apart
 }
 
 // LatestRevision returns the newest revision, if there is one.

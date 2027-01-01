@@ -35,7 +35,7 @@ func (r *runner) work() []task {
 		if !r.canChange(t.Place) {
 			return
 		}
-		if one, ok := r.wasAsked(t.Asks, t.Place, t.Evidence); ok {
+		if one, ok := r.wasAsked(session.Asked{Text: t.Asks, Place: t.Place, Quote: t.Evidence, About: t.Wrong}); ok {
 			if r.isOpen(one) {
 				return
 			}
@@ -135,18 +135,19 @@ func (r *runner) askReview() {
 	for _, f := range r.best.review.Findings {
 		switch {
 		case f.Asks != "":
-			r.ask(session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, f.Place, f.Quote)
+			r.ask(session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, f.Place, f.Quote, f.Wrong)
 		case ofBrief(r.sess, f.Place):
-			r.ask(session.Question{Title: "The brief, at " + f.Place, Text: f.Wrong + " What should count?", Recommended: f.Write}, f.Place, f.Quote)
+			r.ask(session.Question{Title: "The brief, at " + f.Place, Text: f.Wrong + " What should count?", Recommended: f.Write}, f.Place, f.Quote, f.Wrong)
 		}
 	}
 }
 
-// ask puts a question to the person, unless it was asked before or the mode allows no more. In the mode autonomous it
+// ask puts a question about the finding to the person, unless it was asked before or the mode allows no more. In the mode autonomous it
 // becomes an open point of the brief.
-func (r *runner) ask(q session.Question, place, quote string) {
+func (r *runner) ask(q session.Question, place, quote, wrong string) {
 	q.Title, q.Text, q.Recommended = oneLine(q.Title), oneLine(q.Text), oneLine(q.Recommended)
-	if _, ok := r.wasAsked(q.Text, place, quote); ok {
+	next := session.Asked{Text: q.Text, Place: place, Quote: quote, About: wrong}
+	if _, ok := r.wasAsked(next); ok {
 		return
 	}
 	// The interview may have asked the same by itself.
@@ -166,20 +167,20 @@ func (r *runner) ask(q session.Question, place, quote string) {
 		r.questions = append(r.questions, q)
 		r.sess.Questions = append(r.sess.Questions, q)
 	}
-	r.asked = append(r.asked, session.Asked{Text: q.Text, Place: place, Quote: quote})
+	r.asked = append(r.asked, next)
 }
 
 // wasAsked returns the question that was put to the person about the same, see sameQuestion. Without a text it is about a
 // finding that asks nothing, which must be exactly the one for which the model asked.
-func (r *runner) wasAsked(text, place, quote string) (session.Asked, bool) {
+func (r *runner) wasAsked(next session.Asked) (session.Asked, bool) {
 	for _, one := range r.asked {
 		switch {
-		case text == "":
-			if one.Place == place && words(one.Quote) == words(quote) {
+		case next.Text == "":
+			if one.Place == next.Place && sameFinding(one, next) {
 				return one, true
 			}
-		case words(one.Text) == words(text),
-			topPlace(one.Place) == topPlace(place) && sameQuestion(one, text, quote):
+		case words(one.Text) == words(next.Text),
+			topPlace(one.Place) == topPlace(next.Place) && sameQuestion(one, next):
 			return one, true
 		}
 	}

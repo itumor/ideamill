@@ -9,10 +9,10 @@ import (
 
 // sameQuestion reports whether the question asks for the same decision as one that was put to the person about the same
 // place. A model finds other words for the same question each time, so the same quote is enough, or the same things
-// with no more than additions. But who may read something and who may delete it are two decisions: a question for
+// with no more than additions. Without a quote the same finding stands for it. But who may read something and who may delete it are two decisions: a question for
 // another kind of answer, about another action, or with one thing exchanged is a new one.
-func sameQuestion(asked session.Asked, text, quote string) bool {
-	old, now := meaningOf(asked.Text), meaningOf(text)
+func sameQuestion(asked, next session.Asked) bool {
+	old, now := meaningOf(asked.Text), meaningOf(next.Text)
 	if old.kind != "" && now.kind != "" && old.kind != now.kind {
 		return false
 	}
@@ -27,7 +27,16 @@ func sameQuestion(asked session.Asked, text, quote string) bool {
 	if common > 0 && 2*common >= max(len(old.things), len(now.things)) {
 		return false // the same sentence about another thing
 	}
-	return words(asked.Quote) == words(quote) || common > 0 && overlap(asked.Quote, quote)
+	return sameFinding(asked, next) || common > 0 && overlap(asked.Quote, next.Quote)
+}
+
+// sameFinding reports whether two questions at one place come from the same finding. A model words a finding anew each
+// time, so its quote counts. The reasons of a check have no quote, but always the same words.
+func sameFinding(a, b session.Asked) bool {
+	if words(a.Quote) == "" && words(b.Quote) == "" {
+		return words(a.About) != "" && words(a.About) == words(b.About)
+	}
+	return words(a.Quote) == words(b.Quote)
 }
 
 // meaning is what a question is about, without the words that only make it a sentence.

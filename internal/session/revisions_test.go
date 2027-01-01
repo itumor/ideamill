@@ -51,7 +51,7 @@ func TestReopenKeepsRevisions(t *testing.T) {
 	want := Revision{
 		Time: now(), Plan: "abc", Spec: plan.Spec{Last: 1, Requirements: []plan.Requirement{{ID: "R1", Text: "a <b> \"text\""}}},
 		Report: RevisionReport{Score: 88, Threshold: 90, Failed: []string{"score"}}, Stop: StopLimit, Rounds: 3, Calls: 7,
-		Asked: []Asked{{Text: "Who?", Place: "R1", Quote: "quote"}}, Open: 1,
+		Asked: []Asked{{Text: "Who?", Place: "R1", Quote: "quote", About: "wrong"}}, Open: 1, Answered: true,
 	}
 	if _, err := s.Update(made.ID, func(x *Session) error { x.Revisions["def"] = want; return nil }); err != nil {
 		t.Fatal(err)

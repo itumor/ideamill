@@ -1,0 +1,588 @@
+[
+ {
+  "say": "I understood the idea: one page shows who waters which plant and when that happened last, and one button keeps the date.",
+  "against": "A sheet of paper beside the plants does nearly the same and needs no program. The page is worth it only if people press the button.",
+  "verdict": "ask",
+  "reason": "",
+  "exists": "",
+  "questions": [
+   {
+    "title": "Is anything missing?",
+    "text": "The page and the button are in the first version. Is there something else without which it would be of no use?",
+    "recommended": "No, the page and the button are enough for the first version.",
+    "asks_for": []
+   }
+  ],
+  "contradictions": [],
+  "facts": [],
+  "reasons": [],
+  "open_points": [],
+  "settled": [],
+  "replaced": [],
+  "proposal": {
+   "needs": [
+    {
+     "text": "The office team needs to know who waters which plant",
+     "why_not": "",
+     "said": "The office team needs a list of who waters which plant"
+    }
+   ],
+   "success": [
+    {
+     "text": "No plant goes without water for more than 7 days in the first month",
+     "why_not": "",
+     "said": "no plant goes without water for more than 7 days in the first month"
+    }
+   ],
+   "depends": [
+    {
+     "text": "The list of plants in plants.csv",
+     "why_not": "",
+     "said": "It depends on the list of plants that our program reads from plants.csv today"
+    }
+   ],
+   "impact": [
+    {
+     "text": "Nothing changes for the people who edit plants.csv",
+     "why_not": "",
+     "said": "nothing changes for the people who edit it"
+    }
+   ],
+   "alternatives": [
+    {
+     "text": "A database for the dates",
+     "why_not": "It is too much for 40 plants.",
+     "said": "We do not want a database"
+    }
+   ]
+  },
+  "brief": {
+   "problem": "The plants in the office die, because nobody knows who waters them.",
+   "users": "The office team",
+   "outcome": "No plant goes without water for more than 7 days in the first month.",
+   "in_scope": [
+    "A page that shows each plant with its person and the date of the last watering",
+    "A button that says that a plant was watered"
+   ],
+   "out_of_scope": [
+    "A login",
+    "Reminders by email"
+   ],
+   "constraints": [
+    "The file plants.csv stays as it is"
+   ],
+   "decisions": [
+    {
+     "what": "The dates are kept in a file of their own",
+     "why": "A database is too much for 40 plants.",
+     "said": "We keep the dates in a file of their own",
+     "who": ""
+    }
+   ],
+   "assumptions": [],
+   "risks": [
+    "People can forget to press the button, and then the page shows a date that is too old."
+   ],
+   "terms": [
+    {
+     "name": "Plant",
+     "meaning": "one line of plants.csv"
+    }
+   ]
+  }
+ },
+ {
+  "say": "Thank you. The brief is ready, and you can make the plan. This answer was recorded for the demo, so the brief stays as your first message says, whatever you answered.",
+  "against": "",
+  "verdict": "ready",
+  "reason": "",
+  "exists": "",
+  "questions": [],
+  "contradictions": [],
+  "facts": [],
+  "reasons": [],
+  "open_points": [],
+  "settled": [],
+  "replaced": [],
+  "proposal": {
+   "needs": [
+    {
+     "text": "The office team needs to know who waters which plant",
+     "why_not": "",
+     "said": "The office team needs a list of who waters which plant"
+    }
+   ],
+   "success": [
+    {
+     "text": "No plant goes without water for more than 7 days in the first month",
+     "why_not": "",
+     "said": "no plant goes without water for more than 7 days in the first month"
+    }
+   ],
+   "depends": [
+    {
+     "text": "The list of plants in plants.csv",
+     "why_not": "",
+     "said": "It depends on the list of plants that our program reads from plants.csv today"
+    }
+   ],
+   "impact": [
+    {
+     "text": "Nothing changes for the people who edit plants.csv",
+     "why_not": "",
+     "said": "nothing changes for the people who edit it"
+    }
+   ],
+   "alternatives": [
+    {
+     "text": "A database for the dates",
+     "why_not": "It is too much for 40 plants.",
+     "said": "We do not want a database"
+    }
+   ]
+  },
+  "brief": {
+   "problem": "The plants in the office die, because nobody knows who waters them.",
+   "users": "The office team",
+   "outcome": "No plant goes without water for more than 7 days in the first month.",
+   "in_scope": [
+    "A page that shows each plant with its person and the date of the last watering",
+    "A button that says that a plant was watered"
+   ],
+   "out_of_scope": [
+    "A login",
+    "Reminders by email"
+   ],
+   "constraints": [
+    "The file plants.csv stays as it is"
+   ],
+   "decisions": [
+    {
+     "what": "The dates are kept in a file of their own",
+     "why": "A database is too much for 40 plants.",
+     "said": "We keep the dates in a file of their own",
+     "who": ""
+    }
+   ],
+   "assumptions": [],
+   "risks": [
+    "People can forget to press the button, and then the page shows a date that is too old."
+   ],
+   "terms": [
+    {
+     "name": "Plant",
+     "meaning": "one line of plants.csv"
+    }
+   ]
+  }
+ },
+ {
+  "summary": "First the program remembers when each plant was watered and shows it on a page, then a button stores a new date.",
+  "milestones": [
+   {
+    "key": "first-month",
+    "title": "The first month",
+    "goal": "The office team sees every day which plant needs water."
+   }
+  ],
+  "epics": [
+   {
+    "key": "plant-page",
+    "title": "A page with all plants",
+    "goal": "Everybody sees who waters which plant and when that happened last.",
+    "milestone": "first-month",
+    "covers": [
+     "A page that shows each plant with its person and the date of the last watering"
+    ]
+   },
+   {
+    "key": "watered-button",
+    "title": "A button for each watering",
+    "goal": "A watering is noted with one press.",
+    "milestone": "first-month",
+    "covers": [
+     "A button that says that a plant was watered"
+    ]
+   }
+  ]
+ },
+ {
+  "tickets": [
+   {
+    "open": [],
+    "risk": "low",
+    "key": "store-dates",
+    "epic": "plant-page",
+    "title": "Keep the date of the last watering of each plant",
+    "goal": "The program remembers after a restart when each plant was watered.",
+    "build": [
+     "Read and write watered.json, which has one date for each name of a plant",
+     "Write a new file and rename it, so that a crash leaves no half file"
+    ],
+    "acceptance": [
+     "When the date 2026-05-04 is stored for Plant 1, the file watered.json has Plant 1 with 2026-05-04",
+     "When the file watered.json is missing, all 40 plants have no date and the program starts"
+    ],
+    "tests": [
+     "A test stores a date, reads the file again and compares both",
+     "A test starts without the file"
+    ],
+    "not_in": [
+     "The page",
+     "A change of plants.csv"
+    ],
+    "after": [],
+    "covers": [
+     "A page that shows each plant with its person and the date of the last watering"
+    ]
+   },
+   {
+    "open": [],
+    "risk": "low",
+    "key": "show-plants",
+    "epic": "plant-page",
+    "title": "Show all plants on a page",
+    "goal": "The office team sees who waters which plant, and which plant needs water.",
+    "build": [
+     "Serve one page on this machine with a line for each plant",
+     "Mark each plant whose last watering is more than 7 days ago"
+    ],
+    "acceptance": [
+     "When a person opens the page, it shows all 40 plants with name, person and date of the last watering",
+     "When a plant was watered more than 7 days ago or never, its line says \"needs water\"",
+     "When the page was opened 10 times, plants.csv has the same bytes as before"
+    ],
+    "tests": [
+     "A test reads the page and counts 40 lines",
+     "A test with dates 7 and 8 days ago finds one mark",
+     "A test compares plants.csv before and after"
+    ],
+    "not_in": [
+     "The button",
+     "A login"
+    ],
+    "after": [
+     "store-dates"
+    ],
+    "covers": [
+     "A page that shows each plant with its person and the date of the last watering"
+    ]
+   }
+  ]
+ },
+ {
+  "tickets": [
+   {
+    "open": [],
+    "risk": "low",
+    "key": "press-watered",
+    "epic": "watered-button",
+    "title": "Say with a button that a plant was watered",
+    "goal": "A person presses one button after watering, and everybody sees the new date.",
+    "build": [
+     "A button in each line of the page",
+     "A call that stores the date of today for that plant"
+    ],
+    "acceptance": [
+     "When a person presses the button of a plant, its line shows the date of today",
+     "When watered.json cannot be written, the page says so and the line keeps its old date"
+    ],
+    "tests": [
+     "A test presses the button and reads the page again",
+     "A test with a folder that cannot be written sees the message and the old date"
+    ],
+    "not_in": [
+     "Taking a watering back",
+     "Reminders by email"
+    ],
+    "after": [
+     "store-dates",
+     "show-plants"
+    ],
+    "covers": [
+     "A button that says that a plant was watered"
+    ]
+   }
+  ]
+ },
+ {
+  "tickets": [],
+  "remove": []
+ },
+ {
+  "files": [
+   {
+    "path": "plants.go",
+    "reason": "It reads the list of plants that the page shows."
+   },
+   {
+    "path": "main.go",
+    "reason": "It starts the program, which has to serve a page now."
+   }
+  ]
+ },
+ {
+  "evidence": [
+   {
+    "file": "plants.go",
+    "quote": "func ReadPlants(path string) ([]Plant, error) {",
+    "says": "One function reads all plants from the file."
+   },
+   {
+    "file": "main.go",
+    "quote": "fmt.Printf(\"%s: %s\\n\", p.Name, p.Person)",
+    "says": "The program only prints the plants and ends."
+   }
+  ]
+ },
+ {
+  "requirements": [
+   {
+    "name": "Keep the date of each watering",
+    "kind": "functional",
+    "text": "The system SHALL keep the date of the last watering of each plant in the file watered.json.",
+    "critical": true,
+    "from": [
+     9
+    ],
+    "scenarios": [
+     {
+      "name": "A date is stored",
+      "given": [
+       "Plant 1 has no date"
+      ],
+      "when": [
+       "the date 2026-05-04 is stored for Plant 1"
+      ],
+      "then": [
+       "watered.json has Plant 1 with 2026-05-04"
+      ],
+      "of": [
+       {
+        "ticket": "store-dates",
+        "text": "When the date 2026-05-04 is stored for Plant 1, the file watered.json has Plant 1 with 2026-05-04"
+       }
+      ],
+      "test": "Store a date, read watered.json again and compare both"
+     },
+     {
+      "name": "The file is missing",
+      "given": [
+       "there is no file watered.json"
+      ],
+      "when": [
+       "the program starts"
+      ],
+      "then": [
+       "all 40 plants have no date",
+       "the program runs"
+      ],
+      "of": [
+       {
+        "ticket": "store-dates",
+        "text": "When the file watered.json is missing, all 40 plants have no date and the program starts"
+       }
+      ],
+      "test": "Start the program in a folder without watered.json"
+     }
+    ]
+   },
+   {
+    "name": "Show every plant",
+    "kind": "functional",
+    "text": "The system SHALL show each plant of plants.csv with its person and the date of its last watering, and SHALL leave plants.csv as it is.",
+    "critical": false,
+    "from": [
+     4,
+     8
+    ],
+    "scenarios": [
+     {
+      "name": "The page is opened",
+      "given": [
+       "plants.csv has 40 plants"
+      ],
+      "when": [
+       "a person opens the page"
+      ],
+      "then": [
+       "the page shows 40 lines with name, person and date"
+      ],
+      "of": [
+       {
+        "ticket": "show-plants",
+        "text": "When a person opens the page, it shows all 40 plants with name, person and date of the last watering"
+       }
+      ],
+      "test": "Read the page and count 40 lines"
+     },
+     {
+      "name": "The list of plants stays",
+      "given": [
+       "plants.csv has 40 plants"
+      ],
+      "when": [
+       "the page is opened 10 times"
+      ],
+      "then": [
+       "plants.csv has the same bytes as before"
+      ],
+      "of": [
+       {
+        "ticket": "show-plants",
+        "text": "When the page was opened 10 times, plants.csv has the same bytes as before"
+       }
+      ],
+      "test": "Compare the bytes of plants.csv before and after"
+     }
+    ]
+   },
+   {
+    "name": "Mark a plant that needs water",
+    "kind": "functional",
+    "text": "The system SHALL mark each plant that got no water for more than 7 days.",
+    "critical": true,
+    "from": [
+     3
+    ],
+    "scenarios": [
+     {
+      "name": "The last watering is too long ago",
+      "given": [
+       "Plant 2 was watered 8 days ago",
+       "Plant 3 was never watered"
+      ],
+      "when": [
+       "a person opens the page"
+      ],
+      "then": [
+       "the lines of Plant 2 and Plant 3 say \"needs water\""
+      ],
+      "of": [
+       {
+        "ticket": "show-plants",
+        "text": "When a plant was watered more than 7 days ago or never, its line says \"needs water\""
+       }
+      ],
+      "test": "Open the page with dates of 7 and of 8 days ago, and without a date"
+     }
+    ]
+   }
+  ],
+  "sizes": [
+   {
+    "ticket": "store-dates",
+    "size": "small"
+   },
+   {
+    "ticket": "show-plants",
+    "size": "small"
+   }
+  ]
+ },
+ {
+  "requirements": [
+   {
+    "name": "Note a watering with one press",
+    "kind": "functional",
+    "text": "The system SHALL store the date of today for a plant when a person presses its button.",
+    "critical": false,
+    "from": [
+     5
+    ],
+    "scenarios": [
+     {
+      "name": "The button is pressed",
+      "given": [
+       "Plant 1 was watered 3 days ago"
+      ],
+      "when": [
+       "a person presses the button of Plant 1"
+      ],
+      "then": [
+       "the line of Plant 1 shows the date of today"
+      ],
+      "of": [
+       {
+        "ticket": "press-watered",
+        "text": "When a person presses the button of a plant, its line shows the date of today"
+       }
+      ],
+      "test": "Press the button and read the page again"
+     },
+     {
+      "name": "The date cannot be stored",
+      "given": [
+       "watered.json cannot be written"
+      ],
+      "when": [
+       "a person presses the button of Plant 1"
+      ],
+      "then": [
+       "the page says that the date was not stored",
+       "the line keeps its old date"
+      ],
+      "of": [
+       {
+        "ticket": "press-watered",
+        "text": "When watered.json cannot be written, the page says so and the line keeps its old date"
+       }
+      ],
+      "test": "Press the button while the folder cannot be written"
+     }
+    ]
+   }
+  ],
+  "sizes": [
+   {
+    "ticket": "press-watered",
+    "size": "small"
+   }
+  ]
+ },
+ {
+  "parts": [
+   {
+    "topic": "current_state",
+    "text": "The function ReadPlants in plants.go reads plants.csv, and main.go prints each plant and ends.",
+    "evidence": [
+     "E1",
+     "E2"
+    ]
+   },
+   {
+    "topic": "proposed_architecture",
+    "text": "The program serves one page with the standard library. It reads the plants with ReadPlants as before and joins them with the dates of watered.json by their names. The button sends the name of a plant, and the program writes watered.json anew.",
+    "evidence": [
+     "E1"
+    ]
+   }
+  ],
+  "decisions": [
+   {
+    "what": "The dates stand in watered.json beside plants.csv",
+    "why": "People edit plants.csv by hand, and a file of its own cannot break their work.",
+    "alternatives": [
+     "A new column in plants.csv, which would change the file of the people",
+     "A database, which is too much for 40 plants"
+    ],
+    "evidence": [
+     "E1"
+    ]
+   }
+  ],
+  "not_needed": []
+ },
+ {
+  "findings": []
+ },
+ {
+  "findings": []
+ },
+ {
+  "findings": []
+ },
+ {
+  "findings": []
+ }
+]
