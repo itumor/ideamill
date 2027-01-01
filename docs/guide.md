@@ -1,0 +1,200 @@
+# Guide: from nothing to tickets
+
+This page is for somebody who never saw Ideamill. It leads from the installation to tickets on GitHub, and on to
+[Proofmill](https://github.com/itumor/proofmill), which can build them.
+
+Only want to look? `go run ./cmd/ideamill demo` in a copy of the repo needs no model, no microphone and no GitHub. See [step 1](#1-install) for the copy.
+
+| Step | You need | Without it |
+|---|---|---|
+| [1. Install](#1-install) | Git and Go 1.26 or newer | [Docker Compose](container.md) |
+| [2. Speech](#2-speech) | `whisper-server` and a microphone | you type |
+| [3. Model](#3-model) | Claude Code, a key, or a local model | nothing works but the demo |
+| [4. GitHub token](#4-github-token) | an account on GitHub | you can plan, but not publish |
+| [5. Start](#5-start) | a browser | |
+
+## 1. Install
+
+```bash
+git clone https://github.com/itumor/ideamill.git
+cd ideamill
+go build -o ideamill ./cmd/ideamill
+```
+
+That makes one program, `ideamill`, with the page inside. The commands below run in this folder.
+
+## 2. Speech
+
+Speech is optional. A [whisper.cpp](https://github.com/ggml-org/whisper.cpp) server on your machine turns it into text. On a Mac with Homebrew:
+
+```bash
+brew install whisper-cpp
+curl -L -o ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin
+whisper-server -m ggml-base.bin -l auto --port 8178
+```
+
+Leave it running and use a second terminal for the rest. On another system, build `whisper-server` as the page of whisper.cpp says, and start it with the
+same last line. Ideamill looks for it at `http://127.0.0.1:8178`; `--whisper` names another address. To do without speech, start with `--whisper ""`.
+
+## 3. Model
+
+Choose one:
+
+| Model | Before the start | Start |
+|---|---|---|
+| Claude Code, the default | Install it, run `claude` once and log in | `./ideamill serve` |
+| Anthropic with a key | `export ANTHROPIC_API_KEY=...` | `./ideamill serve --llm anthropic --model NAME` |
+| OpenAI with a key | `export OPENAI_API_KEY=...` | `./ideamill serve --llm openai --model NAME` |
+| Ollama on this machine | Load a model there, and run `unset OPENAI_API_KEY` if it is set | `./ideamill serve --llm openai --llm-url http://localhost:11434/v1 --model NAME` |
+
+`NAME` is the name of a model of that provider. Keys come only from the environment: there is no flag for them, and Ideamill never stores them.
+
+## 4. GitHub token
+
+Without a token Ideamill reads public repos only and publishes nothing. Make a
+[fine-grained token](https://github.com/settings/personal-access-tokens/new) with an end date, choose "Only select repositories" and only the repo that gets
+the tickets, and give it these rights:
+
+| Right of the repo | Access | For |
+|---|---|---|
+| Issues | read and write | issues, links and labels, also those for Proofmill |
+| Contents | read | README, names of files, and code |
+| Pull requests | read | what became of the tickets |
+| Metadata | read | GitHub adds it by itself |
+
+Two buttons need more. Give these rights only if you use them:
+
+- "Bring the specification into the repo" needs Contents and Pull requests with write access.
+- "Create the repo" needs Administration and Contents with write access, for all repos of the owner, because the new one cannot be selected yet.
+
+This table follows the calls that Ideamill makes; it was not tried with each right alone. If GitHub refuses a call, the page says so. `ideamill doctor` proposes
+a classic token with the scope `public_repo`, or `repo` for private repos. That works too, but it opens every repo that you can write to.
+
+```bash
+export IDEAMILL_GITHUB_TOKEN=...
+```
+
+To publish to GitLab or Jira instead, see the settings in [container.md](container.md). The variables are the same without Docker.
+
+## 5. Start
+
+Set the variables in the same terminal, then start. This is the line for Claude Code; for another model take yours from [step 3](#3-model):
+
+```bash
+./ideamill serve
+```
+
+It prints `Ideamill is ready:` and an address, usually <http://127.0.0.1:8480>. Open that in the browser. Ctrl-C ends the program.
+
+What is missing says the doctor, in another terminal with the same variables and flags:
+
+```bash
+./ideamill doctor
+```
+
+It checks model, speech, GitHub and the data folder, and asks no paid question. Your sessions are in the folder `data` below the one in which you
+started; `--data` names another one. `./ideamill serve -h` shows all flags.
+
+## The first idea
+
+1. Press **New idea**, give it a name, and choose how much Ideamill decides itself. "Guided" asks everything that matters.
+2. If there is a repo already, write `owner/name` under **Repo** and press **Read the repo**. Otherwise leave it empty.
+3. Say what you want: press **Tap or hold to speak**, or type and press **Send**. Spoken words are sent 2 seconds after they appear; a change or Escape keeps them
+   in the field. The browser asks once whether the page may use the microphone.
+4. Answer the questions. Each has a recommended answer that you can accept. On the side grows the **Brief**: what is settled so far. Confirm or correct its assumptions.
+5. Press **Make the plan from the brief**. It gives milestones, epics and tickets with their order. Change them by hand, or under **Change the plan by talking**.
+6. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. It can take long, and new questions can come from it.
+7. Read the result and press **Approve the plan**. If the plan or its specification changes later, it needs a new approval.
+
+## Publish
+
+1. Without a repo, write one under **Repo** and press **Read the repo** now, or create one under **New repo**.
+2. Press **Show what will be created**. Ideamill reads from GitHub and lists epics, tickets and links. Nothing is written yet. It also says whether the repo is
+   public, and names issues that look like one of your tickets.
+3. Press **Create the issues on GitHub**. It takes a few seconds for each issue.
+
+**Bring the specification into the repo** then opens a pull request with the specification as files, if you want them there. Ideamill merges nothing.
+
+## Proofmill
+
+Creating a ticket is not the permission to build it, so this is a second approval. It works only with GitHub.
+
+1. Set up [Proofmill](https://github.com/itumor/proofmill) for the repo, with `features.after_labels: { on: true }`. Without that a ticket does not wait for those before it.
+2. Look at **Quality**. Every mandatory check must pass: for example a specification with at least 90 points and no open question.
+   [From an idea to a ready specification](specification.md#the-gate) lists them.
+3. Under **Build**, choose tickets and press **Build with Proofmill**. They get the label `factory`, which starts the work, and labels for the order.
+4. **Progress** shows what became of them. Under **How is it?** say what you think of the result, and **Backlog** proposes the next steps from that.
+
+## What goes where
+
+The top of the page says who gets your words for the model. These are all the ways on which words leave your machine:
+
+| What | Goes to | When |
+|---|---|---|
+| Your recording | the whisper.cpp server on this machine. To another one only if you start with `--whisper-remote` | you stop speaking |
+| What you say or type, notes, and the brief | the model | you send a message or start from notes. With "Send what I said after 2 seconds", and in a conversation, this happens without another press |
+| README, `AGENTS.md` or `CLAUDE.md`, names of files and open issues of the repo, **also of a private one** | the model | with each message after **Read the repo** |
+| Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them |
+| Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**. For a private repo only after you ticked that the model may get its code |
+| Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
+| The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation** |
+| The name of the repo | GitHub | you read the repo or look at what will be created |
+| Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub** |
+| Brief and plan as files | GitHub | you press **Create the repo** or **Bring the specification into the repo** |
+| Labels | GitHub | you press **Build with Proofmill** |
+
+- **The model** is Anthropic for Claude Code and for `--llm anthropic`, and the server in `--llm-url` for `--llm openai`; without an address that is OpenAI. With Ollama on this
+  machine nothing leaves it, except for models whose name ends in "-cloud" or ":cloud".
+- **By itself** Ideamill asks GitHub every 5 minutes for the progress of the session that is open. In the backlog you can also let it look for proposals by itself, and publish small
+  repairs by itself. Both are off until you turn them on.
+- **Sessions** stay in the data folder. Recordings are never written to the disk. Keys and tokens go only to the service that they belong to, never to the page or into a prompt.
+
+## Questions and answers
+
+### There is no microphone, or speech does not work
+
+You can always type. To speak, go by what the page says below the button:
+
+- **The microphone is forbidden:** allow it for this page in the settings of the browser, and of the system.
+- **None was found, or it does not start:** connect one, or close other programs that use it.
+- **The browser gives no microphone to this address:** open Ideamill at `localhost` or `127.0.0.1`. Browsers give it to no other address without HTTPS.
+- **Your words were not written down:** the speech server does not answer. Start `whisper-server` as in [step 2](#2-speech) and run `./ideamill doctor`.
+- **Nothing was heard:** speak closer to the microphone, and check which one the system uses.
+
+### The model gives no answer
+
+An answer can take minutes. One call ends after 5 minutes, and an answer that cannot be used is asked for once more. Then the page says that the model gave no
+usable answer. The session is as it was before, and your message is still in the page: do not reload it, and press **Try again**. If that does not help:
+
+1. Look at the terminal in which Ideamill runs: it names the reason.
+2. Run `./ideamill doctor` with the same variables and flags. It finds a wrong key, an unknown model and a server that is not running.
+3. With Claude Code, run `claude` once: the doctor cannot see whether you are logged in.
+4. With a local model, try another one: it may be too slow, or unable to answer in the form that Ideamill needs.
+
+### Publishing stopped in the middle
+
+Nothing is lost, and no issue is created twice. Ideamill notes each issue before it goes on, and each has a hidden line by which it is found again.
+
+1. If the page names a reason, such as a token that is not accepted, repair that first. For a new token, set the variable and start Ideamill again.
+2. Open the session and press **Go on**. It shows what is still missing and writes nothing yet.
+3. Press **Go on** again. It creates the rest.
+
+Do not change the plan in between: a changed plan needs a new approval first. Giving tickets to Proofmill can be repeated in the same way: what has the label already is left alone.
+
+### How do I undo something?
+
+Ideamill deletes no session, no issue and no repo. What is on GitHub you take back there.
+
+| Undo | How |
+|---|---|
+| A change of the plan that is not saved | **Drop my changes** |
+| An approval | Change the plan and save it. The approval ends, and also changing it back needs a new one |
+| A session | **Archive** takes it out of the list. Keep its address: there **Bring back** returns it |
+| Published issues | Close them on GitHub. Ideamill leaves closed issues alone. One that was deleted is not created again |
+| One ticket of a published plan | Take it out of the plan, approve and publish again. Its issue stays: close it on GitHub |
+| A ticket for Proofmill | Take the label `factory` away on GitHub. If work has begun, look in Proofmill, and close the pull request if there is one |
+| The pull request with the specification | Close it on GitHub |
+| A rejected proposal | **Take back** in the backlog |
+| Looking and publishing by itself | **Stop everything** in the backlog. Issues that are there stay |
+| The code of a private repo for the model | Take the tick away and press **Read the code**. What the model got before cannot be called back |
+| Everything on this machine | End Ideamill and delete the data folder. **This cannot be undone**, and the issues on GitHub stay |
