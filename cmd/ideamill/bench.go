@@ -17,7 +17,7 @@ import (
 	"github.com/itumor/ideamill/internal/server"
 )
 
-// runBench measures the specifications, or compares two reports. It returns 1 if a case failed or a measure got
+// runBench measures the specifications, or compares two reports. It returns 1 if a case or a review failed or a measure got
 // worse, and 2 if it could not start, so that a script can tell a worse report from a wrong path.
 func runBench(ctx context.Context, args []string, getenv func(string) string, out, errOut io.Writer) int {
 	var cfg server.Config
@@ -31,7 +31,7 @@ func runBench(ctx context.Context, args []string, getenv func(string) string, ou
 	}
 	modelFlags(fs, getenv, &cfg)
 	fs.StringVar(&file, "out", "", "`file` for the report as JSON")
-	fs.StringVar(&name, "case", "", "`name` of the only case to run")
+	fs.StringVar(&name, "case", "", "`name` of the only case to run, without the planted defects")
 	fs.BoolVar(&compare, "compare", false, "compare two reports, the older one first, and end with 1 if a measure got worse")
 	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -56,6 +56,12 @@ func runBench(ctx context.Context, args []string, getenv func(string) string, ou
 	if err != nil {
 		return refuse(err)
 	}
+	var specs []bench.Specification // for the planted defects, which belong to no case
+	if name == "" {
+		if specs, err = bench.Specifications(); err != nil {
+			return refuse(err)
+		}
+	}
 	if file != "" {
 		// Asked before the run, because a real model can need many minutes for it.
 		if info, err := os.Stat(filepath.Dir(file)); err != nil {
@@ -79,6 +85,11 @@ func runBench(ctx context.Context, args []string, getenv func(string) string, ou
 	if err != nil {
 		return fail(err)
 	}
+	if len(specs) > 0 {
+		if report.Defects, err = bench.PlantDefects(ctx, specs, provider); err != nil {
+			return fail(err)
+		}
+	}
 	report.LLM, report.Model = cfg.LLM, cfg.Model
 	if err := report.Print(out); err != nil {
 		return fail(err)
@@ -94,6 +105,9 @@ func runBench(ctx context.Context, args []string, getenv func(string) string, ou
 	}
 	if failed := report.Failed(); len(failed) > 0 {
 		return fail(fmt.Errorf("these cases failed: %s", strings.Join(failed, ", ")))
+	}
+	if report.Defects != nil && len(report.Defects.Errors) > 0 {
+		return fail(fmt.Errorf("the reviewer gave no answer %d times", len(report.Defects.Errors)))
 	}
 	return 0
 }

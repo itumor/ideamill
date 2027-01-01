@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/itumor/ideamill/internal/session"
@@ -18,6 +19,28 @@ import (
 //go:embed cases/*.json
 var caseFiles embed.FS
 
+// Kinds of ideas.
+const (
+	KindReal                = "real" // an exported session; all others are invented
+	KindSmallFeature        = "small-feature"
+	KindBugFix              = "bug-fix"
+	KindArchitectureChange  = "architecture-change"
+	KindIncompleteIdea      = "incomplete-idea"
+	KindContradictingWishes = "contradicting-wishes"
+	KindSeveralComponents   = "several-components"
+	KindRepoFeature         = "repo-feature" // it depends on what the repo has
+	KindSecurity            = "security"
+	KindSeveralConditions   = "several-conditions" // criteria with several conditions and results
+)
+
+// Kinds returns every kind of idea. The benchmark has at least one case for each.
+func Kinds() []string {
+	return []string{
+		KindReal, KindSmallFeature, KindBugFix, KindArchitectureChange, KindIncompleteIdea, KindContradictingWishes,
+		KindSeveralComponents, KindRepoFeature, KindSecurity, KindSeveralConditions,
+	}
+}
+
 // caseName is also a safe part of the folder name of an OpenSpec change.
 var caseName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
@@ -25,7 +48,7 @@ var caseName = regexp.MustCompile(`^[a-z0-9-]+$`)
 // messages of the person, which then go through the interview.
 type Case struct {
 	Name     string               `json:"name"`
-	Kind     string               `json:"kind"`              // what sort of idea it is; real for an exported session
+	Kind     string               `json:"kind"`              // one of Kinds
 	Repo     string               `json:"repo,omitempty"`    // owner/name of the target
 	Content  *session.RepoContent `json:"content,omitempty"` // what was read of Repo
 	Brief    *session.Brief       `json:"brief,omitempty"`
@@ -79,8 +102,8 @@ func (c Case) check() error {
 	if !caseName.MatchString(c.Name) {
 		refuse("the name %q must have small letters, digits and hyphens only", c.Name)
 	}
-	if c.Kind == "" {
-		refuse("the kind is missing")
+	if !slices.Contains(Kinds(), c.Kind) {
+		refuse("the kind %q does not exist, use one of %s", c.Kind, strings.Join(Kinds(), ", "))
 	}
 	if (c.Brief == nil) == (len(c.Messages) == 0) {
 		refuse("a case needs either a brief or messages")

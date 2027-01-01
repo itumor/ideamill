@@ -29,7 +29,8 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make`,
 `requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
-`server.ProviderFor` and passes it on.
+`server.ProviderFor` and passes it on. For the planted defects it also uses `quality`, `quality/review`, `plan` and `evidence`, the last one with
+a reader that has only the files of an invented repo.
 
 `internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
@@ -1408,7 +1409,7 @@ shows no key. Each call has a limit of at most 10 seconds. `claude` is only look
 their models, but only about that of `--model`. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 
 `ideamill bench` takes only `--llm`, `--llm-url` and `--model` of these, and `--out`, `--case` and `--compare`. With `--llm fake` it uses the
-recorded answers of its cases and not `--model`.
+recorded answers of its cases and of its good specifications and not `--model`. With `--case` it plants no defects.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.

@@ -14,6 +14,32 @@ type Report struct {
 	LLM   string   `json:"llm"`   // as in --llm
 	Model string   `json:"model"` // as in --model; empty for the default and for fake
 	Cases []Result `json:"cases"`
+
+	// Defects is nil if none were planted, as for a single case and in older reports.
+	Defects *Defects `json:"defects,omitempty"`
+}
+
+// Defects is how many of the planted defects were found.
+type Defects struct {
+	Kinds          []Defect            `json:"kinds"`
+	Specifications []GoodSpecification `json:"specifications"`
+	Errors         []string            `json:"errors"` // where the reviewer gave no answer, and why
+}
+
+// Defect counts one kind of planted defect.
+type Defect struct {
+	Kind            string   `json:"kind"`
+	Planted         int      `json:"planted"`
+	FoundByGo       int      `json:"found_by_go"`
+	FoundByReviewer *int     `json:"found_by_reviewer"` // nil if the reviewer looked at none
+	NotReviewed     int      `json:"not_reviewed"`      // those that the reviewer could not look at
+	Missed          []string `json:"missed"`            // the specifications in which neither found it
+}
+
+// GoodSpecification is a specification without a defect.
+type GoodSpecification struct {
+	Name          string `json:"name"`
+	FalseFindings *int   `json:"false_findings"` // of Go and the reviewer; nil if the reviewer gave no answer
 }
 
 // Result is what was measured for one case.
@@ -96,6 +122,25 @@ func (m Measures) values() []value {
 	}
 }
 
+// values returns the counts of one kind of defect. What the reviewer could not look at is no miss of the reviewer.
+func (d Defect) values() []value {
+	byGo := value{"found_by_go", "by go", fmt.Sprintf("%d of %d", d.FoundByGo, d.Planted), true, int64(d.FoundByGo), int64(d.Planted), 1}
+	byReviewer := value{name: "found_by_reviewer", short: "by reviewer", text: "unknown", better: 1}
+	if d.FoundByReviewer != nil {
+		of := d.Planted - d.NotReviewed
+		byReviewer = value{"found_by_reviewer", "by reviewer", fmt.Sprintf("%d of %d", *d.FoundByReviewer, of), true, int64(*d.FoundByReviewer), int64(of), 1}
+	}
+	return []value{byGo, byReviewer}
+}
+
+func (g GoodSpecification) values() []value {
+	found := value{name: "false_findings", short: "false", text: "unknown", better: -1}
+	if g.FalseFindings != nil {
+		found.known, found.num, found.of, found.text = true, int64(*g.FalseFindings), 1, fmt.Sprint(*g.FalseFindings)
+	}
+	return []value{found}
+}
+
 // Failed returns the names of the cases that did not come to their end.
 func (r Report) Failed() []string {
 	var names []string
@@ -107,7 +152,7 @@ func (r Report) Failed() []string {
 	return names
 }
 
-// Print writes a table with a line for each case, and below it what is wrong in words.
+// Print writes a table with a line for each case, and below it what is wrong in words. The planted defects follow.
 func (r Report) Print(w io.Writer) error {
 	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	head := []string{"case"}
@@ -154,6 +199,44 @@ func (r Report) Print(w io.Writer) error {
 	if _, err := io.WriteString(w, notes.String()); err != nil {
 		return fmt.Errorf("print the report: %w", err)
 	}
+	if r.Defects == nil {
+		return nil
+	}
+	return r.Defects.print(w)
+}
+
+func (d Defects) print(w io.Writer) error {
+	table := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "\ndefect\tplanted\tby go\tby reviewer\tmissed")
+	for _, k := range d.Kinds {
+		row := []string{k.Kind, fmt.Sprint(k.Planted)}
+		for _, v := range k.values() {
+			if !v.known {
+				v.text = "-"
+			}
+			row = append(row, v.text)
+		}
+		fmt.Fprintln(table, strings.Join(append(row, fmt.Sprint(len(k.Missed))), "\t"))
+	}
+	if err := table.Flush(); err != nil {
+		return fmt.Errorf("print the defects: %w", err)
+	}
+
+	var notes strings.Builder
+	for _, k := range d.Kinds {
+		if len(k.Missed) > 0 {
+			fmt.Fprintf(&notes, "%s: missed in %s\n", k.Kind, strings.Join(k.Missed, ", "))
+		}
+	}
+	for _, g := range d.Specifications {
+		fmt.Fprintf(&notes, "good specification %s: findings without a reason: %s\n", g.Name, g.values()[0].text)
+	}
+	for _, text := range d.Errors {
+		fmt.Fprintf(&notes, "no review: %q\n", text) // it can have words of a model
+	}
+	if _, err := io.WriteString(w, notes.String()); err != nil {
+		return fmt.Errorf("print the defects: %w", err)
+	}
 	return nil
 }
 
@@ -178,32 +261,113 @@ func ParseReport(data []byte) (Report, error) {
 			}
 		}
 	}
+	if r.Defects != nil {
+		if err := r.Defects.check(); err != nil {
+			return Report{}, fmt.Errorf("read the report: %w", err)
+		}
+	}
 	return r, nil
+}
+
+// check refuses names that are wrong or there twice, and counts that cannot be.
+func (d Defects) check() error {
+	seen := map[string]bool{}
+	take := func(name string) error {
+		if !caseName.MatchString(name) || seen[name] {
+			return fmt.Errorf("the name %q of a defect or a specification is wrong or there twice", name)
+		}
+		seen[name] = true
+		return nil
+	}
+	for _, k := range d.Kinds {
+		if err := take(k.Kind); err != nil {
+			return err
+		}
+		for _, v := range k.values() {
+			if v.known && (v.of <= 0 || v.num < 0 || v.num > v.of) {
+				return fmt.Errorf("%s of the defect %s cannot be %q", v.name, k.Kind, v.text)
+			}
+		}
+	}
+	for _, g := range d.Specifications {
+		if err := take(g.Name); err != nil {
+			return err
+		}
+		if v := g.values()[0]; v.num < 0 {
+			return fmt.Errorf("%s of the specification %s cannot be %q", v.name, g.Name, v.text)
+		}
+	}
+	return nil
+}
+
+// measured is something with a name that has values in a report.
+type measured struct {
+	name   string
+	values []value
+}
+
+func (r Report) measured() []measured {
+	var list []measured
+	for _, c := range r.Cases {
+		list = append(list, measured{c.Name, c.Measures.values()})
+	}
+	return list
+}
+
+func (d *Defects) measured() []measured {
+	if d == nil {
+		return nil
+	}
+	var list []measured
+	for _, k := range d.Kinds {
+		list = append(list, measured{"defect " + k.Kind, k.values()})
+	}
+	for _, g := range d.Specifications {
+		list = append(list, measured{"good specification " + g.Name, g.values()})
+	}
+	return list
 }
 
 // Compare writes a line for each measure that changed and reports whether one got worse. Shares are compared as parts
 // of their whole, because a model does not write the same number of criteria each time. A measure or a case that was
-// known and is missing in the newer report counts as worse, or a loss could hide there. Time never does.
+// known and is missing in the newer report counts as worse, or a loss could hide there. Time never does. The planted
+// defects are compared in the same way.
 func Compare(w io.Writer, older, newer Report) (worse bool, err error) {
 	var out strings.Builder
 	if older.LLM != newer.LLM || older.Model != newer.Model {
 		fmt.Fprintf(&out, "The reports are of different models: %q %q and %q %q.\n", older.LLM, older.Model, newer.LLM, newer.Model)
 	}
-	after := map[string]Result{}
-	for _, c := range newer.Cases {
-		after[c.Name] = c
+	worse = compareAll(&out, older.measured(), newer.measured())
+	if older.Defects == nil && newer.Defects != nil {
+		out.WriteString("planted defects: only in the newer report\n")
+	} else if compareAll(&out, older.Defects.measured(), newer.Defects.measured()) {
+		worse = true
+	}
+	if out.Len() == 0 {
+		out.WriteString("No measure changed.\n")
+	}
+	if _, err := io.WriteString(w, out.String()); err != nil {
+		return worse, fmt.Errorf("print the comparison: %w", err)
+	}
+	return worse, nil
+}
+
+// compareAll writes what changed between two lists and reports whether something got worse.
+func compareAll(out io.Writer, older, newer []measured) (worse bool) {
+	after := map[string][]value{}
+	for _, m := range newer {
+		after[m.name] = m.values
 	}
 	before := map[string]bool{}
-	for _, c := range older.Cases {
-		before[c.Name] = true
-		now, ok := after[c.Name]
+	for _, m := range older {
+		before[m.name] = true
+		newValues, ok := after[m.name]
 		if !ok {
 			worse = true
-			fmt.Fprintf(&out, "%s: missing in the newer report (worse)\n", c.Name)
+			fmt.Fprintf(out, "%s: missing in the newer report (worse)\n", m.name)
 			continue
 		}
-		newValues := now.Measures.values()
-		for i, a := range c.Measures.values() {
+		for i, a := range m.values {
 			b := newValues[i]
 			if a.text == b.text {
 				continue
@@ -217,19 +381,13 @@ func Compare(w io.Writer, older, newer Report) (worse bool, err error) {
 			case change > 0:
 				note = " (better)"
 			}
-			fmt.Fprintf(&out, "%s: %s %s -> %s%s\n", c.Name, a.name, a.text, b.text, note)
+			fmt.Fprintf(out, "%s: %s %s -> %s%s\n", m.name, a.name, a.text, b.text, note)
 		}
 	}
-	for _, c := range newer.Cases {
-		if !before[c.Name] {
-			fmt.Fprintf(&out, "%s: only in the newer report\n", c.Name)
+	for _, m := range newer {
+		if !before[m.name] {
+			fmt.Fprintf(out, "%s: only in the newer report\n", m.name)
 		}
 	}
-	if out.Len() == 0 {
-		out.WriteString("No measure changed.\n")
-	}
-	if _, err := io.WriteString(w, out.String()); err != nil {
-		return worse, fmt.Errorf("print the comparison: %w", err)
-	}
-	return worse, nil
+	return worse
 }

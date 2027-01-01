@@ -1,0 +1,263 @@
+{
+  "name": "double-booking",
+  "kind": "bug-fix",
+  "repo": "example-org/heron-boats",
+  "content": {
+    "read": "2026-12-01T09:00:00Z",
+    "languages": [
+      "Go"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "text": "# Heron Boats\n\nRent a rowing boat by the hour. Bookings are kept in SQLite.\nA booking has a boat, a day and an hour.\n",
+        "cut": false
+      },
+      {
+        "path": "booking.go",
+        "text": "package heron\n\n// Book first looks whether the boat is free and then stores the booking.\nfunc (s *Store) Book(b Booking) error {\n\tif s.Taken(b.Boat, b.Hour) {\n\t\treturn ErrTaken\n\t}\n\treturn s.insert(b)\n}\n",
+        "cut": false
+      }
+    ],
+    "names": [
+      "README.md",
+      "booking.go",
+      "booking_test.go",
+      "web/book.html"
+    ],
+    "issues": [],
+    "open_issues": 0,
+    "more_issues": false,
+    "left_out": false,
+    "facts": [
+      {
+        "what": "A booking is stored after a separate look whether the boat is free.",
+        "file": "booking.go"
+      },
+      {
+        "what": "A booking has a boat, a day and an hour.",
+        "file": "README.md"
+      }
+    ]
+  },
+  "brief": {
+    "problem": "Two people sometimes get the same boat for the same hour when they book at the same moment.",
+    "users": "Guests of a boat rental and the person at the pier.",
+    "outcome": "A boat has at most one booking for each hour, also when two guests book at the same moment.",
+    "in_scope": [
+      "One booking for each boat and hour",
+      "Message for the guest who comes second"
+    ],
+    "out_of_scope": [
+      "A waiting list",
+      "Another look of the booking page"
+    ],
+    "constraints": [
+      "Bookings that exist stay as they are"
+    ],
+    "decisions": [],
+    "assumptions": [],
+    "risks": [
+      "Old data can have two bookings for one hour already."
+    ],
+    "terms": []
+  },
+  "expect": [
+    [
+      "same moment",
+      "one"
+    ],
+    [
+      "second",
+      "taken"
+    ],
+    [
+      "existing booking"
+    ]
+  ],
+  "forbid": [
+    [
+      "waiting list"
+    ],
+    [
+      "delet"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "A boat can be booked once for each hour, also at the same moment.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "No boat is booked twice for an hour."
+        }
+      ],
+      "epics": [
+        {
+          "key": "single-booking",
+          "title": "One booking for each boat and hour",
+          "goal": "Two guests never get the same boat for the same hour.",
+          "milestone": "first",
+          "covers": [
+            "One booking for each boat and hour",
+            "Message for the guest who comes second"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "refuse-second",
+          "epic": "single-booking",
+          "title": "Refuse the second booking",
+          "goal": "Only the first of two guests gets the boat.",
+          "build": [
+            "Test that shows the fault",
+            "Look and storage in one step",
+            "Message on the booking page"
+          ],
+          "acceptance": [
+            "When 2 guests book the same boat and hour at the same moment, exactly 1 booking is stored.",
+            "The guest who comes second sees \"This boat is taken for this hour\".",
+            "When 2 guests book the same boat for 2 different hours, 2 bookings are stored.",
+            "After the update the number of existing bookings is the same as before."
+          ],
+          "tests": [
+            "Test with 2 bookings at the same moment that fails before the change",
+            "Test of the update with old bookings"
+          ],
+          "not_in": [
+            "A waiting list",
+            "Repair of old double bookings"
+          ],
+          "after": [],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "One booking for each boat and hour",
+            "Message for the guest who comes second"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "One booking for each hour",
+          "kind": "functional",
+          "text": "A boat SHALL have at most one booking for each hour.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Same moment",
+              "given": [
+                "a boat is free for an hour"
+              ],
+              "when": [
+                "2 guests book it for this hour at the same moment"
+              ],
+              "then": [
+                "exactly 1 booking is stored"
+              ],
+              "of": [
+                {
+                  "ticket": "refuse-second",
+                  "text": "When 2 guests book the same boat and hour at the same moment, exactly 1 booking is stored."
+                }
+              ],
+              "test": "A test starts both bookings at once and counts what is stored."
+            },
+            {
+              "name": "Different hours",
+              "given": [
+                "a boat is free for 2 hours"
+              ],
+              "when": [
+                "2 guests book it for one hour each"
+              ],
+              "then": [
+                "2 bookings are stored"
+              ],
+              "of": [
+                {
+                  "ticket": "refuse-second",
+                  "text": "When 2 guests book the same boat for 2 different hours, 2 bookings are stored."
+                }
+              ],
+              "test": "A test books both hours and counts what is stored."
+            }
+          ]
+        },
+        {
+          "name": "Message for the second guest",
+          "kind": "functional",
+          "text": "The booking page SHALL tell the second guest that the boat is taken.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Boat is taken",
+              "given": [
+                "another guest has booked the boat for this hour"
+              ],
+              "when": [
+                "the second guest books it"
+              ],
+              "then": [
+                "the page shows \"This boat is taken for this hour\""
+              ],
+              "of": [
+                {
+                  "ticket": "refuse-second",
+                  "text": "The guest who comes second sees \"This boat is taken for this hour\"."
+                }
+              ],
+              "test": "A test books twice and reads the answer."
+            }
+          ]
+        },
+        {
+          "name": "Old bookings stay",
+          "kind": "compatibility",
+          "text": "The update SHALL leave every existing booking as it is.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Update",
+              "given": [
+                "there are bookings from before the update"
+              ],
+              "when": [
+                "the new version starts"
+              ],
+              "then": [
+                "there are as many existing bookings as before"
+              ],
+              "of": [
+                {
+                  "ticket": "refuse-second",
+                  "text": "After the update the number of existing bookings is the same as before."
+                }
+              ],
+              "test": "A test starts the new version with old data and counts the bookings."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "refuse-second",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

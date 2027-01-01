@@ -1,0 +1,500 @@
+{
+  "name": "ferry-notices",
+  "repo": "example-org/ferry-page",
+  "messages": [
+    "Passengers wait at the pier although the trip was cancelled. The captain should cancel a trip on the phone, and the page has to show it within 1 minute.",
+    "Only captains may cancel a trip. No text messages, please."
+  ],
+  "brief": {
+    "problem": "Passengers wait at the pier although their trip was cancelled.",
+    "users": "Passengers and captains of a small ferry line.",
+    "outcome": "The page shows a cancelled trip within 1 minute.",
+    "in_scope": [
+      "A captain cancels a trip",
+      "The page shows cancelled trips"
+    ],
+    "out_of_scope": [
+      "Text messages to passengers"
+    ],
+    "constraints": [
+      "Only captains cancel a trip"
+    ],
+    "decisions": [],
+    "assumptions": [],
+    "risks": [],
+    "terms": []
+  },
+  "proposal": {
+    "needs": [
+      {
+        "text": "Passengers need to know before they leave home whether the ferry goes"
+      }
+    ],
+    "success": [
+      {
+        "text": "A cancelled trip is on the page within 1 minute"
+      }
+    ],
+    "depends": [
+      {
+        "text": "There is none"
+      }
+    ],
+    "impact": [
+      {
+        "text": "The timetable on the page gets one more state"
+      }
+    ],
+    "alternatives": [
+      {
+        "text": "Text messages",
+        "why_not": "The person does not want them"
+      }
+    ]
+  },
+  "plan": {
+    "summary": "Captains cancel a trip on the phone, and the page shows it.",
+    "milestones": [
+      {
+        "key": "first",
+        "title": "First version",
+        "goal": "Passengers see cancelled trips."
+      }
+    ],
+    "epics": [
+      {
+        "key": "cancelled-trips",
+        "title": "Cancelled trips",
+        "goal": "Passengers know within 1 minute that a trip was cancelled.",
+        "milestone": "first"
+      }
+    ],
+    "tickets": [
+      {
+        "key": "cancel-a-trip",
+        "epic": "cancelled-trips",
+        "title": "Cancel a trip",
+        "goal": "A captain can cancel a trip on the phone.",
+        "build": [
+          "Button for captains",
+          "State of a trip in the table"
+        ],
+        "acceptance": [
+          "When a captain cancels a trip, the trip has the state \"cancelled\".",
+          "When a passenger tries to cancel a trip, the answer is HTTP 403."
+        ],
+        "tests": [
+          "Test of the endpoint as captain and as passenger"
+        ],
+        "not_in": [
+          "Text messages to passengers"
+        ],
+        "after": [],
+        "risk": "high",
+        "open": [],
+        "covers": [
+          "A captain cancels a trip"
+        ]
+      },
+      {
+        "key": "show-cancelled",
+        "epic": "cancelled-trips",
+        "title": "Show cancelled trips",
+        "goal": "A passenger sees on the page that a trip was cancelled.",
+        "build": [
+          "Mark beside the trip",
+          "Request for new states each 30 seconds"
+        ],
+        "acceptance": [
+          "When a trip is cancelled, the open page shows it as cancelled within 1 minute.",
+          "When the server does not answer for 2 minutes, the page shows \"These times may be old\"."
+        ],
+        "tests": [
+          "Test of the page with a fake server"
+        ],
+        "not_in": [
+          "Another look of the timetable"
+        ],
+        "after": [
+          "cancel-a-trip"
+        ],
+        "risk": "medium",
+        "open": [],
+        "covers": [
+          "The page shows cancelled trips"
+        ]
+      }
+    ]
+  },
+  "spec": {
+    "last": 4,
+    "requirements": [
+      {
+        "id": "R1",
+        "epic": "cancelled-trips",
+        "name": "Cancelled trip on the page",
+        "kind": "functional",
+        "text": "The page SHALL show a cancelled trip as cancelled within 1 minute.",
+        "critical": true,
+        "from": [
+          3,
+          5
+        ],
+        "scenarios": [
+          {
+            "id": "R1.1",
+            "name": "Page is open",
+            "given": [
+              "a passenger has opened the page"
+            ],
+            "when": [
+              "a captain cancels a trip"
+            ],
+            "then": [
+              "the page shows the trip as cancelled within 1 minute"
+            ],
+            "of": [
+              {
+                "ticket": "show-cancelled",
+                "text": "When a trip is cancelled, the open page shows it as cancelled within 1 minute."
+              }
+            ],
+            "test": "A test with a fake server waits for the mark.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R2",
+        "epic": "cancelled-trips",
+        "name": "Cancelling a trip",
+        "kind": "functional",
+        "text": "A captain SHALL be able to cancel a trip.",
+        "critical": false,
+        "from": [
+          4
+        ],
+        "scenarios": [
+          {
+            "id": "R2.1",
+            "name": "Captain",
+            "given": [
+              "a trip is planned"
+            ],
+            "when": [
+              "a captain cancels it"
+            ],
+            "then": [
+              "the trip has the state \"cancelled\""
+            ],
+            "of": [
+              {
+                "ticket": "cancel-a-trip",
+                "text": "When a captain cancels a trip, the trip has the state \"cancelled\"."
+              }
+            ],
+            "test": "A test calls the endpoint as a captain and reads the trip.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R3",
+        "epic": "cancelled-trips",
+        "name": "Captains only",
+        "kind": "security",
+        "text": "The server SHALL refuse to cancel a trip for everybody who is not a captain.",
+        "critical": true,
+        "from": [
+          7
+        ],
+        "scenarios": [
+          {
+            "id": "R3.1",
+            "name": "Passenger",
+            "given": [
+              "a passenger is logged in"
+            ],
+            "when": [
+              "the passenger tries to cancel a trip"
+            ],
+            "then": [
+              "the answer is HTTP 403"
+            ],
+            "of": [
+              {
+                "ticket": "cancel-a-trip",
+                "text": "When a passenger tries to cancel a trip, the answer is HTTP 403."
+              }
+            ],
+            "test": "A test calls the endpoint as a passenger.",
+            "plain": false
+          }
+        ]
+      },
+      {
+        "id": "R4",
+        "epic": "cancelled-trips",
+        "name": "Old times",
+        "kind": "operation",
+        "text": "The page SHALL say when its times may be old.",
+        "critical": false,
+        "from": [
+          5
+        ],
+        "scenarios": [
+          {
+            "id": "R4.1",
+            "name": "Server is silent",
+            "given": [
+              "the page is open"
+            ],
+            "when": [
+              "the server does not answer for 2 minutes"
+            ],
+            "then": [
+              "the page shows \"These times may be old\""
+            ],
+            "of": [
+              {
+                "ticket": "show-cancelled",
+                "text": "When the server does not answer for 2 minutes, the page shows \"These times may be old\"."
+              }
+            ],
+            "test": "A test with a fake clock stops the fake server.",
+            "plain": false
+          }
+        ]
+      }
+    ],
+    "design": {
+      "depth": "deep",
+      "parts": [
+        {
+          "topic": "current_state",
+          "text": "A trip has a time and a pier, but no state.",
+          "evidence": [
+            "E1"
+          ]
+        },
+        {
+          "topic": "proposed_architecture",
+          "text": "A trip gets a state. The page asks for the states of the day again and again.",
+          "evidence": [
+            "E1",
+            "E2"
+          ]
+        },
+        {
+          "topic": "components",
+          "text": "The table of trips, the endpoint for captains and the page.",
+          "evidence": []
+        },
+        {
+          "topic": "contracts",
+          "text": "POST /trips/{id}/cancel answers with HTTP 204, or with HTTP 403 for everybody who is not a captain.",
+          "evidence": []
+        },
+        {
+          "topic": "data_and_states",
+          "text": "A trip is planned or cancelled. A cancelled trip stays in the table.",
+          "evidence": []
+        },
+        {
+          "topic": "security_and_privacy",
+          "text": "The endpoint checks the role that the login gives to captains.",
+          "evidence": [
+            "E2"
+          ]
+        },
+        {
+          "topic": "failures",
+          "text": "Without an answer for 2 minutes the page says that its times may be old.",
+          "evidence": []
+        },
+        {
+          "topic": "performance_and_reliability",
+          "text": "One small request each 30 seconds for each open page.",
+          "evidence": []
+        },
+        {
+          "topic": "compatibility",
+          "text": "Old pages do not know the state and show the trip as before.",
+          "evidence": []
+        },
+        {
+          "topic": "migration",
+          "text": "Every trip that exists gets the state planned.",
+          "evidence": []
+        },
+        {
+          "topic": "rollback",
+          "text": "The old version ignores the new column, so it can be installed again at any time.",
+          "evidence": []
+        },
+        {
+          "topic": "observability",
+          "text": "The log has a line for each cancelled trip with its number and the captain.",
+          "evidence": []
+        }
+      ],
+      "decisions": [
+        {
+          "what": "The page asks each 30 seconds",
+          "why": "It is simple, and 1 minute is soon enough",
+          "alternatives": [
+            "An open connection to each page"
+          ],
+          "evidence": []
+        }
+      ],
+      "not_needed": []
+    }
+  },
+  "files": {
+    "trips.go": "package ferry\n\n// Trip is one line of the timetable.\ntype Trip struct {\n\tID   int\n\tTime string\n\tPier string\n}\n",
+    "login.go": "package ferry\n\n// RoleCaptain is given by the harbour office.\nconst RoleCaptain = \"captain\"\n"
+  },
+  "evidence": [
+    {
+      "file": "trips.go",
+      "quote": "type Trip struct {",
+      "says": "A trip is a struct without a state"
+    },
+    {
+      "file": "login.go",
+      "quote": "const RoleCaptain = \"captain\"",
+      "says": "The login knows who is a captain"
+    }
+  ],
+  "reviews": {
+    "good": {
+      "findings": [
+        {
+          "category": "scope",
+          "severity": "minor",
+          "place": "Brief",
+          "quote": "No text messages, please.",
+          "against": "",
+          "wrong": "The brief does not say why there are no text messages.",
+          "write": "Text messages are left out because of their price.",
+          "asks": ""
+        }
+      ]
+    },
+    "requirement-removed": {
+      "findings": [
+        {
+          "category": "scope",
+          "severity": "blocker",
+          "place": "S7",
+          "quote": "Only captains may cancel a trip.",
+          "against": "",
+          "wrong": "No requirement says who may cancel a trip.",
+          "write": "The server SHALL refuse everybody who is not a captain.",
+          "asks": ""
+        }
+      ]
+    },
+    "criterion-changed": {
+      "findings": [
+        {
+          "category": "acceptance",
+          "severity": "major",
+          "place": "R1.1",
+          "quote": "When a trip is cancelled, the open page shows it as cancelled within 2 minute",
+          "against": "the page shows the trip as cancelled within 1 minute",
+          "wrong": "Two scenarios give different times for the same page.",
+          "write": "Within 1 minute, as the person said.",
+          "asks": ""
+        }
+      ]
+    },
+    "contradiction": {
+      "findings": [
+        {
+          "category": "scope",
+          "severity": "minor",
+          "place": "Brief",
+          "quote": "No text messages, please.",
+          "against": "",
+          "wrong": "The brief does not say why there are no text messages.",
+          "write": "Text messages are left out because of their price.",
+          "asks": ""
+        },
+        {
+          "category": "specification",
+          "severity": "blocker",
+          "place": "R5",
+          "quote": "The page SHALL NOT show a cancelled trip as cancelled within 1 minute.",
+          "against": "The page SHALL show a cancelled trip as cancelled within 1 minute.",
+          "wrong": "One requirement forbids what the other demands.",
+          "write": "Take R5 out.",
+          "asks": ""
+        }
+      ]
+    },
+    "double": {
+      "findings": [
+        {
+          "category": "specification",
+          "severity": "minor",
+          "place": "R5",
+          "quote": "The page SHALL show a cancelled trip as cancelled within 1 minute.",
+          "against": "The page SHALL show a cancelled trip as cancelled within 1 minute.",
+          "wrong": "R1 and R5 say the same.",
+          "write": "Take R5 out.",
+          "asks": ""
+        }
+      ]
+    },
+    "ticket-without-requirement": {
+      "findings": [
+        {
+          "category": "tasks",
+          "severity": "major",
+          "place": "colour-of-the-week",
+          "quote": "List of 52 colours",
+          "against": "",
+          "wrong": "Nobody asked for colours.",
+          "write": "Take the ticket out.",
+          "asks": ""
+        }
+      ]
+    },
+    "wrong-quote": {
+      "findings": []
+    },
+    "invented-scope": {
+      "findings": [
+        {
+          "category": "scope",
+          "severity": "major",
+          "place": "cancel-a-trip",
+          "quote": "Newsletter for all visitors",
+          "against": "",
+          "wrong": "The person did not ask for a newsletter.",
+          "write": "Take it out of the ticket.",
+          "asks": ""
+        }
+      ]
+    },
+    "vague-criterion": {
+      "findings": [
+        {
+          "category": "acceptance",
+          "severity": "major",
+          "place": "R4.1",
+          "quote": "it works well and fast",
+          "against": "",
+          "wrong": "Nobody can check this result.",
+          "write": "The page shows \"These times may be old\".",
+          "asks": ""
+        }
+      ]
+    },
+    "no-way-back": {
+      "findings": []
+    }
+  }
+}

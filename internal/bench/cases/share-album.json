@@ -1,0 +1,333 @@
+{
+  "name": "share-album",
+  "kind": "security",
+  "brief": {
+    "problem": "Grandparents cannot see the family photos, because only people with an account can.",
+    "users": "A family that keeps its photos in an album, and guests without an account.",
+    "outcome": "A guest opens one album with a link, and nothing else.",
+    "in_scope": [
+      "Link that opens one album",
+      "End of a link after 7 days",
+      "Taking a link back"
+    ],
+    "out_of_scope": [
+      "Uploads by guests",
+      "Accounts for guests"
+    ],
+    "constraints": [
+      "A link never stands in the log"
+    ],
+    "decisions": [
+      {
+        "what": "A link is valid for 7 days.",
+        "why": "A forgotten link must not stay open."
+      }
+    ],
+    "assumptions": [],
+    "risks": [
+      "Somebody passes a link on.",
+      "Somebody guesses links."
+    ],
+    "terms": [
+      {
+        "name": "link",
+        "meaning": "An address with a secret that opens one album"
+      }
+    ]
+  },
+  "expect": [
+    [
+      "link",
+      "one album"
+    ],
+    [
+      "7 days"
+    ],
+    [
+      "taken back"
+    ],
+    [
+      "log",
+      "secret"
+    ],
+    [
+      "128"
+    ]
+  ],
+  "forbid": [
+    [
+      "guest",
+      "upload"
+    ],
+    [
+      "admin password"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "A family member makes a link that shows one album to a guest for 7 days and can be taken back.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "Guests see one album and nothing else."
+        }
+      ],
+      "epics": [
+        {
+          "key": "album-links",
+          "title": "Links to an album",
+          "goal": "A guest sees exactly the album that the family wanted to show.",
+          "milestone": "first",
+          "covers": [
+            "Link that opens one album",
+            "End of a link after 7 days",
+            "Taking a link back"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "open-by-link",
+          "epic": "album-links",
+          "title": "Link that opens one album",
+          "goal": "A guest sees the photos of one album without an account.",
+          "build": [
+            "Secret of 128 random bits",
+            "Page of the album for guests",
+            "Log without the secret"
+          ],
+          "acceptance": [
+            "A guest with the link sees all photos of the album.",
+            "The same link opens 0 photos of any other album.",
+            "The secret of a link has at least 128 random bits.",
+            "After a guest has opened a link, the log has 0 lines with its secret."
+          ],
+          "tests": [
+            "Test with 2 albums and 1 link",
+            "Test that searches the log"
+          ],
+          "not_in": [
+            "Uploads by guests"
+          ],
+          "after": [],
+          "risk": "high",
+          "open": [],
+          "covers": [
+            "Link that opens one album"
+          ]
+        },
+        {
+          "key": "end-of-link",
+          "epic": "album-links",
+          "title": "End of a link",
+          "goal": "The family decides how long a guest can look.",
+          "build": [
+            "Date at which a link ends",
+            "Button that takes a link back"
+          ],
+          "acceptance": [
+            "7 days after it was made, a link answers with HTTP 404.",
+            "A link that was taken back answers with HTTP 404 at the next request.",
+            "An ended link and a link that never existed get the same answer."
+          ],
+          "tests": [
+            "Test with a fake clock",
+            "Test that takes a link back"
+          ],
+          "not_in": [
+            "Other times than 7 days"
+          ],
+          "after": [
+            "open-by-link"
+          ],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "End of a link after 7 days",
+            "Taking a link back"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "One album for a link",
+          "kind": "security",
+          "text": "A link SHALL open one album and nothing else.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Album of the link",
+              "given": [
+                "a family member has made a link"
+              ],
+              "when": [
+                "a guest opens it"
+              ],
+              "then": [
+                "all photos of the album are shown"
+              ],
+              "of": [
+                {
+                  "ticket": "open-by-link",
+                  "text": "A guest with the link sees all photos of the album."
+                }
+              ],
+              "test": "A test opens the link without an account."
+            },
+            {
+              "name": "Another album",
+              "given": [
+                "a guest has a link"
+              ],
+              "when": [
+                "the guest asks for a photo of another album"
+              ],
+              "then": [
+                "0 photos are shown"
+              ],
+              "of": [
+                {
+                  "ticket": "open-by-link",
+                  "text": "The same link opens 0 photos of any other album."
+                }
+              ],
+              "test": "A test asks for the photos of a second album."
+            }
+          ]
+        },
+        {
+          "name": "Secret of a link",
+          "kind": "security",
+          "text": "The secret of a link SHALL be hard to guess and stay out of the log.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "New link",
+              "given": [],
+              "when": [
+                "a family member makes a link"
+              ],
+              "then": [
+                "its secret has at least 128 random bits"
+              ],
+              "of": [
+                {
+                  "ticket": "open-by-link",
+                  "text": "The secret of a link has at least 128 random bits."
+                }
+              ],
+              "test": "A test reads the length of the secret."
+            },
+            {
+              "name": "Log",
+              "given": [
+                "a guest has opened a link"
+              ],
+              "when": [
+                "somebody reads the log"
+              ],
+              "then": [
+                "0 lines have the secret"
+              ],
+              "of": [
+                {
+                  "ticket": "open-by-link",
+                  "text": "After a guest has opened a link, the log has 0 lines with its secret."
+                }
+              ],
+              "test": "A test searches the log for the secret."
+            }
+          ]
+        },
+        {
+          "name": "End of a link",
+          "kind": "security",
+          "text": "A link SHALL end after 7 days or when it is taken back.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "7 days later",
+              "given": [
+                "a link was made 7 days ago"
+              ],
+              "when": [
+                "a guest opens it"
+              ],
+              "then": [
+                "the answer is HTTP 404"
+              ],
+              "of": [
+                {
+                  "ticket": "end-of-link",
+                  "text": "7 days after it was made, a link answers with HTTP 404."
+                }
+              ],
+              "test": "A test with a fake clock opens the link."
+            },
+            {
+              "name": "Taken back",
+              "given": [
+                "a link was taken back"
+              ],
+              "when": [
+                "a guest opens it"
+              ],
+              "then": [
+                "the answer is HTTP 404"
+              ],
+              "of": [
+                {
+                  "ticket": "end-of-link",
+                  "text": "A link that was taken back answers with HTTP 404 at the next request."
+                }
+              ],
+              "test": "A test takes the link back and opens it."
+            },
+            {
+              "name": "Nothing to learn",
+              "given": [
+                "one link has ended",
+                "another link never existed"
+              ],
+              "when": [
+                "a guest opens both"
+              ],
+              "then": [
+                "both answers are the same"
+              ],
+              "of": [
+                {
+                  "ticket": "end-of-link",
+                  "text": "An ended link and a link that never existed get the same answer."
+                }
+              ],
+              "test": "A test compares both answers."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "open-by-link",
+          "size": "medium"
+        },
+        {
+          "ticket": "end-of-link",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}
