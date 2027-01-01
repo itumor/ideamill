@@ -139,6 +139,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		QuickChanges:   map[string]QuickChange{},
 		PlainQuestions: map[string]PlainQuestion{},
 		Refused:        map[string]string{},
+		Details:        map[string]Detail{},
 
 		Recommendations: map[string]Recommendation{},
 	}
@@ -270,7 +271,7 @@ func (s *Store) read(id string) (*Session, error) {
 // write replaces the file of a session as a whole: whoever reads it, also after a
 // crash, sees the old or the new content and never a part. The caller holds the lock.
 // Whatever changed the brief or the repo, its statements are numbered here at the latest, and its checks, its decisions
-// without a requirement, its plain questions and its recommendations lapse.
+// without a requirement, its careful details, its plain questions and its recommendations lapse.
 func (s *Store) write(sess *Session) (err error) {
 	defer func() {
 		if err != nil {
@@ -280,6 +281,7 @@ func (s *Store) write(sess *Session) (err error) {
 	sess.NumberStatements(NoMessage, nil)
 	sess.forget(func(p Proof) bool { return p.Repo != sess.Repo }) // the code of another repo proves nothing here
 	sess.keepNoRequirement()
+	sess.NoteDetails(nil) // drops those that do not count any more
 	sess.keepNewestRevisions()
 	sess.keepNewestReports()
 	sess.keepPlainQuestions()

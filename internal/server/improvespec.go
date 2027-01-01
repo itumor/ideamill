@@ -224,6 +224,7 @@ func storeImproved(v *session.Session, result *loop.Result) {
 			v.DesignCode[planHash(v)] = result.Code
 		}
 	}
+	v.NoteDetails(result.Details) // also beside an equal specification; what the person refused meanwhile stays refused
 	if result.Review != nil {
 		v.Reviews[specHash(v)] = *result.Review
 		maps.Copy(v.PlainQuestions, result.Plain) // the Store keeps those of the reviews that are there

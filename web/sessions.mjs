@@ -78,6 +78,9 @@ export const saveSpec = (id, hash, specHash, spec, takenOut = {}) =>
 // needRequirement says that the decision with this number, such as S4, needs a requirement although the model said that it is
 // not about the program, and returns the session.
 export const needRequirement = (id, statement) => call("DELETE", `${path(id)}/no_requirement/${encodeURIComponent(statement)}`);
+// refuseDetail says that nobody needs the requirement with this number, such as R4, which Ideamill added as a careful detail, and
+// returns the session.
+export const refuseDetail = (id, requirement) => call("DELETE", `${path(id)}/details/${encodeURIComponent(requirement)}`);
 // writeDesign lets the model write the technical design of the plan with that hash, which can take minutes. It returns
 // the same as writeSpec; after a failure nothing new is stored, and failed says so.
 export const writeDesign = (id, hash) => call("POST", `${path(id)}/design`, { plan_sha256: hash });

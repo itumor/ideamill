@@ -73,9 +73,12 @@ type statement struct {
 
 // existing is what the model sees of a requirement that stays.
 type existing struct {
-	Epic string `json:"epic"`
-	Name string `json:"name"`
-	Text string `json:"text"`
+	ID       string `json:"id"`
+	Epic     string `json:"epic"`
+	Name     string `json:"name"`
+	Text     string `json:"text"`
+	NoSource bool   `json:"no_source,omitempty"` // it names no statement and is no careful detail yet
+	NoDetail bool   `json:"no_detail,omitempty"` // a person said that nobody needs it
 }
 
 // answer has requirements without numbers: a number in it does not count.
@@ -83,12 +86,13 @@ type answer struct {
 	Requirements []plan.Requirement `json:"requirements"`
 }
 
-// sizedAnswer is an answer with the sizes of the tickets and the decisions without a requirement. Both stay raw, because
-// neither refuses an answer.
+// sizedAnswer is an answer with the sizes of the tickets, the decisions without a requirement and the careful details. They
+// stay raw, because none of them refuses an answer.
 type sizedAnswer struct {
 	answer
 	Sizes         json.RawMessage `json:"sizes"`
 	NoRequirement json.RawMessage `json:"no_requirement"`
+	Details       json.RawMessage `json:"details"`
 }
 
 // sizesOf returns the sizes of these tickets, without what is no size and without other tickets.
@@ -128,11 +132,21 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (p
 // WriteAll is Write that also returns the decisions of which the model says that they need no requirement, by the number
 // of the statement, for Session.NoteNoRequirement.
 func WriteAll(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, error) {
+	spec, without, _, err := WriteWithDetails(ctx, provider, sess)
+	return spec, without, err
+}
+
+// WriteWithDetails is WriteAll that also returns the requirements without a source that the model calls a careful detail, by
+// their number in the specification, for Session.NoteDetails, which leaves out what does not count.
+func WriteWithDetails(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, map[string]session.Detail, error) {
 	if sess.Plan == nil {
-		return plan.Spec{}, nil, errors.New("write the requirements: the session has no plan")
+		return plan.Spec{}, nil, nil, errors.New("write the requirements: the session has no plan")
 	}
 	p, old := *sess.Plan, sess.Specs[plan.Hash(*sess.Plan)]
-	w := writer{plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess), without: map[int]string{}}
+	w := writer{
+		plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess), without: map[int]string{},
+		sess: sess, details: map[wording]session.Detail{}, detailsByID: map[string]session.Detail{},
+	}
 	evidence := evidenceOf(sess)
 
 	var failed []error
@@ -162,9 +176,9 @@ func WriteAll(ctx context.Context, provider llm.Provider, sess *session.Session)
 		failed = append(failed, fmt.Errorf("give the numbers: %w", err))
 	}
 	if len(failed) > 0 {
-		return spec, w.noRequirement(spec), fmt.Errorf("write the requirements: %w", errors.Join(failed...))
+		return spec, w.noRequirement(spec), w.detailsOf(spec), fmt.Errorf("write the requirements: %w", errors.Join(failed...))
 	}
-	return spec, w.noRequirement(spec), nil
+	return spec, w.noRequirement(spec), w.detailsOf(spec), nil
 }
 
 // writer collects the specification epic by epic.
@@ -175,6 +189,10 @@ type writer struct {
 	statements []statement
 	existing   []session.Capability // what the repo has already
 	without    map[int]string       // number of a statement -> why it needs no requirement, as the model says
+
+	sess        *session.Session
+	details     map[wording]session.Detail // those of new requirements, which have no number yet
+	detailsByID map[string]session.Detail  // those of requirements that were there before
 }
 
 // open returns the criteria of the epic that no scenario carries, or only a plain one that no person edited.
@@ -213,8 +231,13 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 			q.Tickets = append(q.Tickets, t)
 		}
 	}
+	careful := w.sess.CarefulDetails(w.old)
 	for _, r := range base.Requirements {
-		q.Requirements = append(q.Requirements, existing{r.Epic, r.Name, r.Text})
+		_, isDetail := careful[r.ID]
+		q.Requirements = append(q.Requirements, existing{
+			ID: r.ID, Epic: r.Epic, Name: r.Name, Text: r.Text,
+			NoSource: len(r.From) == 0 && !isDetail && r.ID != "", NoDetail: w.sess.RefusedDetail(r),
+		})
 	}
 	system, form := rules, schema
 	if q.Existing = w.offer(epic, q.Tickets, base); len(q.Existing) > 0 {
@@ -230,14 +253,16 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	var last []plan.Requirement
 	var sizes map[string]string
 	var reasons map[int]string
-	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(askingForNoRequirement(form))}
+	var details []GivenDetail
+	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(askingForDetails(askingForNoRequirement(form)))}
 	_, err := llm.Ask(ctx, provider, request, func(a sizedAnswer) error {
-		sizes, reasons = a.sizesOf(q.Tickets), a.reasons()
+		sizes, reasons, details = a.sizesOf(q.Tickets), a.reasons(), ReadDetails(a.Details)
 		last = w.tidy(a.Requirements, epic.Key)
 		return w.check(base, last, epic.Key, open)
 	})
 	w.spec = w.withUsable(last, open)
 	maps.Copy(w.without, reasons)
+	w.note(details, last)
 	if len(sizes) > 0 {
 		all := maps.Clone(w.spec.Sizes) // the map belongs to the session
 		if all == nil {

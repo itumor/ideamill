@@ -327,6 +327,7 @@ type Session struct {
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
 	Recommendations map[string]Recommendation `json:"recommendations"` // id of an open question -> what the model recommends; never nil
 	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
+	Details   map[string]Detail    `json:"details"`  // R5 -> why that requirement needs no source; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -375,6 +376,14 @@ type NoRequirement struct {
 	Text   string `json:"text"`   // what the decision said then; an entry for another text does not count
 	Reason string `json:"reason"` // one sentence of the model
 	Needed bool   `json:"needed"` // a person said that it needs a requirement all the same
+}
+
+// Detail belongs to a requirement that nobody asked for and that is only a careful detail, see "Writing the requirements".
+type Detail struct {
+	Text      string `json:"text"`      // what the requirement said then; an entry for another text does not count
+	Statement string `json:"statement"` // S1, the confirmed statement that it protects
+	Reason    string `json:"reason"`    // one sentence of the model
+	Refused   bool   `json:"refused"`   // a person said that nobody needs it
 }
 
 // Quick is the newest run from one message to a finished specification, see "One run for all steps".
@@ -1045,6 +1054,7 @@ package requirements
 
 func Write(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, error)
 func WriteAll(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, error)
+func WriteWithDetails(ctx context.Context, provider llm.Provider, sess *session.Session) (plan.Spec, map[string]session.NoRequirement, map[string]session.Detail, error)
 ```
 
 A step of its own after the plan. The model words the acceptance criteria as requirements with scenarios. It is asked once for each epic
@@ -1071,6 +1081,16 @@ their requirements in `existing`, and says in `change` what happens to one of th
   accepted. An entry belongs to the text of the decision: the store drops it when that changes, and when a requirement of the present plan names the statement.
 - **A person decides.** `web/norequirement.mjs` lists these decisions below the requirements. The button "It needs a requirement" sets `needed`, so the
   gap counts again. The model is told so, and Go refuses a new entry for it as long as the decision has the same text.
+- **Careful details.** Nobody says in an interview that signs of HTML in a name are shown as plain text. So the same answer, and one of
+  [improving](#improving-a-specification), can have `details`: a requirement with an empty `from`, the number of the confirmed statement that it protects, and one
+  plain sentence why. A new requirement has no number yet, so the entry names it by its place in the answer, counted from 1, and an old one by its
+  number. Go stores the final number, also if other entries of the answer were left out. `WriteWithDetails` returns the entries, and the server stores them
+  in `details` of the session, also beside an equal specification. What is no such entry is left out and refuses no answer.
+- **What counts.** `Session.CarefulDetails` returns an entry only if the requirement has the same text and no source, the statement is confirmed and in the
+  brief, and there is a reason. Otherwise the gap is there, and the store drops the entry. What a person can see and decide, such as a new button or a new
+  limit, may not be in the list: the rules say so, and the [review](#another-look-at-the-specification) can object.
+- **A person refuses.** `web/details.mjs` lists these requirements below the others under "Added by Ideamill". The button "Nobody needs this" sets `refused`, so the
+  gap counts again. The model is told so, and Go refuses a new entry for the same number, and for the same text with another number.
 - **Evidence and specifications of a private repo** go to the model only while `allowed` is set for it.
 - **Existing requirements** are in the same one question for the epic, those that share the most words with it first, at most 60,000 bytes.
   One that a requirement of the plan changes already is not offered again. `existing.md` and the fields for a change join the rules and the schema only then.
@@ -1174,7 +1194,7 @@ model and stores nothing. `quality.Ready` refuses a release because of a critica
 | `not_specified` | a statement that needs a requirement has none |
 | `not_built` | a requirement leads to no ticket of the plan. Its missing criteria and tickets are no further gaps |
 | `not_tested` | a scenario has an empty `test`, as every plain one has |
-| `without_source` | a requirement with an empty `from`, a scenario without a criterion, or a ticket or criterion that no scenario carries. `plan.CheckSpec` does not mind an empty `from` |
+| `without_source` | a requirement with an empty `from` that is no careful detail in `details` of the session, a scenario without a criterion, or a ticket or criterion that no scenario carries. `plan.CheckSpec` does not mind an empty `from` |
 | `unknown` | a requirement names a statement that is missing or gone, a scenario a missing ticket or criterion, or an issue belongs to a key that the plan does not have |
 | `double` | requirements have the same words apart from capital letters and spaces, or carry the same criterion |
 | `not_published` | a ticket has no issue; only in the stage `published`, and not if a person left the ticket to an old issue |
@@ -1292,7 +1312,8 @@ that do not fit the evidence, and tickets that are too large. It corrects nothin
 
 - **The reviewer is independent.** It gets the messages of the person, the statements that are in the brief, the evidence, the finished
   OpenSpec files and the list of places. It gets no message of Ideamill, no rules of another step, no score, no rubric and no finding of Go.
-- **It can object** to a decision without a requirement: `no_requirement` has each with its reason. An objection is a finding like every other one.
+- **It can object** to a decision without a requirement: `no_requirement` has each with its reason. It can object to a careful detail too: `details` has
+  each with the statement and the reason. An objection is a finding like every other one.
 - **No number of the model counts.** A score in the answer has no field and is lost. `quality.Check` takes the points for a finding as the
   rubric says.
 - **Go drops a finding** if `quote` or `against` does not stand word for word in one of the texts that the reviewer got, if its place does not
@@ -1382,6 +1403,8 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
 - **After an answer** in the interview the next run makes at most one improvement. It does not begin by itself: the person presses one of the two buttons.
   If they stop it before its review is there, this counts for the run after it.
 - **The approval** goes back only if the plan or the specification is another one now. Nothing is approved or published.
+- **Careful details** travel with the best revision, see [Writing the requirements](#writing-the-requirements). An improvement that only adds some is another revision,
+  which is reviewed and compared, although `spec_sha256` is the same. The approval stays then, because the approved texts do.
 - **Code of a private repo** that is closed is left out, with the design that rests on it and the requirements that change what the repo has.
 - **The button** "Improve the specification" shows only if the present plan has a specification; one of an earlier plan does not count. The page
   gets the hash of the plan from `GET /readiness`. Until it has it the button can be there, and a click then says that the plan has no specification.
@@ -1919,6 +1942,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `DELETE /api/sessions/{id}/no_requirement/{statement}` | no body; `statement` is a number such as `S4`. Says that this decision needs a requirement, although the model said that it is not about the program, and returns the session. The gap counts again, and the model cannot put the decision back into the list. The approval stays. 404 without the session or without an entry for that statement |
+| `DELETE /api/sessions/{id}/details/{requirement}` | no body; `requirement` is a number such as `R5`. Says that nobody needs this requirement, which the model called a careful detail, and returns the session. The gap counts again, and the model cannot put the requirement back into the list. The approval stays. 404 without the session or without an entry that counts for that requirement |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. A finding with `waits` costs nothing until its question is answered. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
