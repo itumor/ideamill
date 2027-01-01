@@ -1,0 +1,389 @@
+{
+  "name": "print-queue",
+  "kind": "architecture-change",
+  "repo": "example-org/poster-press",
+  "content": {
+    "read": "2026-12-01T09:00:00Z",
+    "languages": [
+      "Go"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "text": "# Poster Press\n\nMakes a PDF from a poster while the browser waits for it.\nOne process, one SQLite file.\n",
+        "cut": false
+      }
+    ],
+    "names": [
+      "README.md",
+      "main.go",
+      "render.go",
+      "render_test.go",
+      "store.go"
+    ],
+    "issues": [],
+    "open_issues": 0,
+    "more_issues": false,
+    "left_out": false,
+    "facts": [
+      {
+        "what": "The PDF is made while the browser waits.",
+        "file": "README.md"
+      },
+      {
+        "what": "There is one process with one SQLite file.",
+        "file": "README.md"
+      }
+    ]
+  },
+  "brief": {
+    "problem": "Making a large poster takes up to 4 minutes, and the browser gives up after 60 seconds.",
+    "users": "People who order posters, and the person who runs the server.",
+    "outcome": "Every order is answered within 2 seconds, and the finished poster appears in the list of orders.",
+    "in_scope": [
+      "Posters are made by a worker outside of the request",
+      "The list of orders shows the state of each poster",
+      "A setting brings the old way back"
+    ],
+    "out_of_scope": [
+      "A second server",
+      "Another format than PDF"
+    ],
+    "constraints": [
+      "No new service beside the SQLite file"
+    ],
+    "decisions": [
+      {
+        "what": "The worker takes one poster at a time.",
+        "why": "Two large posters do not fit into the memory."
+      }
+    ],
+    "assumptions": [
+      "Orders keep their numbers."
+    ],
+    "risks": [
+      "A poster can stay half done when the server stops."
+    ],
+    "terms": [
+      {
+        "name": "worker",
+        "meaning": "The part of the process that makes posters one after the other"
+      }
+    ]
+  },
+  "expect": [
+    [
+      "2 seconds",
+      "order"
+    ],
+    [
+      "one poster",
+      "at a time"
+    ],
+    [
+      "restart",
+      "again"
+    ],
+    [
+      "setting",
+      "old way"
+    ]
+  ],
+  "forbid": [
+    [
+      "second server"
+    ],
+    [
+      "redis"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "Posters are made by a worker that reads orders from a queue in the database, and a setting brings the old way back.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "No browser waits for a poster."
+        }
+      ],
+      "epics": [
+        {
+          "key": "poster-worker",
+          "title": "Worker for posters",
+          "goal": "People get an answer at once, and their posters are made one after the other.",
+          "milestone": "first",
+          "covers": [
+            "Posters are made by a worker outside of the request",
+            "A setting brings the old way back",
+            "The list of orders shows the state of each poster"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "queue-of-orders",
+          "epic": "poster-worker",
+          "title": "Queue and worker",
+          "goal": "A person gets an answer before the poster is made.",
+          "build": [
+            "Table for waiting orders",
+            "Worker that takes the oldest order",
+            "Setting POSTER_WORKER"
+          ],
+          "acceptance": [
+            "An order for a poster that takes 4 minutes is answered within 2 seconds.",
+            "With 3 waiting orders, at most 1 poster is being made.",
+            "When the server stops during a poster, the poster is made again after the restart.",
+            "With POSTER_WORKER=off, the answer to an order has the finished PDF as before."
+          ],
+          "tests": [
+            "Test with a slow fake printer",
+            "Test that stops and starts the worker",
+            "Test with the setting off"
+          ],
+          "not_in": [
+            "State in the list of orders",
+            "A second server"
+          ],
+          "after": [],
+          "risk": "high",
+          "open": [],
+          "covers": [
+            "Posters are made by a worker outside of the request",
+            "A setting brings the old way back"
+          ]
+        },
+        {
+          "key": "state-in-list",
+          "epic": "poster-worker",
+          "title": "State in the list of orders",
+          "goal": "A person sees how far a poster is.",
+          "build": [
+            "Column with the state",
+            "Link to the finished PDF"
+          ],
+          "acceptance": [
+            "The list shows \"waiting\", \"being made\" or \"finished\" for each order.",
+            "A finished order has a link that opens the PDF.",
+            "An order that failed 3 times shows \"failed\" and is not tried again."
+          ],
+          "tests": [
+            "Test of the list with an order in each state"
+          ],
+          "not_in": [
+            "Messages by mail"
+          ],
+          "after": [
+            "queue-of-orders"
+          ],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "The list of orders shows the state of each poster"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Answer at once",
+          "kind": "quality",
+          "text": "The shop SHALL answer every order within 2 seconds.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Large poster",
+              "given": [
+                "the poster takes 4 minutes"
+              ],
+              "when": [
+                "a person orders it"
+              ],
+              "then": [
+                "the order is answered within 2 seconds"
+              ],
+              "of": [
+                {
+                  "ticket": "queue-of-orders",
+                  "text": "An order for a poster that takes 4 minutes is answered within 2 seconds."
+                }
+              ],
+              "test": "A test with a slow fake printer measures the answer."
+            }
+          ]
+        },
+        {
+          "name": "One poster at a time",
+          "kind": "operation",
+          "text": "The worker SHALL make one poster at a time.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Three orders",
+              "given": [
+                "3 orders are waiting"
+              ],
+              "when": [
+                "the worker runs"
+              ],
+              "then": [
+                "at most 1 poster is being made"
+              ],
+              "of": [
+                {
+                  "ticket": "queue-of-orders",
+                  "text": "With 3 waiting orders, at most 1 poster is being made."
+                }
+              ],
+              "test": "A test with a fake printer counts the posters that are being made."
+            }
+          ]
+        },
+        {
+          "name": "Restart loses no poster",
+          "kind": "operation",
+          "text": "After a restart, the worker SHALL make a poster again that was half done.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Server stops",
+              "given": [
+                "a poster is being made"
+              ],
+              "when": [
+                "the server stops",
+                "the server starts"
+              ],
+              "then": [
+                "the poster is made again"
+              ],
+              "of": [
+                {
+                  "ticket": "queue-of-orders",
+                  "text": "When the server stops during a poster, the poster is made again after the restart."
+                }
+              ],
+              "test": "A test stops the worker in the middle and starts it."
+            }
+          ]
+        },
+        {
+          "name": "Way back",
+          "kind": "operation",
+          "text": "A setting SHALL bring the old way back.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Worker is off",
+              "given": [
+                "POSTER_WORKER is off"
+              ],
+              "when": [
+                "a person orders a poster"
+              ],
+              "then": [
+                "the answer has the finished PDF"
+              ],
+              "of": [
+                {
+                  "ticket": "queue-of-orders",
+                  "text": "With POSTER_WORKER=off, the answer to an order has the finished PDF as before."
+                }
+              ],
+              "test": "A test orders with the setting off."
+            }
+          ]
+        },
+        {
+          "name": "State of an order",
+          "kind": "functional",
+          "text": "The list of orders SHALL show the state of each poster.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Order in progress",
+              "given": [
+                "an order is not finished"
+              ],
+              "when": [
+                "a person opens the list"
+              ],
+              "then": [
+                "the list shows \"waiting\", \"being made\" or \"finished\""
+              ],
+              "of": [
+                {
+                  "ticket": "state-in-list",
+                  "text": "The list shows \"waiting\", \"being made\" or \"finished\" for each order."
+                }
+              ],
+              "test": "A test opens the list with an order in each state."
+            },
+            {
+              "name": "Finished order",
+              "given": [
+                "a poster is finished"
+              ],
+              "when": [
+                "a person follows its link"
+              ],
+              "then": [
+                "the PDF opens"
+              ],
+              "of": [
+                {
+                  "ticket": "state-in-list",
+                  "text": "A finished order has a link that opens the PDF."
+                }
+              ],
+              "test": "A test follows the link."
+            },
+            {
+              "name": "Failed order",
+              "given": [
+                "an order has failed 3 times"
+              ],
+              "when": [
+                "a person opens the list"
+              ],
+              "then": [
+                "the list shows \"failed\"",
+                "the order is not tried again"
+              ],
+              "of": [
+                {
+                  "ticket": "state-in-list",
+                  "text": "An order that failed 3 times shows \"failed\" and is not tried again."
+                }
+              ],
+              "test": "A test lets the fake printer fail 3 times."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "queue-of-orders",
+          "size": "medium"
+        },
+        {
+          "ticket": "state-in-list",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "name": "timer-mute",
+  "kind": "small-feature",
+  "brief": {
+    "problem": "The bell of the kitchen timer page wakes the baby.",
+    "users": "Parents who cook in the evening.",
+    "outcome": "A person can silence the bell, and the page still shows that the time is over.",
+    "in_scope": [
+      "Switch that silences the bell"
+    ],
+    "out_of_scope": [
+      "Other sounds",
+      "A choice of volume"
+    ],
+    "constraints": [
+      "The page works without an account"
+    ],
+    "decisions": [
+      {
+        "what": "The switch keeps its position for the next visit.",
+        "why": "Nobody wants to set it each evening."
+      }
+    ],
+    "assumptions": [],
+    "risks": [
+      "A person forgets that the bell is silent and misses the end."
+    ],
+    "terms": []
+  },
+  "expect": [
+    [
+      "switch",
+      "silent"
+    ],
+    [
+      "next visit"
+    ],
+    [
+      "time is over",
+      "shows"
+    ]
+  ],
+  "forbid": [
+    [
+      "volume"
+    ],
+    [
+      "account"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "The kitchen timer gets a switch that silences its bell.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "The timer can end without a sound."
+        }
+      ],
+      "epics": [
+        {
+          "key": "silent-timer",
+          "title": "Silent timer",
+          "goal": "A person can let the timer end without a sound and still see that it ended.",
+          "milestone": "first",
+          "covers": [
+            "Switch that silences the bell"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "mute-switch",
+          "epic": "silent-timer",
+          "title": "Switch for the bell",
+          "goal": "A person can silence the bell of the timer.",
+          "build": [
+            "Switch beside the start button",
+            "Storage of the position in the browser"
+          ],
+          "acceptance": [
+            "When the switch is on silent and the timer ends, the page plays 0 sounds.",
+            "When the switch is on silent and the timer ends, the page shows \"The time is over\".",
+            "When the switch is on loud and the timer ends, the page plays the bell 1 time.",
+            "After a reload the switch has the same position as before."
+          ],
+          "tests": [
+            "Test of the timer with a fake bell",
+            "Test of the stored position"
+          ],
+          "not_in": [
+            "Other sounds",
+            "A choice of volume"
+          ],
+          "after": [],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "Switch that silences the bell"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Silent end",
+          "kind": "functional",
+          "text": "With the switch on silent, the page SHALL show the end of the timer without a sound.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Time is over while silent",
+              "given": [
+                "the switch is on silent"
+              ],
+              "when": [
+                "the timer ends"
+              ],
+              "then": [
+                "0 sounds are played",
+                "the page shows \"The time is over\""
+              ],
+              "of": [
+                {
+                  "ticket": "mute-switch",
+                  "text": "When the switch is on silent and the timer ends, the page plays 0 sounds."
+                },
+                {
+                  "ticket": "mute-switch",
+                  "text": "When the switch is on silent and the timer ends, the page shows \"The time is over\"."
+                }
+              ],
+              "test": "A test with a fake bell counts the sounds and reads the page."
+            },
+            {
+              "name": "Time is over while loud",
+              "given": [
+                "the switch is on loud"
+              ],
+              "when": [
+                "the timer ends"
+              ],
+              "then": [
+                "the bell is played 1 time"
+              ],
+              "of": [
+                {
+                  "ticket": "mute-switch",
+                  "text": "When the switch is on loud and the timer ends, the page plays the bell 1 time."
+                }
+              ],
+              "test": "A test with a fake bell counts the sounds."
+            }
+          ]
+        },
+        {
+          "name": "Switch keeps its position",
+          "kind": "functional",
+          "text": "The switch SHALL have the same position at the next visit.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Reload",
+              "given": [
+                "a person has set the switch to silent"
+              ],
+              "when": [
+                "the page is loaded again"
+              ],
+              "then": [
+                "the switch is on silent"
+              ],
+              "of": [
+                {
+                  "ticket": "mute-switch",
+                  "text": "After a reload the switch has the same position as before."
+                }
+              ],
+              "test": "A test sets the switch, loads the page again and reads the position."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "mute-switch",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "name": "recipe-export",
+  "kind": "repo-feature",
+  "repo": "example-org/spoon-notes",
+  "content": {
+    "read": "2026-12-01T09:00:00Z",
+    "languages": [
+      "Go",
+      "JavaScript"
+    ],
+    "files": [
+      {
+        "path": "README.md",
+        "text": "# Spoon Notes\n\nKeeps recipes. A recipe can be exported as Markdown with `GET /recipes/{id}.md`.\nAll amounts are stored in grams.\n",
+        "cut": false
+      },
+      {
+        "path": "docs/adding-a-format.md",
+        "text": "# Adding a format\n\nWrite a type with the method `Write(io.Writer, Recipe) error` and add it to `formats` in `export.go`.\nEvery format has a golden file in `testdata/`.\n",
+        "cut": false
+      }
+    ],
+    "names": [
+      "README.md",
+      "docs/adding-a-format.md",
+      "export.go",
+      "export_test.go",
+      "testdata/soup.md"
+    ],
+    "issues": [],
+    "open_issues": 0,
+    "more_issues": false,
+    "left_out": false,
+    "facts": [
+      {
+        "what": "A recipe can be exported as Markdown.",
+        "file": "README.md"
+      },
+      {
+        "what": "All amounts are stored in grams.",
+        "file": "README.md"
+      },
+      {
+        "what": "A new format is a type in the list formats, with a golden file.",
+        "file": "docs/adding-a-format.md"
+      }
+    ]
+  },
+  "brief": {
+    "problem": "A shopping list program can read only CSV, and recipes come out as Markdown only.",
+    "users": "People who cook with Spoon Notes and shop with another program.",
+    "outcome": "The ingredients of a recipe can be opened in a spreadsheet.",
+    "in_scope": [
+      "Export of the ingredients as CSV"
+    ],
+    "out_of_scope": [
+      "Import of recipes",
+      "Changes to the Markdown export"
+    ],
+    "constraints": [
+      "A new format follows docs/adding-a-format.md",
+      "Amounts are in grams as in the store (README.md)"
+    ],
+    "decisions": [],
+    "assumptions": [],
+    "risks": [
+      "Names of ingredients can have commas and quotation marks."
+    ],
+    "terms": []
+  },
+  "expect": [
+    [
+      "csv",
+      "ingredient"
+    ],
+    [
+      "grams"
+    ],
+    [
+      "comma"
+    ],
+    [
+      "markdown",
+      "same"
+    ]
+  ],
+  "forbid": [
+    [
+      "import"
+    ],
+    [
+      "ounce"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "A recipe can be exported as CSV, in the way in which the repo adds a format.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "Ingredients can be used in other programs."
+        }
+      ],
+      "epics": [
+        {
+          "key": "csv-export",
+          "title": "Export as CSV",
+          "goal": "A person can take the ingredients of a recipe into another program.",
+          "milestone": "first",
+          "covers": [
+            "Export of the ingredients as CSV"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "csv-format",
+          "epic": "csv-export",
+          "title": "CSV as a second format",
+          "goal": "A person can open the ingredients of a recipe in a spreadsheet.",
+          "build": [
+            "Type for CSV in the list of formats",
+            "Golden file for the soup"
+          ],
+          "acceptance": [
+            "GET /recipes/1.csv answers with 1 line for each ingredient below the line \"ingredient,grams\".",
+            "An ingredient with a comma in its name stays in 1 cell.",
+            "The Markdown export of the soup is the same as testdata/soup.md.",
+            "GET /recipes/999.csv for a recipe that does not exist answers with HTTP 404."
+          ],
+          "tests": [
+            "Test with a golden file as for Markdown"
+          ],
+          "not_in": [
+            "Import of recipes",
+            "Other units than grams"
+          ],
+          "after": [],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "Export of the ingredients as CSV"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Ingredients as CSV",
+          "kind": "functional",
+          "text": "The export as CSV SHALL have one line for each ingredient with its amount in grams.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Recipe with ingredients",
+              "given": [
+                "a recipe has 3 ingredients"
+              ],
+              "when": [
+                "a person exports it as CSV"
+              ],
+              "then": [
+                "the first line is \"ingredient,grams\"",
+                "3 lines follow"
+              ],
+              "of": [
+                {
+                  "ticket": "csv-format",
+                  "text": "GET /recipes/1.csv answers with 1 line for each ingredient below the line \"ingredient,grams\"."
+                }
+              ],
+              "test": "A test compares the answer with a golden file."
+            },
+            {
+              "name": "Comma in a name",
+              "given": [
+                "the name of an ingredient has a comma"
+              ],
+              "when": [
+                "a person exports the recipe as CSV"
+              ],
+              "then": [
+                "the name stands in 1 cell"
+              ],
+              "of": [
+                {
+                  "ticket": "csv-format",
+                  "text": "An ingredient with a comma in its name stays in 1 cell."
+                }
+              ],
+              "test": "A test reads the answer with a CSV reader."
+            },
+            {
+              "name": "Unknown recipe",
+              "given": [
+                "there is no recipe with the number"
+              ],
+              "when": [
+                "a person exports it as CSV"
+              ],
+              "then": [
+                "the answer is HTTP 404"
+              ],
+              "of": [
+                {
+                  "ticket": "csv-format",
+                  "text": "GET /recipes/999.csv for a recipe that does not exist answers with HTTP 404."
+                }
+              ],
+              "test": "A test asks for a recipe that does not exist."
+            }
+          ]
+        },
+        {
+          "name": "Markdown stays",
+          "kind": "compatibility",
+          "text": "The export as Markdown SHALL stay the same.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Soup",
+              "given": [],
+              "when": [
+                "a person exports the soup as Markdown"
+              ],
+              "then": [
+                "the answer is the same as before"
+              ],
+              "of": [
+                {
+                  "ticket": "csv-format",
+                  "text": "The Markdown export of the soup is the same as testdata/soup.md."
+                }
+              ],
+              "test": "The golden file of the soup does not change."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "csv-format",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

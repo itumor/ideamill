@@ -29,7 +29,8 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make`,
 `requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
-`server.ProviderFor` and passes it on.
+`server.ProviderFor` and passes it on. For the planted defects it also uses `quality`, `quality/review`, `plan` and `evidence`, the last one with
+a reader that has only the files of an invented repo.
 
 `internal/demo` has what `ideamill demo` and the test of the whole way share: a GitHub with one repo that lives in memory behind a server on
 `127.0.0.1`, the recorded answers of the model in `answers.json`, and a prepared session, which it makes with the first answer. It imports
@@ -1416,7 +1417,7 @@ shows no key. Each call has a limit of at most 10 seconds. `claude` is only look
 their models, but only about that of `--model`. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 
 `ideamill bench` takes only `--llm`, `--llm-url` and `--model` of these, and `--out`, `--case` and `--compare`. With `--llm fake` it uses the
-recorded answers of its cases and not `--model`.
+recorded answers of its cases and of its good specifications and not `--model`. With `--case` it plants no defects.
 
 `ideamill demo` takes only `--listen`, which must be `localhost` or a loopback IP, and reads no setting, key or token from the environment. It
 serves the page with a prepared idea, the recorded answers and the GitHub in memory. It stores its session in a new temporary folder (below
