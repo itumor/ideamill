@@ -1,5 +1,6 @@
 // "How is it?": what a person says about the published result, for the whole or for one ticket. Ideamill says what it
 // understood, or asks back once. The words of the person stay as they are; voice.mjs can write them into the field.
+import { makeBold, writeBold } from "./bold.mjs";
 import { nameOf } from "./plan.mjs";
 import { sendFeedback } from "./sessions.mjs";
 import { noStep, stoppedHere } from "./step.mjs";
@@ -120,7 +121,7 @@ export function startFeedback(changed, step = noStep) {
     const question = openQuestion(shown, state.skipped);
     $("feedback-about").hidden = Boolean(question); // an answer belongs to the ticket of its question
     $("feedback-skip").hidden = !question;
-    write("feedback-question", question ? `About ${question.about}: ${question.question}` : "");
+    writeBold($("feedback-question"), question ? `About ${question.about}: ${question.question}` : "");
     write("feedback-label", question ? "Your answer" : "What you think");
     drawTickets(state);
     // The button stays enabled for the focus; it does nothing while a call runs.
@@ -151,9 +152,9 @@ export function startFeedback(changed, step = noStep) {
     time.setAttribute("datetime", at);
     head.append(time);
     item.append(head, make("p", said, "said own"));
-    if (question) item.append(make("p", "Ideamill asked", "who"), make("p", question, "said"));
+    if (question) item.append(make("p", "Ideamill asked", "who"), makeBold("p", question, "said"));
     if (answer) item.append(make("p", "Your answer", "who"), make("p", answer, "said own"));
-    item.append(make("p", question && !answer ? "Ideamill understood so far" : "Ideamill understood", "who"), make("p", understood, "said"));
+    item.append(make("p", question && !answer ? "Ideamill understood so far" : "Ideamill understood", "who"), makeBold("p", understood, "said"));
     return item;
   }
 

@@ -37,6 +37,7 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 	// Without these points, because the plan has an error while a point of the brief stands in no ticket.
 	own := *sess
 	own.Questions, own.Brief.Risks = withoutAnswered(sess, answers)
+	own.Brief.Assumptions = withoutCorrected(sess, answers)
 
 	instruction := instructionFor(*sess.Plan, answers)
 	used := slices.Sorted(maps.Keys(sess.Issues))
@@ -65,9 +66,10 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 }
 
 // Close takes the answered questions out of the interview and the brief of v, and notes the answers in settled. One of
-// Ideamill also becomes an assumption of the brief. The plan is not touched.
+// Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. The plan is not touched.
 func Close(v *session.Session, answers []Answer) {
 	v.Questions, v.Brief.Risks = withoutAnswered(v, answers)
+	v.Brief.Assumptions = withoutCorrected(v, answers)
 	if v.Settled == nil {
 		v.Settled = map[string]session.Settled{}
 	}
@@ -100,6 +102,16 @@ func withoutAnswered(sess *session.Session, answers []Answer) ([]session.Questio
 	return questions, risks
 }
 
+// withoutCorrected returns the assumptions of the brief without the answers of Ideamill that these replace, as a new list.
+func withoutCorrected(sess *session.Session, answers []Answer) []string {
+	return slices.DeleteFunc(slices.Clone(sess.Brief.Assumptions), func(text string) bool {
+		return slices.ContainsFunc(answers, func(a Answer) bool {
+			old, ok := sess.Settled[a.ID]
+			return ok && old.By == session.ByIdeamill && session.SameText(text, assumption(old))
+		})
+	})
+}
+
 func isAnswered(text string, answers []Answer) bool {
 	id := idOf(text)
 	return slices.ContainsFunc(answers, func(a Answer) bool { return a.ID == id })
@@ -121,6 +133,15 @@ func instructionFor(p plan.Plan, answers []Answer) string {
 		return strings.Join(named, ", ")
 	}
 	for i, a := range answers {
+		if a.was != "" {
+			fmt.Fprintf(&b, "\n\nQuestion %d, which had an answer that the person corrects: %s\nOld answer: %s\nAnswer: %s\n", i+1, a.Question, a.was, a.Answer)
+			if len(a.Tickets) > 0 {
+				b.WriteString("Tickets that have the old answer: " + list(a.Tickets))
+			} else {
+				b.WriteString("No ticket has the old answer word for word.")
+			}
+			continue
+		}
 		fmt.Fprintf(&b, "\n\nQuestion %d, as it stands in open: %s\nThe same in plain words: %s\nAnswer: %s\n", i+1, a.Text, a.Question, a.Answer)
 		switch {
 		case len(a.Tickets) > 0:
@@ -157,6 +178,14 @@ func checkWritten(old, next plan.Plan, answers []Answer) error {
 			refuse("the ticket %q has another epic, title, goal, risk, not_in, after or covers: copy them word for word", was.Key)
 		}
 		for _, criterion := range was.Acceptance {
+			if parts, corrected := withoutOld(criterion, answers); corrected {
+				for _, part := range parts {
+					if !slices.ContainsFunc(is.Acceptance, func(now string) bool { return says(now, part) }) {
+						refuse("the ticket %q lost the words %q in acceptance: replace only the old answer", was.Key, part)
+					}
+				}
+				continue
+			}
 			if !slices.ContainsFunc(is.Acceptance, func(now string) bool { return session.SameText(now, criterion) }) {
 				refuse("the ticket %q lost the criterion %q: keep it word for word", was.Key, criterion)
 			}
@@ -165,9 +194,19 @@ func checkWritten(old, next plan.Plan, answers []Answer) error {
 			name    string
 			was, is []string
 		}{{"build", was.Build, is.Build}, {"tests", was.Tests, is.Tests}} {
+			if part.name == "tests" && slices.ContainsFunc(answers, func(a Answer) bool { return a.was != "" && slices.Contains(a.Tickets, was.Key) }) {
+				// A test can describe the old answer in words of its own, so only their number tells that none is lost.
+				if countFilled(part.is) < countFilled(part.was) {
+					refuse("the ticket %q has fewer tests than before: change those of the old answer, and keep all others", was.Key)
+				}
+				continue
+			}
 			for _, item := range part.was {
-				if !slices.ContainsFunc(part.is, func(now string) bool { return says(now, item) }) {
-					refuse("the ticket %q lost the words %q in %s: keep them word for word", was.Key, item, part.name)
+				words, _ := withoutOld(item, answers)
+				for _, text := range words {
+					if !slices.ContainsFunc(part.is, func(now string) bool { return says(now, text) }) {
+						refuse("the ticket %q lost the words %q in %s: keep them word for word", was.Key, text, part.name)
+					}
 				}
 			}
 		}
@@ -183,6 +222,9 @@ func checkWritten(old, next plan.Plan, answers []Answer) error {
 			refuse("the ticket %q must have exactly these entries in open: %q", was.Key, left)
 		}
 		for _, a := range answers {
+			if a.was != "" && keepsOld(is, a) {
+				refuse("the ticket %q still has the old answer %q: put the new one in its place", was.Key, a.was)
+			}
 			if stands(was, is, a.Answer) {
 				written[a.ID] = true
 			} else if slices.Contains(a.Tickets, was.Key) {
@@ -202,8 +244,66 @@ func checkWritten(old, next plan.Plan, answers []Answer) error {
 func stands(was, is plan.Ticket, answer string) bool {
 	before := slices.Concat(was.Build, was.Acceptance)
 	return slices.ContainsFunc(slices.Concat(is.Build, is.Acceptance), func(item string) bool {
-		return says(item, answer) && (!slices.Contains(before, item) || len(strings.Fields(quality.Words(answer))) >= minWords)
+		return says(item, answer) && (!slices.Contains(before, item) || isLong(answer))
 	})
+}
+
+func isLong(answer string) bool { return len(strings.Fields(quality.Words(answer))) >= minWords }
+
+// saysOld reports whether something to build or a criterion of the ticket says the answer.
+func saysOld(t plan.Ticket, answer string) bool {
+	return slices.ContainsFunc(slices.Concat(t.Build, t.Acceptance), func(item string) bool { return says(item, answer) })
+}
+
+// keepsOld reports whether the ticket still says the answer that the person corrects. Only a new answer that repeats the old
+// one may bring it along. One that is a part of the old answer must not hide it.
+func keepsOld(t plan.Ticket, a Answer) bool {
+	if says(a.Answer, a.was) {
+		t = withoutAnswer(t, a.Answer)
+	}
+	return saysOld(t, a.was)
+}
+
+// withoutOld returns the words of the item that stand around the old answers which the person corrects, and whether it has
+// one of these. An item without one comes back as it is.
+func withoutOld(item string, answers []Answer) ([]string, bool) {
+	parts, corrected := []string{item}, false
+	for _, a := range answers {
+		if a.was == "" || !says(item, a.was) {
+			continue
+		}
+		corrected = true
+		var next []string
+		for _, part := range parts {
+			next = append(next, around(part, a.was)...)
+		}
+		parts = next
+	}
+	return parts, corrected
+}
+
+// withoutAnswer returns the ticket with only the words around the answer in build and acceptance, because a new answer may
+// repeat the old one and say more.
+func withoutAnswer(t plan.Ticket, answer string) plan.Ticket {
+	cut := func(items []string) []string {
+		var out []string
+		for _, item := range items {
+			out = append(out, around(item, answer)...)
+		}
+		return out
+	}
+	return plan.Ticket{Build: cut(t.Build), Acceptance: cut(t.Acceptance)}
+}
+
+// around returns the words of text before, between and after the places that say part.
+func around(text, part string) []string {
+	var out []string
+	for _, piece := range strings.Split(" "+quality.Words(text)+" ", " "+quality.Words(part)+" ") {
+		if piece = strings.TrimSpace(piece); piece != "" {
+			out = append(out, piece)
+		}
+	}
+	return out
 }
 
 // says reports whether the words of part stand in text, one after the other.

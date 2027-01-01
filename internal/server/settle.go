@@ -81,7 +81,8 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 
 // settleStep brings the open questions of the plan, of improving and of its open points to an end. Without given the model
 // recommends an answer for each, and in the mode autonomous the small ones are settled with it; no model is asked if nothing
-// is open. With given exactly these answers of the person are stored. The answers are written into the tickets, all or none.
+// is open. With given exactly these answers of the person are stored, also in place of one that Ideamill gave by itself. The
+// answers are written into the tickets, all or none.
 //
 // leave has the ids of questions that the model left to the person before: they stay open and it is not asked again. The model
 // works outside of the lock of the Store, so a plan that a person saved meanwhile wins. The caller holds the lock of startRound.
@@ -98,7 +99,7 @@ func (s *Server) settleStep(caller context.Context, id string, given []questionE
 	report := settledReport{Questions: []questionEntry{}}
 	ask, answers := []settle.Open{}, []settle.Answer{}
 	if len(given) > 0 {
-		if answers, err = answersOf(open, given); err != nil {
+		if answers, err = answersOf(sess, open, given); err != nil {
 			return fail(err)
 		}
 	}
@@ -173,15 +174,23 @@ func (s *Server) settleStep(caller context.Context, id string, given []questionE
 	return sess, report, nil
 }
 
-// answersOf joins what the person sent with the open questions. Their own question counts only as the wording of it.
-func answersOf(open []settle.Open, given []questionEntry) ([]settle.Answer, error) {
+// answersOf joins what the person sent with the open questions, or with one that Ideamill settled by itself. Their own
+// question counts only as the wording of it.
+func answersOf(sess *session.Session, open []settle.Open, given []questionEntry) ([]settle.Answer, error) {
 	refuse := func(status int, sentence string) ([]settle.Answer, error) {
 		return nil, &stepError{status: status, sentence: sentence}
 	}
 	answers := []settle.Answer{}
 	for _, one := range given {
+		var about settle.Open
 		i := slices.IndexFunc(open, func(o settle.Open) bool { return o.ID == one.ID })
-		if i < 0 {
+		correct := false
+		if i >= 0 {
+			about = open[i]
+		} else {
+			about, correct = settle.Correctable(sess, one.ID)
+		}
+		if i < 0 && !correct {
 			return refuse(http.StatusConflict, "Ask for the open questions again: one of these is not open any more, so nothing was stored.")
 		}
 		if slices.ContainsFunc(answers, func(a settle.Answer) bool { return a.ID == one.ID }) {
@@ -189,17 +198,20 @@ func answersOf(open []settle.Open, given []questionEntry) ([]settle.Answer, erro
 		}
 		settled := session.Settled{Question: oneLine(one.Question), Answer: oneLine(one.Answer), By: session.ByPerson, Reason: oneLine(one.Reason)}
 		if settled.Question == "" {
-			settled.Question = open[i].Text
+			settled.Question = about.Text
 		}
 		if strings.Trim(settled.Answer, ".,;:!? ") == "" {
 			return refuse(http.StatusBadRequest, "Write an answer to each question that you send: one of them is empty.")
+		}
+		if correct && session.SameText(settled.Answer, sess.Settled[one.ID].Answer) {
+			return refuse(http.StatusBadRequest, "Write another answer: Ideamill gave this one already.")
 		}
 		for _, text := range []string{settled.Answer, settled.Reason} {
 			if utf8.RuneCountInString(text) > settle.MaxText {
 				return refuse(http.StatusBadRequest, "Write shorter: an answer and its reason have at most 500 characters each.")
 			}
 		}
-		answers = append(answers, settle.Answer{Open: open[i], Settled: settled})
+		answers = append(answers, settle.Answer{Open: about, Settled: settled})
 	}
 	return answers, nil
 }

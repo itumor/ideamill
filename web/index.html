@@ -285,6 +285,22 @@
         <p id="plan-working" role="status"></p>
         <p id="plan-problem" role="alert"></p>
       </section>
+      <section id="settle" aria-labelledby="settle-title" hidden>
+        <h3 id="settle-title" tabindex="-1">Still to decide</h3>
+        <p id="settle-state"></p>
+        <div id="settle-questions"></div>
+        <div class="buttons">
+          <button id="settle-ask" type="button" aria-describedby="settle-state" hidden>Recommend an answer to each question</button>
+          <button id="settle-all" type="button" aria-describedby="settle-all-help" hidden>Take all recommendations</button>
+        </div>
+        <p id="settle-all-help" class="empty" hidden>Where you typed another answer, yours counts.</p>
+        <p id="settle-working" role="status"></p>
+        <p id="settle-problem" role="alert"></p>
+        <section id="settle-alone-part" aria-labelledby="settle-alone-title" hidden>
+          <h4 id="settle-alone-title">What Ideamill settled by itself</h4>
+          <ul id="settle-alone" aria-labelledby="settle-alone-title"></ul>
+        </section>
+      </section>
       <section id="code" aria-labelledby="code-title" hidden>
         <h3 id="code-title">Code</h3>
         <p id="code-help">The model names the files that matter for the plan. Ideamill reads at most 12 of them, 120,000 bytes together, gives them to the model and checks that each statement about them has a quote. Files that can hold secrets are not read.</p>
@@ -300,8 +316,9 @@
       <section id="writespec" aria-labelledby="writespec-title" hidden>
         <h3 id="writespec-title" tabindex="-1">Requirements</h3>
         <p id="writespec-help">The model words the acceptance criteria of the saved plan as requirements with scenarios, and Ideamill checks that none is lost and none is invented. If the code of the repo can be read and was not read yet, that happens first. Then the model writes the technical design, short for a small plan and complete for a risky one. A design that fits the plan stays as it is. At the end the model looks at the finished specification once more, without knowing how it was made, and what it finds stands below under "Quality". Last, Ideamill corrects what was found, checks again and keeps the best specification. What you confirmed or corrected yourself stays as it is, and what only you can decide becomes a question, or an open point if Ideamill decides itself. New requirements and a new design need a new approval.</p>
+        <p id="writespec-open"></p>
         <div class="buttons">
-          <button id="writespec-send" type="button" aria-describedby="writespec-help">Write the specification</button>
+          <button id="writespec-send" type="button" aria-describedby="writespec-open writespec-help">Write the specification</button>
           <button id="writespec-improve" type="button" aria-describedby="writespec-help" hidden>Improve the specification</button>
           <button id="writespec-stop" type="button" aria-describedby="writespec-working" hidden>Stop improving</button>
         </div>

@@ -56,6 +56,7 @@ type Open struct {
 
 	near        []string // keys of the tickets that improving asked about; only without Tickets
 	recommended string   // by improving, if it is known
+	was         string   // the answer of Ideamill that the person corrects; empty for a question that is open
 }
 
 // Proposal is the answer that the model recommends for a question.
@@ -127,6 +128,24 @@ func Collect(sess *session.Session) []Open {
 		}
 	}
 	return list
+}
+
+// Correctable returns the question with that ID if Ideamill settled it by itself, so that the person can give another
+// answer. Its tickets are those that say the present one.
+func Correctable(sess *session.Session, id string) (Open, bool) {
+	settled, ok := sess.Settled[id]
+	if !ok || settled.By != session.ByIdeamill {
+		return Open{}, false
+	}
+	one := Open{ID: id, Text: settled.Question, Tickets: []string{}, was: settled.Answer}
+	if sess.Plan != nil {
+		for _, t := range sess.Plan.Tickets {
+			if saysOld(t, settled.Answer) {
+				one.Tickets = append(one.Tickets, t.Key)
+			}
+		}
+	}
+	return one, true
 }
 
 // askedByImproving returns the places that improving ever asked about, by the ID of the question.

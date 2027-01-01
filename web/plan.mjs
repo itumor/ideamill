@@ -148,8 +148,9 @@ function saveFile(blob, name) {
 }
 
 // startPlan connects the controls. changed gets each session that a call returns while that
-// session is open. step is the line of step.mjs. The result's show draws a session, or puts it away for null.
-export function startPlan(changed, step = noStep) {
+// session is open. step is the line of step.mjs, and made gets the session after a new plan was made. The result's show draws
+// a session, or puts it away for null, and unsaved tells whether the plan of a session has edits that nobody saved.
+export function startPlan(changed, step = noStep, made = () => {}) {
   const states = new Map(); // id of a session -> what the page knows of its plan
   let shown = null;
   let drawnFor = null; // the state that stands in the page
@@ -251,17 +252,18 @@ export function startPlan(changed, step = noStep) {
   }
 
   // work runs one call at a time. The person may open another session meanwhile. name is the one of step.mjs for a call that
-  // the server refuses while another step runs, and stop ends it.
+  // the server refuses while another step runs, and stop ends it. It returns the session of the call, or null after an error.
   async function work(words, done, call, name = "", stop = undefined) {
     const { id } = shown;
     const state = stateOf(id);
-    if (state.working || (name && step.busy(id))) return;
+    if (state.working || (name && step.busy(id))) return null;
     Object.assign(state, { working: words, asksModel: name !== "", problem: "", done: "" });
     const ended = name ? step.begin(id, name, stop) : () => {};
     let failure = null;
+    let session = null;
     drawState();
     try {
-      const session = await call(id, state);
+      session = await call(id, state);
       if (session) {
         state.done = done;
         await arrived(id, session);
@@ -270,11 +272,12 @@ export function startPlan(changed, step = noStep) {
       failure = error;
       state.problem = error.message;
       // Something changed meanwhile: get it, so that the person can look at it.
-      if (error.status === 409) await readSession(id).then((session) => arrived(id, session)).catch(() => { state.seen = ""; });
+      if (error.status === 409) await readSession(id).then((newer) => arrived(id, newer)).catch(() => { state.seen = ""; });
     }
     state.working = "";
     ended(failure);
     if (isOpen(id)) drawState();
+    return failure ? null : session;
   }
 
   async function arrived(id, session) {
@@ -282,17 +285,18 @@ export function startPlan(changed, step = noStep) {
     await stateOf(id).loading;
   }
 
-  function askForPlan() {
+  async function askForPlan() {
     const state = stateOf(shown.id);
     if (state.working || step.busy(shown.id)) return;
     const loss = isDirty(state) ? " and the changes that you did not save" : "";
     if (shown.plan && !window.confirm(`Make a new plan from the brief? It replaces the present plan${loss}.`)) return;
     const before = JSON.stringify(state.draft);
-    work("Ideamill is making the plan. This can take many minutes.", "The plan is made.", async (id) => {
+    const session = await work("Ideamill is making the plan. This can take many minutes.", "The plan is made.", async (id) => {
       const session = await makePlan(id);
       if (JSON.stringify(state.draft) === before) state.base = before; // the person gave these edits up
       return session;
     }, "plan");
+    if (session) made(session);
   }
 
   function save() {
@@ -776,5 +780,5 @@ export function startPlan(changed, step = noStep) {
     drawState();
   });
 
-  return { show };
+  return { show, unsaved: (id) => isDirty(stateOf(id)) };
 }

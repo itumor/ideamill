@@ -1,6 +1,7 @@
 // The interview in the page: the chat, a card for each open question, and the brief.
 // Every button writes a normal message. It repeats the text that it accepts, because a
 // decision needs a word-for-word quote of the person.
+import { makeBold, withoutStars } from "./bold.mjs";
 import { hasArrived, keepDraft, readDraft } from "./draft.mjs";
 import { startNotes } from "./notes.mjs";
 import { sendMessage, sessionHash } from "./sessions.mjs";
@@ -145,7 +146,7 @@ export function startInterview(changed, step = noStep) {
     const answer = session.messages.at(-1);
     const count = session.questions.length;
     const open = count === 0 ? "" : count === 1 ? "\n1 question is open." : `\n${count} questions are open.`;
-    $("news").textContent = `Ideamill: ${plainWords(answer.text)}${open}`;
+    $("news").textContent = `Ideamill: ${withoutStars(plainWords(answer.text))}${open}`;
     $("messages").lastElementChild?.scrollIntoView({ block: "start" });
     handOver(session, true);
   }
@@ -254,7 +255,9 @@ export function startInterview(changed, step = noStep) {
 
   function drawMessage({ role, text }) {
     const item = make("li", "", role === "person" ? "person" : "ideamill");
-    item.append(make("p", role === "person" ? "You" : "Ideamill", "who"), make("p", plainWords(text), "said"));
+    // What the person wrote stays as it is, with its stars.
+    const said = role === "person" ? make : makeBold;
+    item.append(make("p", role === "person" ? "You" : "Ideamill", "who"), said("p", plainWords(text), "said"));
     return item;
   }
 
@@ -271,8 +274,8 @@ export function startInterview(changed, step = noStep) {
       makeButton("Send my answer", "submit"),
     );
     card.append(
-      make("legend", plainWords(question.title)), make("p", plainWords(question.text), "said"),
-      make("p", `Recommended: ${plainWords(question.recommended)}`, "said"), label, buttons,
+      makeBold("legend", plainWords(question.title)), makeBold("p", plainWords(question.text), "said"),
+      makeBold("p", `Recommended: ${plainWords(question.recommended)}`, "said"), label, buttons,
     );
     form.append(card);
     form.addEventListener("submit", (event) => {
@@ -290,10 +293,10 @@ export function startInterview(changed, step = noStep) {
     part.append(make("h4", title));
     if (items?.length) {
       const list = make("ul");
-      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : make("li", plainWords(item), "said"))));
+      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : makeBold("li", plainWords(item), "said"))));
       part.append(list);
     } else {
-      part.append(make("p", plainWords(text) || "Nothing yet.", text ? "said" : "empty"));
+      part.append(makeBold("p", plainWords(text) || "Nothing yet.", text ? "said" : "empty"));
     }
     return part;
   }
@@ -310,11 +313,11 @@ export function startInterview(changed, step = noStep) {
       fieldChanged();
       field.focus();
     });
-    confirm.setAttribute("aria-label", `Confirm: ${plainWords(assumption)}`);
-    correct.setAttribute("aria-label", `Correct: ${plainWords(assumption)}`);
+    confirm.setAttribute("aria-label", `Confirm: ${withoutStars(plainWords(assumption))}`);
+    correct.setAttribute("aria-label", `Correct: ${withoutStars(plainWords(assumption))}`);
     correct.dataset.local = "yes"; // works during a round too
     buttons.append(confirm, correct);
-    item.append(make("p", plainWords(assumption), "said"), buttons);
+    item.append(makeBold("p", plainWords(assumption), "said"), buttons);
     return item;
   }
 

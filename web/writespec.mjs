@@ -7,6 +7,7 @@ import {
   checkAssumptions, improveSpec, readCode, readImproving, readReadiness, readSession, readSpec, reviewSpec, stopImproving, stopStep, writeDesign,
   writeSpec,
 } from "./sessions.mjs";
+import { beforeWriting, openQuestions } from "./settle.mjs";
 import { noStep } from "./step.mjs";
 
 // A step has a name and run(session, hash, tell), which gets the session as it is stored now, the hash of its plan, and a
@@ -106,7 +107,7 @@ async function improveTheSpec({ id, specs, revisions }, hash, tell = () => {}) {
   watch();
   try {
     const result = await improveSpec(id, hash);
-    const asked = result.asked ? ` New questions or open points for you: ${result.asked}. They stand in the interview and the brief.` : "";
+    const asked = result.asked ? ` New questions or open points for you: ${result.asked}. They stand under "Still to decide".` : "";
     const approve = result.changed ? " The specification is another one now and needs a new approval." : "";
     return { done: `${stopText(result)} ${scoreText(result)}${asked}${approve}` };
   } catch (error) {
@@ -152,8 +153,8 @@ const signatureOf = ({ plan }) => JSON.stringify(plan);
 
 // startWriteSpec connects the buttons with a list of steps and with the improvement. changed gets the session after the last step. The result's
 // show draws a session, or puts it away for null. step is the line of step.mjs, which also knows an improvement that
-// another page started.
-export function startWriteSpec(changed, list = [...steps, improvement], step = noStep) {
+// another page started. improved gets the session after the improvement ran here, which can have brought new questions.
+export function startWriteSpec(changed, list = [...steps, improvement], step = noStep, improved = () => {}) {
   const states = new Map(); // id of a session -> what the page knows about its steps
   let shown = null;
 
@@ -208,6 +209,7 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
       return stopStep(id);
     });
     let failure = null;
+    let ran = null; // the last step that came to its end
     draw();
     try {
       const { plan, plan_sha256: hash } = await readReadiness(id);
@@ -222,6 +224,7 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
         state.stop = one.stop ?? null;
         tell("This can take many minutes.");
         const { done, problem } = (await one.run(await readSession(id), hash, tell)) ?? {};
+        ran = one;
         if (done) state.done.push(done);
         if (problem) state.problems.push(problem);
       }
@@ -232,8 +235,9 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
     }
     state.stop = null;
     ended(failure);
+    let newer = null;
     try {
-      const newer = await readSession(id); // it has what the steps stored, also those before an error
+      newer = await readSession(id); // it has what the steps stored, also those before an error
       state.signature = signatureOf(newer);
       state.working = "";
       if (shown?.id === id) changed(newer); // calls show
@@ -242,6 +246,7 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
       state.problems.push(error.message);
     }
     drawIfShown(id);
+    if (newer && ran && ran.stop === stopImproving && !state.halted) improved(newer);
   }
 
   // elsewhere returns the improvement that another page started, or null.
@@ -272,6 +277,7 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
     const state = stateOf(shown.id);
     const current = state.signature === signatureOf(shown); // what was said about another plan is over
     const other = elsewhere();
+    write("writespec-open", beforeWriting(openQuestions(shown).length));
     // The button stays enabled for the focus; it does nothing while a step runs.
     for (const name of ["writespec-send", "writespec-improve"]) {
       if (state.working || step.busy(shown.id)) $(name).setAttribute("aria-disabled", "true");

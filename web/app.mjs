@@ -18,6 +18,7 @@ import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startRequirements } from "./requirements.mjs";
 import { startRevisions } from "./revisions.mjs";
+import { startSettle } from "./settle.mjs";
 import { startSpecification } from "./specification.mjs";
 import { startStep } from "./step.mjs";
 import { startTrace } from "./trace.mjs";
@@ -37,9 +38,10 @@ const step = startStep(show); // the parts tell it what they start, and ask it w
 // The interview has its own waiting, because the model needs minutes and a rename does not.
 const interview = startInterview(show, step);
 const repo = startRepo(show);
-const plan = startPlan(show, step);
+const plan = startPlan(show, step, (session) => settle.ask(session));
+const settle = startSettle(show, step, plan.unsaved);
 const code = startCode(show, step);
-const writeSpec = startWriteSpec(show, undefined, step);
+const writeSpec = startWriteSpec(show, undefined, step, (session) => settle.ask(session));
 const requirements = startRequirements(show);
 const noRequirement = startNoRequirement(show);
 const design = startDesign(show);
@@ -86,6 +88,7 @@ function show(session) {
   repo.show(session);
   interview.show(session);
   plan.show(session);
+  settle.show(session);
   code.show(session);
   writeSpec.show(session);
   requirements.show(session);

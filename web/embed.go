@@ -14,6 +14,7 @@ import "embed"
 //go:embed *.svg
 //go:embed app.mjs
 //go:embed backlog.mjs
+//go:embed bold.mjs
 //go:embed code.mjs
 //go:embed conversation.mjs
 //go:embed design.mjs
@@ -39,6 +40,7 @@ import "embed"
 //go:embed requirements.mjs
 //go:embed revisions.mjs
 //go:embed sessions.mjs
+//go:embed settle.mjs
 //go:embed specification.mjs
 //go:embed speech.mjs
 //go:embed step.mjs
