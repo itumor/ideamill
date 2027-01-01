@@ -202,6 +202,7 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	s := newServer(cfg, addr)
 	s.life = ctx
 	s.gated = true
+	s.stopCutOffRuns()
 	srv := &http.Server{
 		Handler:           s.handler(),
 		ReadHeaderTimeout: readHeaderTimeout,

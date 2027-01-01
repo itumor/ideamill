@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,10 +21,10 @@ import (
 // maxQuickRuns is how many runs work at the same time in all sessions together.
 const maxQuickRuns = 2
 
-const quickCutOff = "Start the run again, or go on with the single steps: Ideamill was ended during the run. What was stored stays."
+const quickCutOff = "Let the run go on, or go on with the single steps: Ideamill was closed meanwhile. What was stored stays."
 
 // errQuickStopped is the cause with which a person ends a run.
-var errQuickStopped = &stepError{sentence: "Start the run again, or go on with the single steps: you stopped the run. What was stored stays."}
+var errQuickStopped = &stepError{sentence: "Let the run go on, or go on with the single steps: you stopped the run. What was stored stays."}
 
 func init() {
 	register(func(s *Server) {
@@ -40,7 +41,7 @@ type quickRun struct {
 }
 
 // startQuick takes one message, starts the run that makes a finished specification of it, and answers at once. The run
-// does not end with the request.
+// does not end with the request. Without a text the newest run goes on, see resumeQuick.
 func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
@@ -49,17 +50,42 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if strings.TrimSpace(in.Text) == "" {
-		writeError(w, http.StatusBadRequest, "Write a message first: this one is empty.")
-		return
-	}
 	in.Repo = strings.TrimSpace(in.Repo)
 	if problem := checkSession(nil, nil, &in.Repo); problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
 		return
 	}
 	id := r.PathValue("id")
-	store, sess, err := s.openSession(id)
+	_, sess, err := s.openSession(id)
+	if err != nil {
+		writeStepError(w, err)
+		return
+	}
+	if strings.TrimSpace(in.Text) == "" {
+		// Before the run gets a place, so that the answer names what is wrong with the run and not that others work.
+		if _, _, err := s.resumeQuick(sess, in.Repo); err != nil {
+			writeStepError(w, err)
+			return
+		}
+		s.launchQuick(w, id, func(v *session.Session) (session.Quick, quickstart.Steps, error) { return s.resumeQuick(v, in.Repo) })
+		return
+	}
+	s.launchQuick(w, id, func(v *session.Session) (session.Quick, quickstart.Steps, error) {
+		repo := in.Repo
+		if repo == "" {
+			repo = v.Repo
+		}
+		v.Repo = repo // also if it cannot be read: then no step takes the repo from before for it
+		v.SetQuickInput(session.QuickInput{Text: in.Text, Repo: repo, Messages: len(v.Messages), Plan: planHash(v)})
+		steps := s.quickSteps(id, in.Text, repo)
+		return quickstart.New(steps), steps, nil
+	})
+}
+
+// launchQuick starts the run that prepare returns and answers with its state. prepare can change the session, which is
+// stored together with the run, and its error changes nothing.
+func (s *Server) launchQuick(w http.ResponseWriter, id string, prepare func(*session.Session) (session.Quick, quickstart.Steps, error)) {
+	store, err := s.sessions()
 	if err != nil {
 		writeStepError(w, err)
 		return
@@ -81,17 +107,13 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo := in.Repo
-	if repo == "" {
-		repo = sess.Repo
-	}
-	steps := s.quickSteps(id, in.Text, repo)
-	run := quickstart.New(steps)
-	_, err = store.Update(id, func(v *session.Session) error {
-		v.Mode = modeAutonomous
-		if in.Repo != "" {
-			v.Repo = in.Repo // also if it cannot be read: then no step takes the repo from before for it
+	var run session.Quick
+	var steps quickstart.Steps
+	_, err = store.Update(id, func(v *session.Session) (err error) {
+		if run, steps, err = prepare(v); err != nil {
+			return err
 		}
+		v.Mode = modeAutonomous
 		v.SetQuick(run)
 		return nil
 	})
@@ -110,6 +132,114 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 		})
 	}()
 	writeJSON(w, http.StatusAccepted, run)
+}
+
+// resumeQuick returns the newest run of v as it goes on at its first step without a result, and notes in v what belongs
+// to it. If the plan is not the one that the run knows, a person made or changed it, so all steps after the plan run again
+// for it. repo is the one that the request names, if any.
+func (s *Server) resumeQuick(v *session.Session, repo string) (session.Quick, quickstart.Steps, error) {
+	refuse := func(status int, sentence string) (session.Quick, quickstart.Steps, error) {
+		return session.Quick{}, quickstart.Steps{}, &stepError{status: status, sentence: sentence}
+	}
+	run, ok := v.LatestQuick()
+	switch {
+	case !ok:
+		return refuse(http.StatusBadRequest, "Write a message first: this one is empty.")
+	case run.State == session.QuickReady:
+		return refuse(http.StatusConflict, "Send a text to start a new run: this one is ready, so nothing is left to do.")
+	case run.State == session.QuickDropped:
+		return refuse(http.StatusConflict, "Send a text to start a new run: this one ended because Ideamill advised against the idea.")
+	}
+	in, known := v.LatestQuickInput()
+	if !known && len(run.Steps) > 0 && run.Steps[0].Name == quickstart.StepRepo { // a run of an older version
+		in.Repo = v.Repo
+	}
+	if repo != "" && !strings.EqualFold(repo, in.Repo) {
+		return refuse(http.StatusBadRequest, "Send a text too, or leave out the repo: a run goes on with the repo that it began with.")
+	}
+
+	first, hash := quickstart.First(run), planHash(v)
+	if first == quickstart.StepInterview && answeredAlready(v, in) {
+		run = quickstart.Done(run, first, "The answer that was stored counts, so nothing was asked again.")
+		first = quickstart.StepPlan
+	}
+	beforePlan := first == quickstart.StepRepo || first == quickstart.StepInterview
+	if beforePlan && in.Text == "" {
+		return refuse(http.StatusConflict, "Send the text again: this run is of an older version of Ideamill, which did not keep it.")
+	}
+	if known && !beforePlan && hash != "" && hash != in.Plan {
+		if first == quickstart.StepPlan {
+			run = quickstart.Done(run, first, "The plan that is stored counts, so none was made again.")
+		}
+		first = quickstart.StepCode
+	}
+	in.Plan = hash
+	v.SetQuickInput(in)
+	steps := s.quickSteps(v.ID, in.Text, in.Repo)
+	return quickstart.Resume(run, steps, first), steps, nil
+}
+
+// answeredAlready reports whether the session has an answer to the text of the run. The run does not know it if the program
+// was cut off just after the answer was stored, or if the person sent the same text by themselves.
+func answeredAlready(v *session.Session, in session.QuickInput) bool {
+	text := strings.TrimSpace(in.Text) // as the interview stores it
+	return text != "" && in.Messages <= len(v.Messages) && slices.ContainsFunc(v.Messages[in.Messages:], func(m session.Message) bool {
+		return m.Role == "person" && m.Text == text
+	})
+}
+
+// stopCutOffRuns stores each run as stopped that was working when the program ended. Nothing goes on by itself, because
+// that would use the model without anybody asking. A problem is logged and does not keep the program from starting.
+func (s *Server) stopCutOffRuns() {
+	store, err := s.sessions()
+	if err != nil {
+		log.Printf("look for runs that were cut off: %v", err)
+		return
+	}
+	list, err := store.List()
+	if err != nil {
+		log.Printf("look for runs that were cut off: %v", err) // the good sessions are in the list all the same
+	}
+	for _, sess := range list {
+		if run, ok := sess.LatestQuick(); !ok || run.State != session.QuickRunning {
+			continue
+		}
+		_, err := store.Update(sess.ID, func(v *session.Session) error {
+			run, _ := v.LatestQuick()
+			v.SetQuick(quickstart.CutOff(run, quickCutOff))
+			return nil
+		})
+		if err != nil {
+			log.Printf("session %s: store that the run was cut off: %v", sess.ID, err)
+		}
+	}
+}
+
+// noteQuickPlan remembers the plan that the run made, so that a change by a person is noticed when the run goes on.
+// Without the note the steps after the plan would only run again.
+func (s *Server) noteQuickPlan(id string, made *session.Session) {
+	store, err := s.sessions()
+	if err == nil {
+		_, err = store.Update(id, func(v *session.Session) error {
+			in, _ := v.LatestQuickInput()
+			in.Plan = planHash(made)
+			v.SetQuickInput(in)
+			return nil
+		})
+	}
+	if err != nil {
+		log.Printf("session %s: note the plan of the run: %v", id, err)
+	}
+}
+
+// noAnswer marks the error of a step that asked the model and got nothing usable, or nothing in time, so that the run
+// tries it once more.
+func noAnswer(err error) error {
+	var known *stepError
+	if errors.As(err, &known) && (known.status == http.StatusBadGateway || known.status == http.StatusGatewayTimeout) {
+		return &quickstart.NoAnswer{Err: err}
+	}
+	return err
 }
 
 // addQuick reports whether there was room for the run. Then endQuick must follow.
@@ -198,7 +328,7 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 		Interview: func(ctx context.Context) (string, error) {
 			sess, result, err := s.interviewRound(ctx, id, text)
 			if err != nil {
-				return "", err
+				return "", noAnswer(err)
 			}
 			if result.Verdict == interview.VerdictDrop {
 				return "", &quickstart.Drop{Reason: dropReason(result)}
@@ -209,8 +339,9 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 		Plan: func(ctx context.Context) (string, error) {
 			sess, err := s.planStep(ctx, id)
 			if err != nil {
-				return "", err
+				return "", noAnswer(err)
 			}
+			s.noteQuickPlan(id, sess)
 			return fmt.Sprintf("The plan has %s in %s.", count(len(sess.Plan.Tickets), "ticket"), count(len(sess.Plan.Epics), "epic")), nil
 		},
 		Code: func(ctx context.Context) (string, error) {
@@ -245,8 +376,9 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 			if err != nil {
 				return "", err
 			}
-			if failure != nil { // plain requirements are stored, so the run can go on
-				return writeSpecFailure(failure), nil
+			if failure != nil {
+				// Plain requirements are stored, so the run can go on. The next try words only those.
+				return "", &quickstart.NoAnswer{Err: failure, Stored: writeSpecFailure(failure)}
 			}
 			return fmt.Sprintf("The specification has %s.", count(len(sess.Specs[hash].Requirements), "requirement")), nil
 		}),
@@ -272,6 +404,10 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 			sess, out, err := s.improveStep(ctx, id, hash, nil)
 			if err != nil {
 				return "", err
+			}
+			s.noteQuickPlan(id, sess) // improving can change the plan too
+			if out.Stop == session.StopPerson {
+				return "", context.Canceled // the best revision is stored, and improving goes on from it
 			}
 			report, err := s.qualityOf(sess)
 			if err != nil {
