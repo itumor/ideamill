@@ -77,6 +77,12 @@ export const readTrace = (id) => call("GET", `${path(id)}/trace`);
 // readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}: the points of the
 // specification and why it lost some, the worst reason first, and each check that must pass before a release. 404 if the plan has no specification.
 export const readQuality = (id) => call("GET", `${path(id)}/quality`);
+// readRevisions returns {revisions}, the newest first: how good the specification was before and after each run of improving.
+// Each has a hash, which names it for compareRevisions.
+export const readRevisions = (id) => call("GET", `${path(id)}/revisions`);
+// compareRevisions returns {before, after, change, categories, findings, requirements}: what is different from the revision
+// with the hash a to the one with the hash b.
+export const compareRevisions = (id, a, b) => call("GET", `${path(id)}/revisions?${new URLSearchParams({ a, b })}`);
 // approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
 export const approvePlan = (id, hash, specHash) =>
   call("POST", `${path(id)}/approve`, { plan_sha256: hash, ...(specHash ? { spec_sha256: specHash } : {}) });

@@ -203,6 +203,9 @@ func storeImproved(v *session.Session, result *loop.Result) {
 		v.Brief.Risks = append(v.Brief.Risks, session.OpenPointMark+point)
 	}
 	v.Revisions[specHash(v)] = result.Revision
+	for _, report := range result.Reports {
+		v.AddReport(report)
+	}
 }
 
 func (s *Server) writeImproved(w http.ResponseWriter, sess *session.Session, out improvedSpec) {
