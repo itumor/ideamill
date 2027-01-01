@@ -2,8 +2,9 @@
 // runs. A later part of the specification is one more entry in steps.
 import { designProblems } from "./design.mjs";
 import { isOnGitHub } from "./plan.mjs";
+import { scoreText } from "./quality.mjs";
 import {
-  checkAssumptions, readCode, readReadiness, readSession, readSpec, writeDesign, writeSpec,
+  checkAssumptions, readCode, readReadiness, readSession, readSpec, reviewSpec, writeDesign, writeSpec,
 } from "./sessions.mjs";
 
 // A step has a name and run(session, hash), which gets the session as it is stored now and the hash of its plan. run
@@ -14,6 +15,7 @@ export const steps = [
   { name: "assumptions", run: checkTheAssumptions },
   { name: "requirements", run: writeRequirements },
   { name: "technical design", run: writeTheDesign },
+  { name: "another look at the whole", run: reviewTheSpec },
 ];
 
 // The specification can be written without the code, so nothing here ends the list.
@@ -56,6 +58,17 @@ async function writeTheDesign({ id, specs, design_code: designCode }, hash) {
   if (failed) return { problem: failed };
   const { depth, parts, decisions } = spec.design;
   return { done: `Technical design (${depth}): ${parts.length} parts, ${decisions.length} decisions.` };
+}
+
+// The specification is there already, so a review that fails is only a problem. A session without the field reviews
+// comes from a server that has no such call.
+async function reviewTheSpec({ id, specs, reviews }, hash) {
+  if (!reviews || !specs?.[hash]) return {};
+  try {
+    return { done: `The specification was looked at once more: ${scoreText(await reviewSpec(id, hash))} The reasons stand below under "Quality".` };
+  } catch (error) {
+    return { problem: error.message };
+  }
 }
 
 const $ = (id) => document.getElementById(id);
