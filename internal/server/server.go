@@ -104,6 +104,9 @@ type Server struct {
 
 	improving sync.Map // id of a session -> the *improving that runs for it
 
+	quickMu sync.Mutex           // guards quicks
+	quicks  map[string]*quickRun // id of a session -> the run that goes through all steps of it
+
 	savingSpec sync.Mutex // held while a person's design is noted and then stored, see noteDesign
 
 	storeMu sync.Mutex     // guards store
@@ -130,7 +133,7 @@ func register(part func(*Server)) {
 func newServer(cfg Config, addr *net.TCPAddr) *Server {
 	s := &Server{
 		cfg: cfg, mux: http.NewServeMux(), self: newSelf(cfg.Listen, addr),
-		life: context.Background(), rounds: make(map[string]bool),
+		life: context.Background(), rounds: make(map[string]bool), quicks: make(map[string]*quickRun),
 	}
 	for _, part := range parts {
 		part(s)
@@ -228,6 +231,7 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = srv.Close() // cuts off what is still running
 	}
+	s.waitForQuickRuns(shutdownTimeout)
 	if err != nil {
 		return fmt.Errorf("stop the server: %w", err)
 	}

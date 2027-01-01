@@ -11,7 +11,7 @@ import (
 
 // The steps from an idea to a finished specification are functions of their own, so that the program can run them without
 // a request: interviewStep, repoStep, evidenceStep, assumptionsStep, planStep, specStep, designStep, reviewStep and
-// improveStep. Each one gets a context and the id of the session, and returns the stored session or an error.
+// improveStep. quick.go runs them one after the other. Each one gets a context and the id of the session, and returns the stored session or an error.
 //
 // A step does not take the lock of startRound, so that a caller can hold it for several steps in a row. Whoever calls a
 // step takes the lock first and gives it back with endRound. Only repoStep also works without it: a person can choose
