@@ -240,10 +240,11 @@
         <p id="plan-state" role="status"></p>
         <div id="plan-buttons" class="buttons" hidden>
           <button id="plan-save" type="button">Save the plan</button>
-          <button id="plan-approve" type="button" aria-describedby="plan-state">Approve the plan</button>
+          <button id="plan-approve" type="button" aria-describedby="plan-state quality-approval">Approve the plan</button>
           <button id="plan-openspec" type="button">Download as OpenSpec files</button>
           <button id="plan-drop" type="button" hidden>Drop my changes</button>
         </div>
+        <p id="quality-approval" hidden></p>
         <button id="plan-load" type="button" hidden>Load the plan again</button>
         <div id="instruct-box" role="group" aria-labelledby="instruct-title" hidden>
           <h4 id="instruct-title">Change the plan by talking</h4>
@@ -332,6 +333,9 @@
       <section id="quality" aria-labelledby="quality-title" hidden>
         <h3 id="quality-title" tabindex="-1">Quality</h3>
         <p id="quality-state" role="status"></p>
+        <p id="quality-outdated" role="status"></p>
+        <button id="quality-review" type="button" aria-describedby="quality-outdated" hidden>Review again</button>
+        <p id="quality-reviewing" role="status"></p>
         <ul id="quality-checks" aria-label="What must be so before a factory gets a ticket" hidden></ul>
         <ul id="quality-categories" aria-label="Points of each category" hidden></ul>
         <ol id="quality-findings" aria-label="Why points are lost, the worst first" hidden></ol>

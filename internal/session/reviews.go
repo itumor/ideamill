@@ -41,6 +41,21 @@ func (s *Session) PresentReview() (Review, bool) {
 	return review, true
 }
 
+// ReviewOutdated reports whether the present specification needs a new review: there is a review, but none of exactly this
+// text. One that was never reviewed is not concerned, and neither is one that was reviewed for another plan. Nothing is
+// stored for it, so it ends when a person takes the change back.
+func (s *Session) ReviewOutdated() bool {
+	if s.Plan == nil || len(s.Reviews) == 0 {
+		return false
+	}
+	spec, ok := s.Specs[plan.Hash(*s.Plan)]
+	if !ok {
+		return false
+	}
+	_, reviewed := s.Reviews[plan.HashSpec(spec)]
+	return !reviewed
+}
+
 // LiveStatements returns the statements that are in the brief now, by number.
 func (s *Session) LiveStatements() []Statement {
 	live := []Statement{}

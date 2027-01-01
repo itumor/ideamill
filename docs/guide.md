@@ -109,6 +109,7 @@ started; `--data` names another one. `./ideamill serve -h` shows all flags.
 5. Press **Make the plan from the brief**. It gives milestones, epics and tickets with their order. Change them by hand, or under **Change the plan by talking**.
 6. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. It can take long, and new questions can come from it.
 7. Read the result and press **Approve the plan**. If the plan or its specification changes later, it needs a new approval.
+   If you changed the specification after its review, the page says so: press **Review again** under **Quality** before you trust the points.
 
 ## Publish
 
@@ -124,7 +125,7 @@ started; `--data` names another one. `./ideamill serve -h` shows all flags.
 Creating a ticket is not the permission to build it, so this is a second approval. It works only with GitHub.
 
 1. Set up [Proofmill](https://github.com/itumor/proofmill) for the repo, with `features.after_labels: { on: true }`. Without that a ticket does not wait for those before it.
-2. Look at **Quality**. Every mandatory check must pass: for example a specification with at least 90 points and no open question.
+2. Look at **Quality**. Every mandatory check must pass: for example a specification with at least 90 points, no open question, and no change since its review.
    [From an idea to a ready specification](specification.md#the-gate) lists them.
 3. Under **Build**, choose tickets and press **Build with Proofmill**. They get the label `factory`, which starts the work, and labels for the order.
 4. **Progress** shows what became of them. Under **How is it?** say what you think of the result, and **Backlog** proposes the next steps from that.
