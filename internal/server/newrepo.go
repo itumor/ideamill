@@ -89,7 +89,7 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 		writeNewRepoError(w, request, err)
 		return
 	}
-	files, err := openSpecFiles(sess)
+	files, err := s.exportFiles(sess)
 	if errors.Is(err, openspec.ErrNoRequirement) {
 		writeError(w, http.StatusUnprocessableEntity, `Word at least one acceptance criterion as "When X, Y", then approve the plan again: the repo gets OpenSpec files, and they need a condition and a result. Nothing was created.`)
 		return

@@ -22,6 +22,7 @@ type qualityReport struct {
 	Hash     string `json:"plan_sha256"`
 	SpecHash string `json:"spec_sha256"`
 	quality.Report
+	Checks []quality.Mandatory `json:"checks"` // all of them, also those that pass
 }
 
 // getQuality computes the report anew at each call and stores nothing.
@@ -50,5 +51,8 @@ func (s *Server) getQuality(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Correct the file that --rubric names and start Ideamill again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, qualityReport{hash, plan.HashSpec(spec), quality.Check(quality.Input{Session: sess}, *s.rubric, nil)})
+	writeJSON(w, http.StatusOK, qualityReport{
+		Hash: hash, SpecHash: plan.HashSpec(spec), Report: quality.Check(quality.Input{Session: sess}, *s.rubric, nil),
+		Checks: quality.MandatoryChecks(sess, s.rubric),
+	})
 }

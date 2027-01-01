@@ -730,6 +730,7 @@ fieldset label {
 }
 
 #trace-gaps li,
+#quality-checks li,
 #quality-findings li {
   margin: 0.5rem 0;
   overflow-wrap: anywhere;
@@ -741,6 +742,7 @@ fieldset label {
 }
 
 #trace-gaps .critical,
+#quality-checks .blocker,
 #quality-findings .blocker {
   color: var(--problem);
   font-weight: 600;
@@ -867,7 +869,8 @@ fieldset label {
 }
 
 #newrepo-question,
-#publish-public {
+#publish-public,
+#publish-warning {
   font-weight: 600;
 }
 

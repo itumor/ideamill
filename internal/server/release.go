@@ -23,7 +23,8 @@ func init() {
 
 // releaseTickets gives the chosen tickets to Proofmill. It is the second approval: publishing sets no label
 // that starts a factory. Nothing goes to GitHub before the session was found to have exactly the
-// published plan and the repo that the page showed, and before every chosen ticket was found to be ready.
+// published plan and the repo that the page showed, before its specification was found to be ready, and before every
+// chosen ticket was.
 func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string   `json:"plan_sha256"`
@@ -59,7 +60,7 @@ func (s *Server) releaseTickets(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
-	request := tracker.ReleaseRequest{Hash: in.Hash, Repo: in.Repo, Keys: in.Keys, Ready: readyTickets(sess)}
+	request := tracker.ReleaseRequest{Hash: in.Hash, Repo: in.Repo, Keys: in.Keys, Ready: readyTickets(sess), Check: s.checkReady}
 	if err := tracker.CheckRelease(sess, request); err != nil {
 		writeReleaseError(w, sess.Repo, err)
 		return
@@ -112,10 +113,13 @@ func releaseLimit(p plan.Plan) time.Duration {
 
 func writeReleaseError(w http.ResponseWriter, repo string, err error) {
 	var refused *tracker.NotReleasable
+	var notReady *notReadyError
 	var failed *github.Error
 	called := errors.As(err, &failed)
 	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: it stopped before all tickets were released. No ticket is started twice."
 	switch {
+	case errors.As(err, &notReady):
+		status, sentence = http.StatusConflict, "Correct the specification first, and approve and publish the plan again if it changes: no ticket was released, because the specification is not ready. "+textOf(notReady.reasons)
 	case errors.As(err, &refused):
 		status, sentence = http.StatusUnprocessableEntity, fmt.Sprintf("Choose only tickets that are ready: %q cannot be released, because %s.", refused.Key, refused.Reason)
 	case errors.Is(err, tracker.ErrNotPublished), errors.Is(err, tracker.ErrNotApproved):

@@ -176,7 +176,7 @@
           </form>
         </section>
         <section aria-labelledby="brief-title">
-          <h3 id="brief-title">Brief</h3>
+          <h3 id="brief-title" tabindex="-1">Brief</h3>
           <div id="brief"></div>
           <section id="missing" aria-labelledby="missing-title" hidden>
             <h4 id="missing-title">Still missing for the specification</h4>
@@ -232,7 +232,7 @@
         <div id="code-read"></div>
       </section>
       <section id="writespec" aria-labelledby="writespec-title" hidden>
-        <h3 id="writespec-title">Requirements</h3>
+        <h3 id="writespec-title" tabindex="-1">Requirements</h3>
         <p id="writespec-help">The model words the acceptance criteria of the saved plan as requirements with scenarios, and Ideamill checks that none is lost and none is invented. If the code of the repo can be read and was not read yet, that happens first. Then the model writes the technical design, short for a small plan and complete for a risky one. A design that fits the plan stays as it is. New requirements and a new design need a new approval.</p>
         <button id="writespec-send" type="button" aria-describedby="writespec-help">Write the specification</button>
         <p id="writespec-working" role="status"></p>
@@ -263,14 +263,15 @@
         <p id="design-problem" role="alert"></p>
       </section>
       <section id="trace" aria-labelledby="trace-title" hidden>
-        <h3 id="trace-title">Coverage</h3>
+        <h3 id="trace-title" tabindex="-1">Coverage</h3>
         <p id="trace-state" role="status"></p>
         <ul id="trace-gaps" aria-label="Gaps" hidden></ul>
         <p id="trace-problem" role="alert"></p>
       </section>
       <section id="quality" aria-labelledby="quality-title" hidden>
-        <h3 id="quality-title">Quality</h3>
+        <h3 id="quality-title" tabindex="-1">Quality</h3>
         <p id="quality-state" role="status"></p>
+        <ul id="quality-checks" aria-label="What must be so before a factory gets a ticket" hidden></ul>
         <ul id="quality-categories" aria-label="Points of each category" hidden></ul>
         <ol id="quality-findings" aria-label="Why points are lost, the worst first" hidden></ol>
         <p id="quality-problem" role="alert"></p>
@@ -323,7 +324,8 @@
         <button id="publish-look" type="button">Show what will be created</button>
         <div id="publish-view"></div>
         <p id="publish-public" role="status"></p>
-        <button id="publish-send" type="button" aria-disabled="true" aria-describedby="publish-state publish-public">Create the issues on GitHub</button>
+        <p id="publish-warning" role="status"></p>
+        <button id="publish-send" type="button" aria-disabled="true" aria-describedby="publish-state publish-public publish-warning">Create the issues on GitHub</button>
         <p id="publish-working" role="status"></p>
         <p id="publish-problem" role="alert"></p>
       </section>

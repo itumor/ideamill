@@ -63,8 +63,8 @@ export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
 // readTrace returns {plan_sha256, spec_sha256, links, gaps, needed, covered}: how the statements lead to tickets and tests, and
 // what is missing on the way. 404 if the plan has no specification.
 export const readTrace = (id) => call("GET", `${path(id)}/trace`);
-// readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed}: the points of the specification
-// and why it lost some, the worst reason first. 404 if the plan has no specification.
+// readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}: the points of the
+// specification and why it lost some, the worst reason first, and each check that must pass before a release. 404 if the plan has no specification.
 export const readQuality = (id) => call("GET", `${path(id)}/quality`);
 // approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
 export const approvePlan = (id, hash, specHash) =>
@@ -74,7 +74,8 @@ export const approvePlan = (id, hash, specHash) =>
 export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {}, (response) => response.blob());
 
 // publishPlan creates the issues of the plan with that hash in the repo, which can take minutes,
-// or only says what it would create. It returns the lists, the repo and whether it is public.
+// or only says what it would create. It returns the lists, the repo, whether it is public, and a warning if no factory
+// gets these tickets yet.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
 
 // createRepo creates the repo {owner, name, private, license} for the approved plan with that hash, after the person

@@ -60,7 +60,7 @@ func (s *Server) bringSpecification(w http.ResponseWriter, r *http.Request) {
 		writeSpecificationError(w, in.Repo, err)
 		return
 	}
-	files, err := openSpecFiles(sess)
+	files, err := s.exportFiles(sess)
 	if errors.Is(err, openspec.ErrNoRequirement) {
 		writeError(w, http.StatusUnprocessableEntity, `Word at least one acceptance criterion as "When X, Y", then approve and publish the plan again: OpenSpec needs a condition and a result.`)
 		return
