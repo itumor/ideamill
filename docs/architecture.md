@@ -10,6 +10,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- interview  one round of questions        --> llm
                                  |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
+                                 |-- settle     open questions -> recommended answers -> tickets --> llm
                                  |-- evidence   plan -> files of the repo -> quotes --> llm, tracker/github
                                  |               assumptions of the brief -> confirmed, refuted, unknown --> llm, tracker/github
                                  |-- requirements  criteria of a plan -> requirements with scenarios --> llm
@@ -53,6 +54,8 @@ model and calls nothing outside. `plan/make` also imports `readiness`, because i
 they say. `quality/review` imports `quality`, whose findings it does not repeat, and `openspec`, which makes the files that it reviews.
 `quality/loop` imports both, and `trace` and `openspec`, to judge each revision, and `interview` for the number of questions that a mode allows. It is
 a package of its own because `quality/review` imports `quality`. The package `improve` is another thing: it makes proposals for the backlog.
+`settle` imports `interview` for the words that show what only a person decides, `plan/make` to change the tickets, `readiness` for their limits and
+`quality` to compare texts.
 `quality/compare` imports only `session` and `plan`: it compares what was stored and judges nothing anew.
 `watch` also imports `improve`. What it needs of the server, such as publishing, it gets as functions.
 
@@ -65,6 +68,7 @@ the order in which they run:
 |---|---|---|
 | Interview | `interview` | `brief`, `statements`, `proposal`, `questions` |
 | Plan | `plan/make`, checked by `plan` and `readiness` | `plan` |
+| Open questions | `settle`, again after the improvement | `settled`, changed tickets in `plan`, assumptions in `brief` |
 | Reading | `evidence` | `code`, `checks` |
 | Requirements | `requirements` | `specs` |
 | Design | `design` | `design` in `specs`, `design_code` |
@@ -82,6 +86,7 @@ func (s *Server) repoStep(caller context.Context, id, repo string) (*session.Ses
 func (s *Server) evidenceStep(caller context.Context, id, shown string, allow *bool) (*session.Session, error)
 func (s *Server) assumptionsStep(caller context.Context, id, shown string) (*session.Session, error)
 func (s *Server) planStep(caller context.Context, id string) (*session.Session, error)
+func (s *Server) settleStep(caller context.Context, id string, given []questionEntry, leave map[string]bool) (*session.Session, settledReport, error)
 func (s *Server) specStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error)
 func (s *Server) designStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error)
 func (s *Server) reviewStep(caller context.Context, id, hash string) (*session.Session, error)
@@ -132,6 +137,9 @@ gets the steps as functions, so its tests need no model and no server. `internal
   because that step asks only for criteria without one or with a plain one.
 - **A run that is `ready` or `dropped`** does not go on: 409 says so, and nothing changes.
 - **At most two runs** work at the same time in all sessions together.
+- **Open questions** have no step of their own in the run: `plan` and `improve` settle them, see [Settling the open questions](#settling-the-open-questions). If that
+  fails, the questions stay open and the sentence of the step says it; the run goes on. What `plan` left to the person is not put to the model again by `improve`.
+  If an answer changes a ticket in `improve`, `specStep` words what is new and `reviewStep` reviews the result.
 - **Nothing is approved or published**, and the run never allows the code of a private repo: only what the person allowed before counts.
 
 The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it. `quick_inputs` has under the same key what
@@ -224,6 +232,15 @@ type Session struct {
 	QuickInputs map[string]QuickInput `json:"quick_inputs"` // latest -> what that run needs to go on; never nil
 	NoRequirement map[string]NoRequirement `json:"no_requirement"` // S4 -> why that decision needs no requirement; never nil
 	QuickText map[string]string    `json:"quick_text"` // latest -> what the person typed for that run; never nil
+	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
+}
+
+// Settled is the answer to a question that the plan or improving had left open, see "Settling the open questions".
+type Settled struct {
+	Question string `json:"question"` // in plain words
+	Answer   string `json:"answer"`
+	By       string `json:"by"`     // person, ideamill
+	Reason   string `json:"reason"` // can be empty if a person answered
 }
 
 // NoRequirement belongs to a decision that is not about what the program does, see "Writing the requirements".
@@ -738,8 +755,8 @@ The model gets it as data in `mode`, and `interview` checks the rules in Go. An 
   refused, because of its `topic` or of a short list of words in Go. `assisted` asks instead, `autonomous` writes it into `open_points`.
   The list is a second net: it has English and some German words, and cannot find everything.
 - **Open points** are stored in `brief.risks` with "Open point: " in front, which only Go writes: after a round, for a refuted assumption, and when a specification is improved. `Brief.OpenPoints()` returns them.
-  One that is also a decision or an assumption is refused. Each stays, in every mode, until an entry in `settled` quotes the new
-  message of the person. In `autonomous` a contradiction names an open point instead of a question.
+  One that is also a decision or an assumption is refused. Each stays in the interview, in every mode, until an entry in `settled` of its answer
+  quotes the new message of the person. Outside of the interview [settling](#settling-the-open-questions) can take one away. In `autonomous` a contradiction names an open point instead of a question.
 - No mode publishes without an approval.
 
 ### The proposal
@@ -766,6 +783,36 @@ decided against. An answer of the interview may have these parts in `proposal`; 
 - **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It does not block the plan; without a success criterion no ticket is released.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
+
+## Settling the open questions
+
+```go
+package settle
+
+func Collect(sess *session.Session) []Open
+func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session, open []Open) ([]Proposal, error)
+func Write(ctx context.Context, provider llm.Provider, sess *session.Session, answers []Answer) (plan.Plan, error)
+func Close(v *session.Session, answers []Answer)
+```
+
+One open question closes the gate for all tickets, so `settleStep` puts each one to the person or settles it with a recommendation.
+
+- **What is collected.** The questions in `open` of the tickets, those that improving added to `questions`, and the open points that improving added to the
+  brief. Improving is known by `asked` of the revisions. It also notes there what the interview had left open before, so an open point whose statement has a
+  message of the person is one of the interview. Texts that differ only in case, spaces and signs around words are one question with one `id`.
+- **The model is asked once** for all of them, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and returns
+  for each question whether it is `small` or for the `person`, the question in plain words, a recommended answer and the reason. A number such as R14 or a name such
+  as in_scope goes back once, unless the person used it.
+- **For the person** is what the model calls so or does not sort, what the interview asked or left open, and what has a word about money, law, personal data
+  or access in the question or the answer. `interview.ForPerson` has these words.
+- **In `autonomous`** the small ones are settled with the recommended answer. The others stay open. **In `guided` and `assisted`** nothing is settled by itself.
+- **Writing.** `makeplan.InstructFully` changes the tickets, and `plan.Apply` applies the changes. In each ticket that has the question the entry leaves `open`, and the
+  answer stands word for word in `build` or `acceptance`. The answer to a question that no ticket has stands in at least one ticket. Go refuses a lost
+  criterion, lost words in `build` or `tests`, another change of a ticket, and more than 7 things to build or 10 criteria, unless the ticket had as many before.
+  The reasons go back once.
+- **All or nothing.** If the answers cannot be written, the plan and the brief stay, no answer is stored, and the questions stay open.
+- **What is stored.** The question leaves the interview and the brief too, and `settled` has the answer and who gave it. One of Ideamill also becomes an assumption of the
+  brief with " Why: " and the reason. The specification moves with the plan, and the approval goes back.
 
 ## Reading a repo
 
@@ -1664,7 +1711,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic", "demo": true}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine; `demo` is missing unless this is `ideamill demo` |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}`. An entry of the list has `quick_state`, the state of the newest run as `GET .../quick` says it, if there was one |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
-| `GET /api/sessions/{id}/step` | `{running, name, began, problem}`: what works for this session now. `name` is `interview`, `plan`, `code`, `assumptions`, `requirements`, `design`, `review` or `improve` for a step of the page, `quick` for a run through all steps, `feedback`, or `changes` for those of the plan; it is empty if nothing runs. `began` is missing then. `problem` is the sentence of the last step if it ended with an error, or without all of its work, and nobody received the answer. It is said once and is missing otherwise. 404 without the session |
+| `GET /api/sessions/{id}/step` | `{running, name, began, problem}`: what works for this session now. `name` is `interview`, `plan`, `code`, `assumptions`, `requirements`, `design`, `review` or `improve` for a step of the page, `quick` for a run through all steps, `settle` for the open questions, `feedback`, or `changes` for those of the plan; it is empty if nothing runs. `began` is missing then. `problem` is the sentence of the last step if it ended with an error, or without all of its work, and nobody received the answer. It is said once and is missing otherwise. 404 without the session |
 | `POST /api/sessions/{id}/step/stop` | ends the step of the page that runs. Nothing of it is stored, except for improving, which stores its best revision so far; the call that started the step answers 409 then, and that of improving as always. `quick` has a route of its own, and `feedback` and `changes` end with their request: this one leaves them alone. Returns the same as `GET` but no `problem`, also if nothing runs, and can still say `running` until the step has ended. 404 without the session |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while the model works for this session, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
@@ -1676,6 +1723,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` in one line. 503 with the command that starts a server if none answers |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while the model works for this session, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes, left_out}`: proposals for the plan with that hash, and `{wish, why}` for each part of the instruction that was not done. `left_out` is never null. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
+| `POST /api/sessions/{id}/settle` | `{answers}`, optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. Sending `questions` back as they came takes all recommendations. What stays open then has no recommendation, because no model is asked for it. 400 for an empty, doubled or too long answer (500 characters), 404 without a plan, 409 if one of the questions is not open any more, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them change nothing. See above |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
