@@ -116,6 +116,18 @@ type Session struct {
 	// Reviews has what the independent reviewer found, by the spec_sha256 of the specification that it looked at. Only
 	// the one of PresentReview counts. Like Quotes the map is never nil once a session was created, written or read.
 	Reviews map[string]Review `json:"reviews"`
+
+	// Revisions has the best specification of each run of improving, by its spec_sha256; the newest 20 stay. Like Quotes
+	// the map is never nil once a session was created, written or read.
+	Revisions map[string]Revision `json:"revisions"`
+
+	// Reports has how good the specification was before and after each run of improving, by Report.Key; the newest 40 stay.
+	// Like Quotes the map is never nil once a session was created, written or read.
+	Reports map[string]Report `json:"reports"`
+
+	// DesignEdits has the texts that a person gave an entry of the technical design, by the entry, see NoteDesign. An entry
+	// of the design with other words is not theirs. Like Quotes the map is never nil once a session was created, written or read.
+	DesignEdits map[string][]string `json:"design_edits"`
 }
 
 // TakenOut is why a person took a requirement out, and the criteria that it carried then.
@@ -332,7 +344,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out and reviews into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports and edits of the design into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -385,11 +397,20 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Reviews == nil {
 		s.Reviews = map[string]Review{}
 	}
+	if s.Revisions == nil {
+		s.Revisions = map[string]Revision{}
+	}
+	if s.Reports == nil {
+		s.Reports = map[string]Report{}
+	}
+	if s.DesignEdits == nil {
+		s.DesignEdits = map[string][]string{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out and reviews into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports and edits of the design into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -439,6 +460,15 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Reviews == nil {
 		s.Reviews = map[string]Review{}
+	}
+	if s.Revisions == nil {
+		s.Revisions = map[string]Revision{}
+	}
+	if s.Reports == nil {
+		s.Reports = map[string]Report{}
+	}
+	if s.DesignEdits == nil {
+		s.DesignEdits = map[string][]string{}
 	}
 	return nil
 }
@@ -518,7 +548,7 @@ type Question struct {
 }
 
 // OpenPointMark starts an entry of Brief.Risks that is an open point: something that only a
-// person can decide and that nobody has decided yet. Only the interview and the check of the assumptions write it. The page
+// person can decide and that nobody has decided yet. Only the interview, the check of the assumptions and improving a specification write it. The page
 // knows it too.
 const OpenPointMark = "Open point: "
 

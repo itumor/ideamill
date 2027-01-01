@@ -128,6 +128,9 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Checks:         map[string]Check{},
 		TakenOut:       map[string]TakenOut{},
 		Reviews:        map[string]Review{},
+		Revisions:      map[string]Revision{},
+		Reports:        map[string]Report{},
+		DesignEdits:    map[string][]string{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err
@@ -265,6 +268,8 @@ func (s *Store) write(sess *Session) (err error) {
 	}()
 	sess.NumberStatements(NoMessage, nil)
 	sess.forget(func(p Proof) bool { return p.Repo != sess.Repo }) // the code of another repo proves nothing here
+	sess.keepNewestRevisions()
+	sess.keepNewestReports()
 	data, err := json.MarshalIndent(sess, "", "  ")
 	if err != nil {
 		return err

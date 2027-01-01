@@ -1,0 +1,407 @@
+{
+  "name": "weather-station",
+  "kind": "several-components",
+  "brief": {
+    "problem": "The weather station on the school roof shows its values only on its own display.",
+    "users": "Pupils and teachers of a school.",
+    "outcome": "A pupil reads the present temperature on a page, and it is at most 10 minutes old.",
+    "in_scope": [
+      "The station sends its values",
+      "A server keeps the values",
+      "A page shows the newest value and the last day"
+    ],
+    "out_of_scope": [
+      "Forecasts",
+      "More than one station"
+    ],
+    "constraints": [
+      "The station is often without a network for some hours"
+    ],
+    "decisions": [
+      {
+        "what": "The station sends one value each 5 minutes.",
+        "why": "The battery lasts a school year with that."
+      }
+    ],
+    "assumptions": [],
+    "risks": [
+      "The clock of the station can be wrong."
+    ],
+    "terms": [
+      {
+        "name": "value",
+        "meaning": "A temperature with the time at which it was measured"
+      }
+    ]
+  },
+  "expect": [
+    [
+      "station",
+      "5 minutes"
+    ],
+    [
+      "network",
+      "later"
+    ],
+    [
+      "same value",
+      "once"
+    ],
+    [
+      "older than 10 minutes"
+    ]
+  ],
+  "forbid": [
+    [
+      "forecast"
+    ],
+    [
+      "second station"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "The station sends its values to a server, which keeps them for a page.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "The temperature on the roof can be read in every classroom."
+        }
+      ],
+      "epics": [
+        {
+          "key": "station",
+          "title": "Station sends values",
+          "goal": "The station on the roof gives away every value that it measures.",
+          "milestone": "first",
+          "covers": [
+            "The station sends its values"
+          ]
+        },
+        {
+          "key": "value-server",
+          "title": "Server keeps values",
+          "goal": "Every value of the station is kept once and can be asked for.",
+          "milestone": "first",
+          "covers": [
+            "A server keeps the values"
+          ]
+        },
+        {
+          "key": "roof-page",
+          "title": "Page with the temperature",
+          "goal": "Pupils read the temperature on the roof in the classroom.",
+          "milestone": "first",
+          "covers": [
+            "A page shows the newest value and the last day"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "send-values",
+          "epic": "station",
+          "title": "Send each value",
+          "goal": "The values of the station arrive at the server.",
+          "build": [
+            "Sender with a timer",
+            "Memory for 48 hours without a network"
+          ],
+          "acceptance": [
+            "With a network, the station sends 1 value each 5 minutes.",
+            "After 3 hours without a network, the station sends the 36 missed values."
+          ],
+          "tests": [
+            "Test on a bench with a network that can be cut"
+          ],
+          "not_in": [
+            "Other sensors"
+          ],
+          "after": [
+            "keep-values"
+          ],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "The station sends its values"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "keep-values",
+          "epic": "value-server",
+          "title": "Keep and give values",
+          "goal": "A program can ask for the values of a day.",
+          "build": [
+            "Endpoint that takes values",
+            "Endpoint that gives the values of a day"
+          ],
+          "acceptance": [
+            "When the same value arrives 2 times, it is stored once.",
+            "A request without the key of the station gets HTTP 401 and stores 0 values.",
+            "The endpoint for a day gives all values of this day, the oldest first."
+          ],
+          "tests": [
+            "Test of both endpoints"
+          ],
+          "not_in": [
+            "Values of other stations"
+          ],
+          "after": [],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "A server keeps the values"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "show-temperature",
+          "epic": "roof-page",
+          "title": "Newest value and the last day",
+          "goal": "A pupil reads the present temperature on a page.",
+          "build": [
+            "Large number with its time",
+            "Curve of the last 24 hours"
+          ],
+          "acceptance": [
+            "The page shows the newest value with its time.",
+            "The page shows a curve of the last 24 hours.",
+            "When the newest value is older than 10 minutes, the page shows \"No new value since\" with the time."
+          ],
+          "tests": [
+            "Test of the page with a fake server"
+          ],
+          "not_in": [
+            "Forecasts"
+          ],
+          "after": [
+            "keep-values"
+          ],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "A page shows the newest value and the last day"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Values leave the station",
+          "kind": "functional",
+          "text": "The station SHALL send every value, also one that was measured without a network.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "With a network",
+              "given": [
+                "there is a network"
+              ],
+              "when": [
+                "5 minutes go by"
+              ],
+              "then": [
+                "the station sends 1 value"
+              ],
+              "of": [
+                {
+                  "ticket": "send-values",
+                  "text": "With a network, the station sends 1 value each 5 minutes."
+                }
+              ],
+              "test": "A test on the bench counts the values."
+            },
+            {
+              "name": "Network comes back",
+              "given": [
+                "there was no network for 3 hours"
+              ],
+              "when": [
+                "the network is back"
+              ],
+              "then": [
+                "the station sends the 36 missed values later"
+              ],
+              "of": [
+                {
+                  "ticket": "send-values",
+                  "text": "After 3 hours without a network, the station sends the 36 missed values."
+                }
+              ],
+              "test": "A test on the bench cuts the network and counts the values."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "send-values",
+          "size": "small"
+        }
+      ]
+    },
+    {
+      "requirements": [
+        {
+          "name": "Each value once",
+          "kind": "functional",
+          "text": "The server SHALL keep each value once and give the values of a day in order.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Value arrives again",
+              "given": [
+                "a value is stored"
+              ],
+              "when": [
+                "the same value arrives again"
+              ],
+              "then": [
+                "it is stored once"
+              ],
+              "of": [
+                {
+                  "ticket": "keep-values",
+                  "text": "When the same value arrives 2 times, it is stored once."
+                }
+              ],
+              "test": "A test sends a value twice and counts."
+            },
+            {
+              "name": "Values of a day",
+              "given": [
+                "there are values of 2 days"
+              ],
+              "when": [
+                "a program asks for one day"
+              ],
+              "then": [
+                "it gets all values of this day",
+                "the oldest value is the first"
+              ],
+              "of": [
+                {
+                  "ticket": "keep-values",
+                  "text": "The endpoint for a day gives all values of this day, the oldest first."
+                }
+              ],
+              "test": "A test stores values of 2 days and asks for one."
+            }
+          ]
+        },
+        {
+          "name": "Only the station writes",
+          "kind": "security",
+          "text": "The server SHALL refuse values without the key of the station.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "No key",
+              "given": [],
+              "when": [
+                "a value arrives without the key"
+              ],
+              "then": [
+                "the answer is HTTP 401",
+                "0 values are stored"
+              ],
+              "of": [
+                {
+                  "ticket": "keep-values",
+                  "text": "A request without the key of the station gets HTTP 401 and stores 0 values."
+                }
+              ],
+              "test": "A test sends a value without the key."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "keep-values",
+          "size": "small"
+        }
+      ]
+    },
+    {
+      "requirements": [
+        {
+          "name": "Present temperature",
+          "kind": "functional",
+          "text": "The page SHALL show the newest value and the last 24 hours.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Station works",
+              "given": [
+                "the newest value is 4 minutes old"
+              ],
+              "when": [
+                "a pupil opens the page"
+              ],
+              "then": [
+                "the newest value is shown with its time",
+                "a curve of the last 24 hours is shown"
+              ],
+              "of": [
+                {
+                  "ticket": "show-temperature",
+                  "text": "The page shows the newest value with its time."
+                },
+                {
+                  "ticket": "show-temperature",
+                  "text": "The page shows a curve of the last 24 hours."
+                }
+              ],
+              "test": "A test opens the page with a fake server."
+            },
+            {
+              "name": "Station is silent",
+              "given": [
+                "the newest value is older than 10 minutes"
+              ],
+              "when": [
+                "a pupil opens the page"
+              ],
+              "then": [
+                "the page shows \"No new value since\" with the time"
+              ],
+              "of": [
+                {
+                  "ticket": "show-temperature",
+                  "text": "When the newest value is older than 10 minutes, the page shows \"No new value since\" with the time."
+                }
+              ],
+              "test": "A test opens the page with an old value."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "show-temperature",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

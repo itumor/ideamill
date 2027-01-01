@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -26,16 +28,48 @@ var errOtherRepo = errors.New("the session has another repo")
 
 func init() {
 	register(func(s *Server) {
-		s.openPublisher = func() (*github.Client, error) { return github.NewFromEnv() }
+		s.openPublisher = func() (*github.Client, error) {
+			if s.cfg.GitHubURL != "" {
+				return github.New(standInToken, standInOptions(s.cfg)...)
+			}
+			return github.NewFromEnv()
+		}
 		s.handle("POST /api/sessions/{id}/publish", s.publishPlan)
 	})
 }
+
+// standInToken goes to the stand-in for GitHub in place of the token of the person, which must not leave for it.
+const standInToken = "made-up-token"
+
+// standInOptions lead a client to the stand-in of Config.GitHubURL. It has no limit for writes, so there is no pause.
+func standInOptions(cfg Config) []github.Option {
+	return []github.Option{github.WithBaseURL(cfg.GitHubURL), github.WithWritePause(0)}
+}
+
+// checkStandIn accepts only plain http to a loopback IP. A name could lead to another machine.
+func checkStandIn(address string) error {
+	if address == "" {
+		return nil
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
+		return errStandIn
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err != nil || !ip.Unmap().IsLoopback() {
+		return errStandIn
+	}
+	return nil
+}
+
+var errStandIn = errors.New("the address of the stand-in for GitHub must look like http://127.0.0.1:8481")
 
 // publishReport is what was done, or what a dry run would do, and who can read it.
 type publishReport struct {
 	tracker.Result
 	Repo   string `json:"repo"`
 	Public bool   `json:"public"` // everybody can read the issues
+
+	Warning string `json:"warning,omitempty"` // why no factory gets these tickets yet
 }
 
 // publishPlan publishes the plan with the hash and to the repo that the page showed. Nothing
@@ -94,6 +128,7 @@ func (s *Server) publishPlan(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
 	report, err := publishExactly(ctx, client, store, id, in.Hash, in.Repo, *in.DryRun, nil)
+	report.Warning = s.publishWarning(sess)
 	if err != nil {
 		if r.Context().Err() == nil {
 			log.Printf("session %s: %v", id, err)

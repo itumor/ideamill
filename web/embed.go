@@ -6,6 +6,40 @@ import "embed"
 
 // Files are the files that the browser may load, with index.html at the top.
 // The modules are named one by one, because *.mjs would also serve the tests.
+// A new module gets a line of its own at its place in the alphabet, so that two
+// changes that each add a module do not touch the same line.
 //
-//go:embed *.html *.css *.svg app.mjs backlog.mjs code.mjs conversation.mjs design.mjs doubles.mjs feedback.mjs interview.mjs lessons.mjs newrepo.mjs notes.mjs plan.mjs planchanges.mjs progress.mjs publish.mjs quality.mjs recorder.mjs release.mjs repo.mjs requirements.mjs sessions.mjs specification.mjs trace.mjs voice.mjs watch.mjs wav.mjs words.mjs worklet.mjs writespec.mjs
+//go:embed *.html
+//go:embed *.css
+//go:embed *.svg
+//go:embed app.mjs
+//go:embed backlog.mjs
+//go:embed code.mjs
+//go:embed conversation.mjs
+//go:embed design.mjs
+//go:embed doubles.mjs
+//go:embed feedback.mjs
+//go:embed interview.mjs
+//go:embed lessons.mjs
+//go:embed newrepo.mjs
+//go:embed notes.mjs
+//go:embed plan.mjs
+//go:embed planchanges.mjs
+//go:embed progress.mjs
+//go:embed publish.mjs
+//go:embed quality.mjs
+//go:embed recorder.mjs
+//go:embed release.mjs
+//go:embed repo.mjs
+//go:embed requirements.mjs
+//go:embed revisions.mjs
+//go:embed sessions.mjs
+//go:embed specification.mjs
+//go:embed trace.mjs
+//go:embed voice.mjs
+//go:embed watch.mjs
+//go:embed wav.mjs
+//go:embed words.mjs
+//go:embed worklet.mjs
+//go:embed writespec.mjs
 var Files embed.FS

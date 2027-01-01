@@ -15,8 +15,10 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- design     plan with requirements -> technical design --> llm
                                  |-- readiness  score of a ticket, rule for success criteria, no model
                                  |-- trace      statement -> requirement -> ticket, test, issue; gaps, no model
-                                 |-- quality    score of the whole specification with reasons, no model
+                                 |-- quality    score of the whole specification with reasons, mandatory checks for a release, no model
                                  |-- quality/review  finished specification -> gaps and contradictions with quotes --> llm
+                                 |-- quality/loop    check, review, improve, check again; keeps the best specification --> llm
+                                 |-- quality/compare   two revisions -> points, findings and requirements that are different, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -30,14 +32,49 @@ browser (web/) --HTTP, JSON--> internal/server
 
 `internal/bench` measures the specifications for `ideamill bench`, see [benchmark.md](benchmark.md). It runs `interview`, `plan/make`,
 `requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
-`server.ProviderFor` and passes it on.
+`server.ProviderFor` and passes it on. For the planted defects it also uses `quality`, `quality/review`, `plan` and `evidence`, the last one with
+a reader that has only the files of an invented repo.
+Its test `way_test.go` goes further than the command, see [From an idea to a ready specification](#from-an-idea-to-a-ready-specification), so only the
+test imports `design`, `quality/loop`, `trace`, `tracker` and `demo` too.
 
-`internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+`internal/demo` has what `ideamill demo` and the test of the whole way share: a GitHub with one repo that lives in memory behind a server on
+`127.0.0.1`, the recorded answers of the model in `answers.json`, and a prepared session, which it makes with the first answer. It imports
+`interview` and never `server`: `cmd/ideamill/demo.go` connects them. The answers stand in the order of the buttons, and every quote in
+them is from `idea.txt`, the first message, so they fit whatever the person answers. A change of what a step asks the model needs new answers.
+
+`internal/e2e` has only that test. It starts `server.Run` with these answers, the GitHub in memory and a stand-in for whisper, and goes from a
+recording to released tickets. It checks the issues, links and labels, and that `factory` came last.
+
+`internal/server` may import the other packages. Apart from `doctor`, `bench` and `demo`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
 `lessons` imports it to compare the scores of tickets. `quality` imports `readiness`, `trace` and `openspec`, because it makes findings from what
 they say. `quality/review` imports `quality`, whose findings it does not repeat, and `openspec`, which makes the files that it reviews.
+`quality/loop` imports both, and `trace` and `openspec`, to judge each revision, and `interview` for the number of questions that a mode allows. It is
+a package of its own because `quality/review` imports `quality`. The package `improve` is another thing: it makes proposals for the backlog.
+`quality/compare` imports only `session` and `plan`: it compares what was stored and judges nothing anew.
 `watch` also imports `improve`. What it needs of the server, such as publishing, it gets as functions.
+
+## From an idea to a ready specification
+
+[specification.md](specification.md) explains the way, the score, the gate and the numbers in simple words. These are the parts behind it, in
+the order in which they run:
+
+| Step | Package | Leaves in the session |
+|---|---|---|
+| Interview | `interview` | `brief`, `statements`, `proposal`, `questions` |
+| Plan | `plan/make`, checked by `plan` and `readiness` | `plan` |
+| Reading | `evidence` | `code`, `checks` |
+| Requirements | `requirements` | `specs` |
+| Design | `design` | `design` in `specs`, `design_code` |
+| Review | `quality/review` | `reviews` |
+| Improvement | `quality/loop` | the best of `plan` and `specs`, `revisions`, `reports`, new `questions` |
+| Trace, score, gate | `trace`, `quality` | nothing: they are computed at each look |
+| Files and issues | `openspec`, `tracker` | `specifications`, `issues` |
+
+`internal/bench/way_test.go` proves that they keep the promise together. It takes each case of the benchmark through all of them, with recorded
+answers and the GitHub of `internal/demo`. What a case needs beyond the benchmark stands in `internal/bench/way/<case>.json`. A change of what a step asks
+the model can need new answers there.
 
 ## Stages of a session
 
@@ -91,6 +128,9 @@ type Session struct {
 	Checks    map[string]Check     `json:"checks"`   // S1 -> what the code says about that technical assumption; never nil
 	TakenOut  map[string]TakenOut  `json:"taken_out"` // R1 -> why a person took that requirement out; never nil
 	Reviews   map[string]Review    `json:"reviews"`  // spec_sha256 -> what the independent reviewer found in that specification; never nil
+	Revisions map[string]Revision  `json:"revisions"` // spec_sha256 -> the best specification of one run of improving, the newest 20; never nil
+	Reports   map[string]Report    `json:"reports"`  // hash over plan_sha256 and spec_sha256 -> how good that revision was, the newest 40; never nil
+	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
 }
 
 // Review counts only for the present plan with its present specification, see "Another look at the specification".
@@ -104,6 +144,21 @@ type ReviewFinding struct { // JSON: small letters; against and asks are left ou
 	Quote, Against            string // word for word; the second one only of a contradiction or a double
 	Wrong, Write              string
 	Asks                      string // a question that only the person can decide
+}
+
+// Revision is what one run of improving ended with, see "Improving a specification".
+type Revision struct {
+	Time   time.Time      `json:"time"`
+	Plan   string         `json:"plan_sha256"`
+	Spec   plan.Spec      `json:"spec"`
+	Report RevisionReport `json:"report"` // score, threshold, and failed: the names of the mandatory checks that failed
+	Stop   string         `json:"stop"`   // passed, limit, no_gain, questions, stopped, failed
+	Rounds int            `json:"rounds"` // improvements that were tried
+	Calls  int            `json:"calls"`  // of the model
+	Asked  []Asked        `json:"asked"`  // text, place, quote and about (what was wrong) of every question that improving ever asked in this session
+	Open   int            `json:"open"`   // how many of them nobody had answered then
+
+	Answered bool `json:"answered"` // the run was stopped before a review looked at an answer, so the next one has to
 }
 
 // TakenOut has the criteria that the requirement carried then. Its number is never given again.
@@ -550,7 +605,7 @@ The model gets it as data in `mode`, and `interview` checks the rules in Go. An 
 - **What only a person decides** is money, law, personal data and access. In `assisted` and `autonomous` an assumption about them is
   refused, because of its `topic` or of a short list of words in Go. `assisted` asks instead, `autonomous` writes it into `open_points`.
   The list is a second net: it has English and some German words, and cannot find everything.
-- **Open points** are stored in `brief.risks` with "Open point: " in front, which only Go writes. `Brief.OpenPoints()` returns them.
+- **Open points** are stored in `brief.risks` with "Open point: " in front, which only Go writes: after a round, for a refuted assumption, and when a specification is improved. `Brief.OpenPoints()` returns them.
   One that is also a decision or an assumption is refused. Each stays, in every mode, until an entry in `settled` quotes the new
   message of the person. In `autonomous` a contradiction names an open point instead of a question.
 - No mode publishes without an approval.
@@ -572,7 +627,7 @@ decided against. An answer of the interview may have these parts in `proposal`; 
 - **One question.** A question names in `asks_for` the parts that it asks for. Two such questions in a round are refused, and so is one
   for a part that has an entry. The question counts in the limit of the mode. That it comes once in the whole talk is a rule of the
   prompt only. In `autonomous` a `ready` answer with a `proposal` must leave no part empty.
-- **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It blocks nothing.
+- **What is missing** is named by `Session.MissingProposal()`, and by the page below the brief with the same rule. It does not block the plan; without a success criterion no ticket is released.
 
 Prompts are Markdown files in the package that uses them, embedded with `go:embed`.
 
@@ -687,7 +742,8 @@ their requirements in `existing`, and says in `change` what happens to one of th
 
 The button "Write the specification" below the plan runs the list `steps` of `web/writespec.mjs` and says which step runs: first "read the
 code", unless there is nothing to read or it was read already, then "assumptions", unless the brief has none, then "requirements", then
-"technical design", and last "another look at the whole", see [below](#another-look-at-the-specification). After a problem in one of the first two
+"technical design", then "another look at the whole", see [below](#another-look-at-the-specification), and last "improve the specification", see
+[below](#improving-a-specification), which stands behind `steps` in the list of `startWriteSpec`. After a problem in one of the first two
 the next step still runs; an error in the requirements ends the list. A later part is one more entry in the list.
 
 ## Correcting the requirements
@@ -750,7 +806,7 @@ func Of(sess *session.Session) Trace // links, gaps, needed, covered
 ```
 
 `Of` in `internal/trace` follows each statement: `from` of a requirement, its scenarios, `of` and `test` of a scenario, and the issue of the ticket. It asks no
-model, stores nothing and blocks nothing. Without a plan or its specification both lists are empty.
+model and stores nothing. `quality.Ready` refuses a release because of a critical gap, see below. Without a plan or its specification both lists are empty.
 
 - **A link** has `statement`, `requirement`, `scenario`, `ticket`, `test` and `issue`, and is one path as far as it goes; what is missing is
   empty. A requirement without a known statement and a ticket that no scenario names have links of their own.
@@ -777,6 +833,8 @@ package quality
 
 func Load(path string) (Rubric, error) // the embedded rubric for an empty path
 func Check(input Input, rubric Rubric, findings []Finding) Report
+func Ready(sess *session.Session, rubric *Rubric) []Reason // every reason against a release, as place and text
+func MandatoryChecks(sess *session.Session, rubric *Rubric) []Mandatory // name, text, ok, reasons
 
 type Input struct{ Session *session.Session } // its present plan with the specification of that plan
 
@@ -792,11 +850,11 @@ type Report struct { // JSON: small letters
 	Score, Threshold int
 	Categories       []Category // name, points, of, counted
 	Findings         []Finding  // the worst first
-	Failed           []string   // what is wrong according to each mandatory check that failed: the blockers
+	Failed           []string   // what is wrong according to each blocker
 }
 ```
 
-`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model, stores nothing and blocks nothing. `findings` are further
+`Check` in `internal/quality` scores the whole from 0 to 100. It asks no model and stores nothing. `findings` are further
 ones beside those that Go makes, which are those of the [review](#another-look-at-the-specification); their `Lost` is ignored, so no number of a model counts. The score of a single ticket is that of
 `readiness` and stays apart.
 
@@ -807,7 +865,7 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
   and in Jira.
 - **The rubric** is `internal/quality/rubric.json`, or the file of `--rubric`. `points` has the points of each category, together 100, and one
   that is left out has none. `deductions` has a whole number or `"all"` for each severity: `blocker` `"all"`, `major` 4, `minor` 1.
-  `threshold` is 90; the page only says whether the score reaches it.
+  `threshold` is 90; below it no ticket is released.
 
 | Category | Points | Findings from Go |
 |---|---|---|
@@ -827,7 +885,35 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
 - **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point is not counted again in the
   tickets that repeat it, and a refuted assumption not again as the question that it became.
 
-The page shows score, categories and findings below the coverage, in the order of the server.
+The page shows score, mandatory checks, categories and findings below the coverage, in the order of the server.
+
+### Mandatory checks
+
+`quality.Ready` decides whether a factory may get tickets of the plan. The score is one of its checks and never outweighs another one, and there
+is no switch to go around it. It asks no model and stores nothing.
+
+| Check | Fails if |
+|---|---|
+| `specification` | the plan has no specification. `score`, `requirements`, `scenarios`, `trace` and `files` are left out then |
+| `score` | the score, with the findings of the present review as in `GET /quality`, is below the threshold, or there is no rubric that can be used |
+| `requirements` | a critical requirement has no text or no scenario, or the trace has the gap `not_specified`, critical or not. One that is removed needs no text, but a scenario that leads to its ticket |
+| `scenarios` | a scenario of a critical requirement has no `when`, `then` or `test`, or is plain. Steps that stay as they stand in the repo count |
+| `success` | there is no success criterion. "There is none" is no criterion |
+| `open` | a question of the interview, an open point of the brief or a question in `open` of a ticket is left |
+| `assumptions` | a critical assumption is refuted or unknown. One that was not compared with the code is unknown, and critical if a critical requirement or a ticket of high risk rests on it |
+| `trace` | there is another critical gap. A scenario of a changed requirement that stays with its name and steps as it stands in the repo needs no criterion, a new or changed one does |
+| `plan` | `plan.Check` finds a problem, so the order of the tickets is not sure |
+| `files` | no OpenSpec files can be made that pass their check |
+
+A requirement is critical as in the trace: it is called so, or rests on the outcome or a decision. A blocker of the score is not a mandatory
+check by itself: it stops a release through the score or through one of these checks.
+
+- **`server.Run` always turns the gate on.** A server that a test makes with `newServer` is without it, because older tests release plans
+  without a specification.
+- **Publishing** without a ready specification stays possible. The answer has a `warning` with the reasons, and the page shows it.
+- **A draft** can be exported, see [OpenSpec files](#openspec-files).
+- **The page** shows each check with yes or no and a link that scrolls to the place. It does not change the address, because the part behind the
+  `#` opens sessions.
 
 ### Another look at the specification
 
@@ -838,7 +924,7 @@ func Review(ctx context.Context, provider llm.Provider, sess *session.Session, k
 func ForQuality(review session.Review) []quality.Finding
 ```
 
-The last step after the design. One call of the model with rules of its own (`review.md`) looks for what Go cannot see: wishes that no
+The step after the design. One call of the model with rules of its own (`review.md`) looks for what Go cannot see: wishes that no
 requirement has, contradictions, doubles in other words, scenarios that do not test their requirement, missing failures and limits, designs
 that do not fit the evidence, and tickets that are too large. It corrects nothing and stays apart from the look at the whole in `plan/make`.
 
@@ -859,6 +945,79 @@ that do not fit the evidence, and tickets that are too large. It corrects nothin
 - **Another model** of the same provider can review, see `--review-model` under [Settings](#settings).
 
 A finding stands among the reasons for lost points: the quotes as evidence, and the question at the end of what to write.
+
+### Improving a specification
+
+```go
+package loop // internal/quality/loop
+
+func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result, error)
+```
+
+The last step behind "Write the specification", and alone behind the button "Improve the specification". It checks and reviews, stops or improves,
+and checks again, on a copy of the session. At the end the server stores the best revision in one write: plan, specification, design code, review,
+questions, an entry in `revisions`, and one or two in `reports`, see [below](#comparing-revisions). A plan or a specification that a person saved meanwhile wins, and then nothing is stored.
+Nothing is stored either if a statement was confirmed meanwhile and the result takes it out of a text in which it stood word for word:
+`loop.CheckConfirmed` compares each requirement, ticket and entry of the design. The answer is 409, and improving can be started again.
+
+| `stop` | Improving ended because |
+|---|---|
+| `passed` | the threshold is reached and no mandatory check fails |
+| `questions` | nothing is left that the model may correct: the rest is a question for the person, or stands in the brief or in a text that they corrected |
+| `limit` | `--spec-rounds` improvements were tried |
+| `no_gain` | the last improvement was not better, changed nothing, or was refused twice |
+| `stopped` | the person stopped it or left the page |
+| `failed` | the model gave no answer, or was too slow |
+
+The answer of the call says `off` if `--spec-rounds` is 0: then no model is asked and nothing is stored.
+
+- **Better** is a revision with fewer failed mandatory checks, then one with a higher score. Of two equal ones the older stays. Both are judged with the
+  same open questions.
+- **A review that is there** for the present plan and specification is used, so the step before is not repeated. It is made anew if the person answered a question
+  since, or if code of a private repo is closed now.
+- **An improvement** is one question to the model of `--model` with the findings (`improve.md`). It returns only changed requirements, entries of the design and tickets, and
+  Go copies everything else: kind, epic, risk, order, `open` and `covers` stay. It can add a requirement, a scenario or a criterion, but no ticket, and it takes nothing out.
+- **Go refuses an improvement** as a whole, and sends it back once with the reasons, if it
+  - takes a confirmed statement out of a text in which it stands word for word, or its number out of `from`,
+  - changes a requirement with `edited`, a ticket in `hand_edited`, or an entry of the design that has one of its texts in `design_edits`,
+  - loses a number, or has one that stands nowhere else; only an example in a condition or a test can have a new one,
+  - loses or rewords an acceptance criterion, loses a scenario, or leaves a criterion without a scenario,
+  - brings a problem of form that was not there before.
+- **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.
+  The older texts that still stand in a design of the session are kept, so a save that is refused takes no protection away.
+- **A question** comes from a finding with `asks`, from a finding about the brief, or from the model that improves. It has a recommendation and goes into `questions`, where at
+  most 4 (guided) or 2 (assisted) are open at once. In `autonomous` it becomes an open point of the brief. The brief changes in no other way. The model that improves does not
+  get the recommended answer, only that the question is open.
+- **Never twice.** `asked` of the newest revision has every question so far. One with the same text is not asked again, nor one at the same place that says the same in other words
+  or is about the same quote, or, as the reasons of a check have no quote, about the same finding. Two questions are different if they ask for something else (who, when, how often), name another action (read, delete), or if each names a thing that the other
+  does not while the rest is the same.
+- **After an answer** in the interview the next run makes at most one improvement. It does not begin by itself: the person presses one of the two buttons.
+  If they stop it before its review is there, this counts for the run after it.
+- **The approval** goes back only if the plan or the specification is another one now. Nothing is approved or published.
+- **Code of a private repo** that is closed is left out, with the design that rests on it and the requirements that change what the repo has.
+- **The button** "Improve the specification" shows only if the present plan has a specification; one of an earlier plan does not count. The page
+  gets the hash of the plan from `GET /readiness`. Until it has it the button can be there, and a click then says that the plan has no specification.
+- **The page** asks every 2 seconds for the round and the number of calls, and has a button that stops. It shows why the last run ended as long as the
+  specification is the same.
+
+### Comparing revisions
+
+`reports` has how good a revision was: the time, both hashes, the specification, score, threshold, failed checks, the points of each category and the
+findings. Each run of improving stores one of the revision that it started from, with its first review, and one of the best revision if the plan or the
+specification is another one then. Both are judged at the end with the same open questions. The key is a SHA-256 over `plan_sha256` and
+`spec_sha256`, because an improvement can change only a ticket. A report with a review (`reviewed`) is not replaced by one without. The newest 40 stay.
+`revisions` is something else: it has one entry for each run, with the questions that were asked, and no points of the categories. Runs of older versions
+left no reports, so the page does not list them.
+
+`compare.Reports(a, b)` in `internal/quality/compare` computes the difference from a to b without a model:
+
+- **Points**: the score and each category, before, after and the change.
+- **Findings** belong together if they have the same category and place, because a model words the same gap in another way each time. Of several at one
+  place, equal ones are paired first; only the surplus is gone or new.
+- **Requirements** belong together by their number. One with the same number and anything else different is changed, and never removed and added; `parts` names what is different.
+
+Below the quality `web/revisions.mjs` shows the points of all revisions as a table, the newest first. Opening one shows the difference to the one before.
+With one revision it says that there is nothing to compare, and a session without reports has no such section and asks for nothing.
 
 ## New repo
 
@@ -1002,10 +1161,11 @@ func Key(repo string, number int) string // KEY of an issue, see reference/proof
 
 The release is the second approval: without it no ticket gets a label that starts a factory. `ReleaseRequest` has the hash of the plan,
 the repo, the chosen keys and which tickets are `ready`; the server computes the last from `readiness`, with the sizes of the specification, as
-the page shows it. Epics are never released.
+the page shows it. `Check` in it can refuse the session: the server asks `quality.Ready` there, see [above](#mandatory-checks). Epics are never released.
 
 - **Refused before any call**, all or nothing, unless the stage is `published`, the hash is approved and belongs to the present plan, the
-  repo is the one shown and on GitHub, and every key is a ticket that is `ready`. Publishing and releasing the same session exclude each other.
+  repo is the one shown and on GitHub, no mandatory check fails, and every key is a ticket that is `ready`. `Release` asks all of this again for
+  the session that it reads itself. Publishing and releasing the same session exclude each other.
 - **`factory` is the last write for each ticket**, in a call of its own. Before it the labels are created in the repo and `after:KEY` is
   added for every key in `after`. The tickets go in the waves of `plan.Order`. A break before `factory` starts nothing.
 - **Released** is what has the label `factory`, `proofmill-review` or `proofmill-done`, or is closed. This is read from GitHub each time
@@ -1299,6 +1459,9 @@ The files of a plan with a specification:
   Behind each assumption with an entry in `checks` stands its state and the place in the code: `State: refuted (critical). Code: shop.go:3: …`.
 - **`traceability.md`** is a table with one row for each scenario: statement, requirement, scenario, ticket and test. The statements are the
   ones in `from` of the requirement; `-` stands for what is not known.
+- **A draft.** If `quality.Ready` has reasons, `openspec.Draft` puts a line below the title of `proposal.md` in the download, the pull request and
+  the new repo: that it is a DRAFT, and the failed checks. The files are checked again after that. Files of a plan without a specification stay
+  the same.
 - **`openspec.CheckSpecFiles`** is the check of these files, with the limits of `Check`. It also wants one number for each requirement,
   the steps in order and the numbers in `traceability.md`. The number does not count for the 500 characters.
 - **`openspec.SpecError`** lists what makes valid files impossible, such as a scenario without a `then`. The server answers with 422 and
@@ -1334,7 +1497,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 
 | Call | Does |
 |---|---|
-| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic"}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine |
+| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic", "demo": true}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine; `demo` is missing unless this is `ideamill demo` |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
@@ -1352,14 +1515,18 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
-| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
+| `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
+| `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |
+| `POST /api/sessions/{id}/improve/stop` | ends that call, which then stores the best revision so far and answers. Returns the same as `GET`, also if nothing runs |
+| `GET /api/sessions/{id}/revisions` | `{revisions}`: the [reports](#comparing-revisions) of the session, the newest first, each with its `hash`; an empty list if there is none. With `?a=HASH&b=HASH` the difference from a to b: `{before, after, change, categories, findings, requirements}`, where `findings` has `gone`, `new` and `still`, and `requirements` has `added`, `changed` and `removed`. It changes nothing. 400 if one of the two is missing, 404 if the session has no revision with that hash |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
-| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
-| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. `proposal.md` of a specification that is not ready says DRAFT and the failed checks. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
+| `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`, and with `warning` if the specification is not ready for a release. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 for the same reasons as `openspec.zip`; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
-| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, 409 with all reasons if a mandatory check fails, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 for the same reasons as `openspec.zip`; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `POST /api/sessions/{id}/feedback` | `{text, ticket}`, with an empty `ticket` for the whole, or `{text, answers}` with the number of the feedback whose question the text answers; runs one round, stores the words with what the model made of them and returns the session. 400 without text or with both `ticket` and `answers`; 404 if the plan has no such ticket or the session no such feedback; 409 before the session is published, if that feedback has no open question, or while the model works for this session; 502 if the model fails. An error changes nothing. See above |
@@ -1410,7 +1577,7 @@ Flags of `ideamill serve`, each with an environment variable: `--listen` (`127.0
 (empty, `IDEAMILL_LLM_URL`), `--model` (`IDEAMILL_MODEL`), `--review-model` (empty, `IDEAMILL_REVIEW_MODEL`), `--whisper`
 (`http://127.0.0.1:8178`, `IDEAMILL_WHISPER`), `--whisper-remote` (off, `IDEAMILL_WHISPER_REMOTE`), `--gitlab-url` (empty, `IDEAMILL_GITLAB_URL`), `--gitlab-ca` (empty, `IDEAMILL_GITLAB_CA`),
 `--jira-url` (empty, `IDEAMILL_JIRA_URL`), `--jira-ca` (empty, `IDEAMILL_JIRA_CA`),
-`--rubric` (empty, `IDEAMILL_RUBRIC`).
+`--rubric` (empty, `IDEAMILL_RUBRIC`), `--spec-rounds` (empty, `IDEAMILL_SPEC_ROUNDS`).
 Keys only from the environment: `IDEAMILL_GITHUB_TOKEN`, `IDEAMILL_GITLAB_TOKEN`, `IDEAMILL_JIRA_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`.
 `--llm anthropic` needs `ANTHROPIC_API_KEY` and `--model`, `--llm openai` needs `--model`; without them `serve` does not start and names
 what is missing.
@@ -1433,13 +1600,25 @@ address or a file that it cannot use. `--jira-url` and `--jira-ca` are the same 
 embedded one. It is read once at the start. `serve` does not start if the points do not add up to 100, and names the sum. It also refuses
 an unknown category or severity, a negative number, and a file in which the threshold or a deduction is missing.
 
+`--spec-rounds` is how often a run [improves](#improving-a-specification) a specification at most, from 0 to 20. Empty means 3, and 0 turns it off. `serve` does not start
+with another value.
+
 `ideamill doctor` takes the same flags. It checks model, speech, GitHub and the data folder, prints for each what to do and ends with 1 if
-one needs something. It does not check GitLab, Jira and the rubric. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
+one needs something. It does not check GitLab, Jira, the rubric and `--spec-rounds`. It always reports all four, also when `serve` would not start. It asks no paid question, creates no data folder and
 shows no key. Each call has a limit of at most 10 seconds. `claude` is only looked up in `PATH`; `anthropic` and `openai` are asked about
 their models, but only about that of `--model`. Speech that is turned off counts as fine. [container.md](container.md) describes the start with Docker Compose.
 
 `ideamill bench` takes only `--llm`, `--llm-url` and `--model` of these, and `--out`, `--case` and `--compare`. With `--llm fake` it uses the
-recorded answers of its cases and not `--model`.
+recorded answers of its cases and of its good specifications and not `--model`. With `--case` it plants no defects.
+
+`ideamill demo` takes only `--listen`, which must be `localhost` or a loopback IP, and reads no setting, key or token from the environment. It
+serves the page with a prepared idea, the recorded answers and the GitHub in memory. It stores its session in a new temporary folder (below
+`TMPDIR`, if that is set) and removes it at the end. There is no speech and no Jira, and a project on gitlab.com is refused. The answers fit
+only the prepared idea and are used up in the order of the steps; a new start brings them back. The terminal and the page say that it is a
+demo, and the page opens no link to another host.
+For this `server.Config` has two fields without a flag. `Demo` is what `GET /api/health` returns. `GitHubURL` is the address of a stand-in for
+GitHub: `server.Run` refuses everything but plain `http` to a loopback IP, and the stand-in gets a made-up token, never the one in
+`IDEAMILL_GITHUB_TOKEN`. Between two writes to it there is no pause.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.

@@ -1,0 +1,72 @@
+{
+  "proposal": {
+    "needs": [{"text": "The person who merges wants to know of a stop without looking for it"}],
+    "success": [{"text": "For 2 weeks each stop that needs a person leads to 1 message"}],
+    "depends": [{"text": "A destination that the person configures"}],
+    "impact": [{"text": "Without a destination nothing changes"}],
+    "alternatives": [{"text": "A sign in the panel", "why_not": "The person would have to open the panel"}]
+  },
+  "sources": {
+    "Message for spent tries": [3, 5, 12],
+    "Message for a waiting pull request": [3, 4, 11, 12, 14],
+    "Content of a message": [6],
+    "Token stays secret": [16],
+    "No destination": [10, 13],
+    "Destination with an error": [9, 10]
+  },
+  "files": {
+    "README.md": "# Proofmill\n\nBuilds tickets and opens pull requests. At the default level `propose` a person merges everything.\nIt calls only the destinations in its configuration.\n",
+    "config.example.json": "{\n  \"level\": \"propose\",\n  \"tries\": 5,\n  \"webhook\": {\"url\": \"\", \"token_variable\": \"PROOFMILL_WEBHOOK_TOKEN\"}\n}\n"
+  },
+  "evidence": [
+    {"files": [
+      {"path": "README.md", "reason": "It says who merges."},
+      {"path": "config.example.json", "reason": "It shows what can be configured."}
+    ]},
+    {"evidence": [
+      {"file": "config.example.json", "quote": "\"tries\": 5", "says": "A ticket has 5 tries."},
+      {"file": "README.md", "quote": "It calls only the destinations in its configuration.", "says": "No other service may be called."}
+    ]}
+  ],
+  "assumptions": [
+    {
+      "assumptions": [
+        {
+          "id": "S13", "technical": true, "state": "confirmed",
+          "evidence": [{"file": "config.example.json", "quote": "\"webhook\": {\"url\": \"\"", "says": "The configuration has a place for the address of a webhook."}],
+          "tickets": ["spent-ticket-alert"]
+        },
+        {
+          "id": "S14", "technical": true, "state": "confirmed",
+          "evidence": [{"file": "config.example.json", "quote": "\"level\": \"propose\"", "says": "The level is propose unless somebody changes it."}],
+          "tickets": ["pr-waits-alert"]
+        }
+      ],
+      "more": []
+    }
+  ],
+  "design": [
+    {
+      "parts": [
+        {"topic": "current_state", "text": "A ticket has a fixed number of tries, and only configured destinations are called.", "evidence": ["E1", "E2"]},
+        {"topic": "proposed_architecture", "text": "One sender gets a ticket key and a reason. The end of a job and the last failed try call it.", "evidence": []},
+        {"topic": "components", "text": "- Sender for the destination\n- Call at the end of a job\n- Call after the last try", "evidence": []},
+        {"topic": "contracts", "text": "The body of a message has the ticket key and one sentence, and nothing else.", "evidence": []},
+        {"topic": "security_and_privacy", "text": "The token comes from an environment variable and is never logged. No title, no diff and no code stand in a message.", "evidence": []},
+        {"topic": "failures", "text": "A message is sent after the state was stored. An error is logged without the token and changes no state.", "evidence": []},
+        {"topic": "performance_and_reliability", "text": "A call ends after 10 seconds, so a slow destination does not hold a job.", "evidence": []},
+        {"topic": "compatibility", "text": "Without a destination no call is made, and everything works as before.", "evidence": []},
+        {"topic": "rollback", "text": "Taking the address out of the configuration turns the messages off.", "evidence": []},
+        {"topic": "observability", "text": "The log says for each ticket whether its message was accepted.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The sentence is one of two fixed ones.", "why": "No text of a ticket or of the code can get into a message.", "alternatives": ["A sentence from a model, which could repeat code"], "evidence": []}
+      ],
+      "not_needed": [
+        {"topic": "data_and_states", "why": "No new state is stored: the message follows from one that is there."},
+        {"topic": "migration", "why": "No stored data changes."}
+      ]
+    }
+  ],
+  "review": [{"findings": []}]
+}

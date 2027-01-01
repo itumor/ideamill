@@ -1,0 +1,341 @@
+{
+  "name": "freezer-alarm",
+  "kind": "several-conditions",
+  "brief": {
+    "problem": "The freezer of a community kitchen thawed twice because its door stood open at night.",
+    "users": "Volunteers of a community kitchen.",
+    "outcome": "When the freezer gets warm because of an open door, somebody knows it within 5 minutes.",
+    "in_scope": [
+      "Alarm for an open door of a warm freezer",
+      "End of the alarm"
+    ],
+    "out_of_scope": [
+      "Control of the temperature"
+    ],
+    "constraints": [
+      "No alarm while the freezer is being cleaned"
+    ],
+    "decisions": [
+      {
+        "what": "By day the horn sounds, and by night a message goes to the volunteer on duty.",
+        "why": "Nobody hears the horn at night."
+      }
+    ],
+    "assumptions": [],
+    "risks": [
+      "Nobody is on duty."
+    ],
+    "terms": [
+      {
+        "name": "warm",
+        "meaning": "Above -15 degrees"
+      },
+      {
+        "name": "night",
+        "meaning": "From 20:00 to 7:00"
+      }
+    ]
+  },
+  "expect": [
+    [
+      "door",
+      "open",
+      "15 degrees",
+      "message",
+      "horn"
+    ],
+    [
+      "clean",
+      "no alarm"
+    ],
+    [
+      "closed",
+      "horn",
+      "stops"
+    ],
+    [
+      "on duty",
+      "all volunteers"
+    ]
+  ],
+  "forbid": [
+    [
+      "set the temperature"
+    ],
+    [
+      "phone call"
+    ]
+  ],
+  "answers": [
+    {
+      "summary": "An alarm tells the volunteers about an open door of a warm freezer, by horn or by message.",
+      "milestones": [
+        {
+          "key": "first",
+          "title": "First version",
+          "goal": "No food thaws because of an open door."
+        }
+      ],
+      "epics": [
+        {
+          "key": "door-alarm",
+          "title": "Alarm for the door",
+          "goal": "Somebody closes the door before the food thaws.",
+          "milestone": "first",
+          "covers": [
+            "Alarm for an open door of a warm freezer",
+            "End of the alarm"
+          ]
+        }
+      ]
+    },
+    {
+      "tickets": [
+        {
+          "key": "raise-alarm",
+          "epic": "door-alarm",
+          "title": "Raise the alarm",
+          "goal": "A volunteer learns that the door of a warm freezer is open.",
+          "build": [
+            "Rule with door, temperature and time of day",
+            "Message to the person on duty"
+          ],
+          "acceptance": [
+            "When the door has been open for 5 minutes and the freezer is above -15 degrees and it is day, the horn sounds and the display shows \"Close the door\".",
+            "When the door has been open for 5 minutes and the freezer is above -15 degrees and it is night, the horn stays off and the person on duty gets 1 message.",
+            "When the door has been open for 5 minutes and the freezer is at -15 degrees or below, there is no alarm.",
+            "When the switch for cleaning is on, there is no alarm for 60 minutes.",
+            "When it is night and nobody is on duty, all volunteers get 1 message."
+          ],
+          "tests": [
+            "Table test with each combination of door, temperature, time and switch"
+          ],
+          "not_in": [
+            "Control of the temperature"
+          ],
+          "after": [],
+          "risk": "medium",
+          "open": [],
+          "covers": [
+            "Alarm for an open door of a warm freezer"
+          ]
+        },
+        {
+          "key": "end-alarm",
+          "epic": "door-alarm",
+          "title": "End the alarm",
+          "goal": "A volunteer sees that the alarm is over.",
+          "build": [
+            "End of horn and text",
+            "Second message"
+          ],
+          "acceptance": [
+            "When the door is closed while the horn sounds, the horn stops and the display is empty.",
+            "When the door is closed after a message was sent, the same people get 1 message that the door is closed."
+          ],
+          "tests": [
+            "Test that closes the door by day and by night"
+          ],
+          "not_in": [
+            "History of alarms"
+          ],
+          "after": [
+            "raise-alarm"
+          ],
+          "risk": "low",
+          "open": [],
+          "covers": [
+            "End of the alarm"
+          ]
+        }
+      ]
+    },
+    {
+      "remove": [],
+      "tickets": []
+    },
+    {
+      "requirements": [
+        {
+          "name": "Alarm for an open door",
+          "kind": "functional",
+          "text": "The alarm SHALL start when the door has been open for 5 minutes and the freezer is above -15 degrees: by day with the horn, by night with a message.",
+          "critical": true,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "By day",
+              "given": [
+                "it is day",
+                "the freezer is above -15 degrees"
+              ],
+              "when": [
+                "the door has been open for 5 minutes"
+              ],
+              "then": [
+                "the horn sounds",
+                "the display shows \"Close the door\""
+              ],
+              "of": [
+                {
+                  "ticket": "raise-alarm",
+                  "text": "When the door has been open for 5 minutes and the freezer is above -15 degrees and it is day, the horn sounds and the display shows \"Close the door\"."
+                }
+              ],
+              "test": "A table test with a fake clock."
+            },
+            {
+              "name": "By night",
+              "given": [
+                "it is night",
+                "the freezer is above -15 degrees",
+                "a person is on duty"
+              ],
+              "when": [
+                "the door has been open for 5 minutes"
+              ],
+              "then": [
+                "the horn stays off",
+                "the person on duty gets 1 message"
+              ],
+              "of": [
+                {
+                  "ticket": "raise-alarm",
+                  "text": "When the door has been open for 5 minutes and the freezer is above -15 degrees and it is night, the horn stays off and the person on duty gets 1 message."
+                }
+              ],
+              "test": "A table test with a fake clock counts the messages."
+            },
+            {
+              "name": "Nobody on duty",
+              "given": [
+                "it is night",
+                "the freezer is above -15 degrees",
+                "nobody is on duty"
+              ],
+              "when": [
+                "the door has been open for 5 minutes"
+              ],
+              "then": [
+                "all volunteers get 1 message"
+              ],
+              "of": [
+                {
+                  "ticket": "raise-alarm",
+                  "text": "When it is night and nobody is on duty, all volunteers get 1 message."
+                }
+              ],
+              "test": "A table test with an empty plan for the night."
+            },
+            {
+              "name": "Cold freezer",
+              "given": [
+                "the freezer is at -15 degrees or below"
+              ],
+              "when": [
+                "the door has been open for 5 minutes"
+              ],
+              "then": [
+                "there is no alarm"
+              ],
+              "of": [
+                {
+                  "ticket": "raise-alarm",
+                  "text": "When the door has been open for 5 minutes and the freezer is at -15 degrees or below, there is no alarm."
+                }
+              ],
+              "test": "A table test at -15 and -16 degrees."
+            }
+          ]
+        },
+        {
+          "name": "Cleaning",
+          "kind": "functional",
+          "text": "While the switch for cleaning is on, there SHALL be no alarm for 60 minutes.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Cleaning the freezer",
+              "given": [
+                "the switch for cleaning is on",
+                "the freezer is above -15 degrees"
+              ],
+              "when": [
+                "the door is open for 59 minutes"
+              ],
+              "then": [
+                "there is no alarm"
+              ],
+              "of": [
+                {
+                  "ticket": "raise-alarm",
+                  "text": "When the switch for cleaning is on, there is no alarm for 60 minutes."
+                }
+              ],
+              "test": "A test with a fake clock."
+            }
+          ]
+        },
+        {
+          "name": "End of the alarm",
+          "kind": "functional",
+          "text": "The alarm SHALL end when the door is closed.",
+          "critical": false,
+          "from": [],
+          "scenarios": [
+            {
+              "name": "Horn",
+              "given": [
+                "the horn sounds"
+              ],
+              "when": [
+                "the door is closed"
+              ],
+              "then": [
+                "the horn stops",
+                "the display is empty"
+              ],
+              "of": [
+                {
+                  "ticket": "end-alarm",
+                  "text": "When the door is closed while the horn sounds, the horn stops and the display is empty."
+                }
+              ],
+              "test": "A test closes the door by day."
+            },
+            {
+              "name": "Message",
+              "given": [
+                "people got a message about the open door"
+              ],
+              "when": [
+                "the door is closed"
+              ],
+              "then": [
+                "the same people get 1 message that the door is closed"
+              ],
+              "of": [
+                {
+                  "ticket": "end-alarm",
+                  "text": "When the door is closed after a message was sent, the same people get 1 message that the door is closed."
+                }
+              ],
+              "test": "A test closes the door by night and counts the messages."
+            }
+          ]
+        }
+      ],
+      "sizes": [
+        {
+          "ticket": "raise-alarm",
+          "size": "medium"
+        },
+        {
+          "ticket": "end-alarm",
+          "size": "small"
+        }
+      ]
+    }
+  ]
+}

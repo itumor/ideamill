@@ -17,7 +17,12 @@ const repoTimeout = 2 * time.Minute // for all calls of one reading together
 
 func init() {
 	register(func(s *Server) {
-		s.openGitHub = func() (*github.Reader, error) { return github.NewReaderFromEnv() }
+		s.openGitHub = func() (*github.Reader, error) {
+			if s.cfg.GitHubURL != "" {
+				return github.NewReader(standInToken, standInOptions(s.cfg)...)
+			}
+			return github.NewReaderFromEnv()
+		}
 		s.handle("POST /api/sessions/{id}/repo", s.readRepo)
 	})
 }

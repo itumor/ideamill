@@ -375,6 +375,11 @@ func (t *tracer) statement(n int) (session.Statement, bool) {
 	return st, ok && !st.Gone
 }
 
+// IsCritical reports whether a requirement is critical as in a Gap: it is called so, or rests on the outcome or a decision.
+func IsCritical(sess *session.Session, r plan.Requirement) bool {
+	return (&tracer{sess: sess}).isCritical(r)
+}
+
 // isCritical reports whether a requirement is called so, or rests on the outcome or a decision.
 func (t *tracer) isCritical(r plan.Requirement) bool {
 	return r.Critical || slices.ContainsFunc(r.From, func(n int) bool {

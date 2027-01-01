@@ -30,6 +30,8 @@ services:
       IDEAMILL_JIRA_CA:
       # A path inside the container too. Without it the rubric that is built in counts.
       IDEAMILL_RUBRIC:
+      # How often a specification is improved at most: 0 for never, 3 without a value.
+      IDEAMILL_SPEC_ROUNDS:
     ports:
       - "127.0.0.1:8480:8480"
     extra_hosts:

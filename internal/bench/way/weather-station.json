@@ -1,0 +1,38 @@
+{
+  "proposal": {
+    "needs": [{"text": "Pupils want to use the temperature on the roof in class"}],
+    "success": [{"text": "For 30 days the page shows a value that is at most 10 minutes old while there is a network"}],
+    "depends": [{"text": "The network on the roof of the school"}],
+    "impact": [{"text": "The display on the roof works as before"}],
+    "alternatives": [{"text": "A camera in front of the display", "why_not": "It gives no values for a curve"}]
+  },
+  "sources": {
+    "Values leave the station": [4, 9, 10],
+    "Each value once": [5],
+    "Only the station writes": [5],
+    "Present temperature": [3, 6]
+  },
+  "design": [
+    {
+      "parts": [
+        {"topic": "proposed_architecture", "text": "The station pushes its values to the server. The page asks only the server.", "evidence": []},
+        {"topic": "components", "text": "- Sender on the station with a memory\n- Server with one table\n- Page for the classroom", "evidence": []},
+        {"topic": "contracts", "text": "A value has a time and a temperature. The server answers in the same way when a value arrives again.", "evidence": []},
+        {"topic": "data_and_states", "text": "The time of a value is its key, so the same value cannot be stored twice.", "evidence": []},
+        {"topic": "security_and_privacy", "text": "The station sends a key with each value. The values are public and say nothing about people.", "evidence": []},
+        {"topic": "failures", "text": "Without a network the station keeps its values for 48 hours and sends the oldest first when it is back.", "evidence": []},
+        {"topic": "rollback", "text": "The sender can be switched off. The display on the roof does not need it.", "evidence": []},
+        {"topic": "observability", "text": "The page itself shows when no new value comes.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The station pushes, and the server never asks it.", "why": "The station sleeps between two values to save its battery.", "alternatives": ["A server that asks each 5 minutes, for which the station has to stay awake"], "evidence": []}
+      ],
+      "not_needed": [
+        {"topic": "performance_and_reliability", "why": "One value each 5 minutes is no load."},
+        {"topic": "compatibility", "why": "Nothing reads the values of the station today."},
+        {"topic": "migration", "why": "There are no old values."}
+      ]
+    }
+  ],
+  "review": [{"findings": []}]
+}

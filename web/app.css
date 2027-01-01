@@ -683,6 +683,7 @@ fieldset label {
 #trace,
 #requirements,
 #quality,
+#revisions,
 #design,
 #publish,
 #release,
@@ -698,6 +699,7 @@ fieldset label {
 #trace p,
 #requirements p,
 #quality p,
+#revisions p,
 #design p,
 #publish p,
 #release p,
@@ -712,6 +714,7 @@ fieldset label {
 #trace p:empty,
 #requirements p:empty,
 #quality p:empty,
+#revisions p:empty,
 #design p:empty,
 #publish p:empty,
 #release p:empty,
@@ -746,12 +749,14 @@ fieldset label {
 #requirements ul,
 #quality ul,
 #quality ol,
+#revisions ul,
 #design ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
 }
 
 #trace-gaps li,
+#quality-checks li,
 #quality-findings li {
   margin: 0.5rem 0;
   overflow-wrap: anywhere;
@@ -763,9 +768,47 @@ fieldset label {
 }
 
 #trace-gaps .critical,
+#quality-checks .blocker,
 #quality-findings .blocker {
   color: var(--problem);
   font-weight: 600;
+}
+
+/* On a narrow page the table scrolls, and the page does not. */
+#revisions-scroll {
+  overflow-x: auto;
+}
+
+#revisions table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+#revisions th,
+#revisions td {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+
+#revisions tbody th {
+  min-width: 9rem;
+}
+
+#revisions [aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+#revisions-view li {
+  margin: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+#revisions-view h4,
+#revisions-view h5 {
+  margin: 1rem 0 0;
 }
 
 #requirements ul:empty,
@@ -889,7 +932,8 @@ fieldset label {
 }
 
 #newrepo-question,
-#publish-public {
+#publish-public,
+#publish-warning {
   font-weight: 600;
 }
 
@@ -897,6 +941,7 @@ fieldset label {
 #writespec-problem,
 #trace-problem,
 #quality-problem,
+#revisions-problem,
 #newrepo-problem,
 #publish-problem,
 #release-problem,

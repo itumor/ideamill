@@ -1,0 +1,25 @@
+{
+  "proposal": {
+    "needs": [{"text": "Parents who cook while a baby sleeps need a timer without a sound"}],
+    "success": [{"text": "In 1 week of cooking the timer wakes the baby 0 times"}],
+    "depends": [{"text": "There is none"}],
+    "impact": [{"text": "The bell sounds as before until a person uses the switch"}],
+    "alternatives": [{"text": "A choice of volume", "why_not": "A quiet bell can wake the baby too"}]
+  },
+  "sources": {
+    "Silent end": [3, 4],
+    "Switch keeps its position": [7, 8]
+  },
+  "design": [
+    {
+      "parts": [
+        {"topic": "proposed_architecture", "text": "The page reads the position of the switch when the timer ends. Only the sound depends on it, the text is always shown.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The position is stored in the browser.", "why": "The page works without an account, so the server knows nobody.", "alternatives": ["A setting on the server, which needs to know who asks"], "evidence": []}
+      ],
+      "not_needed": []
+    }
+  ],
+  "review": [{"findings": []}]
+}

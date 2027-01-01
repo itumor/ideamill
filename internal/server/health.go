@@ -19,6 +19,7 @@ type health struct {
 	GitHub bool   `json:"github"` // false until the part tracker exists
 	// Who gets the words for the model; missing when they stay on this machine.
 	LLMSendsTo string `json:"llm_sends_to,omitempty"`
+	Demo       bool   `json:"demo,omitempty"`
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
@@ -27,5 +28,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		Speech:     s.speech != nil && s.speech.Answers(r.Context()),
 		LLM:        s.cfg.LLM,
 		LLMSendsTo: llm.SendsTo(s.cfg.LLM, s.cfg.LLMURL, s.cfg.Model),
+		Demo:       s.cfg.Demo,
 	})
 }

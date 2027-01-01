@@ -54,6 +54,14 @@ export const writeDesign = (id, hash) => call("POST", `${path(id)}/design`, { pl
 // reviewSpec lets a model that does not know how the specification of the plan with that hash was made look for gaps in it,
 // which can take minutes. It stores what was found and returns the same as readQuality.
 export const reviewSpec = (id, hash) => call("POST", `${path(id)}/review`, { plan_sha256: hash });
+// improveSpec corrects the specification of the plan with that hash until it is good enough, which can take an hour, and
+// stores the best one. It returns the same as readQuality with {stop, rounds, calls, asked, changed}: why it ended, and how
+// many questions are new.
+export const improveSpec = (id, hash) => call("POST", `${path(id)}/improve`, { plan_sha256: hash });
+// readImproving returns {running, round, limit, calls}: how far improveSpec is.
+export const readImproving = (id) => call("GET", `${path(id)}/improve`);
+// stopImproving ends improveSpec, which then stores the best specification so far and answers.
+export const stopImproving = (id) => call("POST", `${path(id)}/improve/stop`, {});
 // instructPlan asks the model what an instruction changes, which can take minutes. It returns
 // {plan_sha256, changes} and stores nothing.
 export const instructPlan = (id, instruction) => call("POST", `${path(id)}/plan`, { instruction });
@@ -66,9 +74,15 @@ export const readReadiness = (id) => call("GET", `${path(id)}/readiness`);
 // readTrace returns {plan_sha256, spec_sha256, links, gaps, needed, covered}: how the statements lead to tickets and tests, and
 // what is missing on the way. 404 if the plan has no specification.
 export const readTrace = (id) => call("GET", `${path(id)}/trace`);
-// readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed}: the points of the specification
-// and why it lost some, the worst reason first. 404 if the plan has no specification.
+// readQuality returns {plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}: the points of the
+// specification and why it lost some, the worst reason first, and each check that must pass before a release. 404 if the plan has no specification.
 export const readQuality = (id) => call("GET", `${path(id)}/quality`);
+// readRevisions returns {revisions}, the newest first: how good the specification was before and after each run of improving.
+// Each has a hash, which names it for compareRevisions.
+export const readRevisions = (id) => call("GET", `${path(id)}/revisions`);
+// compareRevisions returns {before, after, change, categories, findings, requirements}: what is different from the revision
+// with the hash a to the one with the hash b.
+export const compareRevisions = (id, a, b) => call("GET", `${path(id)}/revisions?${new URLSearchParams({ a, b })}`);
 // approvePlan approves the plan with that hash. specHash is the one of its requirements, if it has some.
 export const approvePlan = (id, hash, specHash) =>
   call("POST", `${path(id)}/approve`, { plan_sha256: hash, ...(specHash ? { spec_sha256: specHash } : {}) });
@@ -77,7 +91,8 @@ export const approvePlan = (id, hash, specHash) =>
 export const readOpenSpec = (id) => request("GET", `${path(id)}/openspec.zip`, {}, (response) => response.blob());
 
 // publishPlan creates the issues of the plan with that hash in the repo, which can take minutes,
-// or only says what it would create. It returns the lists, the repo and whether it is public.
+// or only says what it would create. It returns the lists, the repo, whether it is public, and a warning if no factory
+// gets these tickets yet.
 export const publishPlan = (id, hash, repo, dryRun) => call("POST", `${path(id)}/publish`, { dry_run: dryRun, plan_sha256: hash, repo });
 
 // createRepo creates the repo {owner, name, private, license} for the approved plan with that hash, after the person
