@@ -11,8 +11,9 @@ const openPointMark = "Open point: "; // as in internal/session
 // wordsOf is the same for texts that differ only in case, spaces and signs around words, like quality.Words.
 const wordsOf = (text) => text.toLowerCase().split(/\s+/).map((word) => word.replace(/^["'`.,;:!?()„“”‘’*]+|["'`.,;:!?()„“”‘’*]+$/g, "")).filter(Boolean).join(" ");
 
-// openQuestions returns {text, tickets} of each question that POST /settle would collect, by the rules of settle.Collect:
-// those of the tickets, and those that improving added to the interview and to the open points of the brief.
+// openQuestions returns {text, tickets, texts} of each question that POST /settle would collect, by the rules of settle.Collect:
+// those of the tickets, and those that improving added to the interview and to the open points of the brief. Questions that
+// ask the same are one, as in settle.Group: texts has all of their words, and text those of the first one that is open.
 export function openQuestions(session) {
   const found = new Map(); // the words of a question -> what is returned
   const add = (text, key) => {
@@ -36,7 +37,29 @@ export function openQuestions(session) {
   for (const text of (session.brief?.risks ?? []).flatMap(marked)) {
     if (asked.has(wordsOf(text)) && !ofInterview.has(wordsOf(text))) add(text);
   }
-  return [...found.values()];
+  return grouped(found, session);
+}
+
+// grouped makes one entry of each group of the session, at the place of its first question.
+function grouped(found, session) {
+  const groupOf = new Map(Object.values(session.same_questions ?? {}).flatMap((texts) => texts.map((text) => [wordsOf(text), texts])));
+  const done = new Set();
+  const list = [];
+  for (const [words, { text, tickets }] of found) {
+    if (done.has(words)) continue;
+    const members = (groupOf.get(words) ?? []).map(wordsOf).filter((one) => found.has(one));
+    if (members.length < 2) {
+      list.push({ text, tickets, texts: [text] });
+      continue;
+    }
+    members.forEach((one) => done.add(one));
+    const all = members.map((one) => found.get(one));
+    const keys = new Set(all.flatMap((one) => one.tickets));
+    list.push({
+      text: all[0].text, tickets: (session.plan.tickets ?? []).map(({ key }) => key).filter((key) => keys.has(key)), texts: all.map((one) => one.text),
+    });
+  }
+  return list;
 }
 
 // settledAlone returns {id, question, answer, reason} of what Ideamill settled by itself.

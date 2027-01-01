@@ -35,8 +35,8 @@ function setLink(link, address) {
 
 // viewOf returns the parts of a card that belong to the plan and the brief. withMark(element, {key, title}) names an epic or a
 // ticket in element. The present card gets ids, because an id stands once in a page, and says how an open question is answered and which
-// tickets are not ready. With missing the specification as a whole is not ready, and so is no ticket.
-function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null }) {
+// tickets are not ready. groups is same_questions of the session, which an earlier card does not have. With missing the specification as a whole is not ready, and so is no ticket.
+function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = null, groups = {} }) {
   const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
   const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
     const part = make("section");
@@ -67,7 +67,7 @@ function viewOf(brief, { plan, waves, scores }, withMark, { present, missing = n
     part.append(make("h4", "What Ideamill assumed"), list);
     parts.push(part);
   }
-  const points = openPointsOf(brief, plan);
+  const points = openPointsOf(brief, plan, groups);
   if (points.length) {
     const part = make("section");
     const list = make("ul");
@@ -423,13 +423,13 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
-  function drawView({ id, brief }, report, missing) {
+  function drawView({ id, brief, same_questions: groups }, report, missing) {
     const { plan, waves, scores } = report;
-    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing)]);
+    const now = JSON.stringify([id, brief, plan, waves, scores, Boolean(missing), groups]);
     if (now === drawn) return;
     drawn = now;
     marks = new Map();
-    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing }));
+    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, { present: true, missing, groups }));
   }
 
   function withMark(element, { key, title }) {

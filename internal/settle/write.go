@@ -65,7 +65,7 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 	return plan.Plan{}, fmt.Errorf("write the answers: %w: %w", ErrUnfit, refused)
 }
 
-// Close takes the answered questions out of the interview and the brief of v, and notes the answers in settled. One of
+// Close takes the answered questions, with all that ask the same, out of the interview and the brief of v, and notes the answers in settled. One of
 // Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. The plan is not touched.
 func Close(v *session.Session, answers []Answer) {
 	v.Questions, v.Brief.Risks = withoutAnswered(v, answers)
@@ -114,7 +114,7 @@ func withoutCorrected(sess *session.Session, answers []Answer) []string {
 
 func isAnswered(text string, answers []Answer) bool {
 	id := idOf(text)
-	return slices.ContainsFunc(answers, func(a Answer) bool { return a.ID == id })
+	return slices.ContainsFunc(answers, func(a Answer) bool { return a.Has(id) })
 }
 
 func instructionFor(p plan.Plan, answers []Answer) string {
@@ -142,7 +142,11 @@ func instructionFor(p plan.Plan, answers []Answer) string {
 			}
 			continue
 		}
-		fmt.Fprintf(&b, "\n\nQuestion %d, as it stands in open: %s\nThe same in plain words: %s\nAnswer: %s\n", i+1, a.Text, a.Question, a.Answer)
+		fmt.Fprintf(&b, "\n\nQuestion %d, as it stands in open: %s\n", i+1, a.Text)
+		for _, text := range a.same {
+			fmt.Fprintf(&b, "The same question in other words, which also leaves open: %s\n", text)
+		}
+		fmt.Fprintf(&b, "The same in plain words: %s\nAnswer: %s\n", a.Question, a.Answer)
 		switch {
 		case len(a.Tickets) > 0:
 			b.WriteString("Tickets that have it: " + list(a.Tickets))

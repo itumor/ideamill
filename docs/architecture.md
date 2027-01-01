@@ -220,6 +220,7 @@ the page of a session has too, and beside them only `GET /newrepo`. It stores no
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
   their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
+  Questions of one group in `same_questions` stand there once. The card of an earlier message does not have the groups and shows each question.
 - **No ticket is ready before the specification is.** The card reads `GET /api/sessions/{id}/quality` together with `readiness`, also after each reload and after publishing. `readMissing`
   in `web/release.mjs` makes of it what is missing first and how many things more, or nothing. While something is missing, the card and the summary that is read aloud say "No ticket can be
   built yet" with it, and every ticket is marked "not ready yet". An answer that cannot be read counts as missing, and so does a 404, because then the plan has no specification. Only a session
@@ -326,6 +327,7 @@ type Session struct {
 	QuickChanges map[string]QuickChange `json:"quick_changes"` // 1, 2 and so on -> a message that went on with a chat; never nil
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
 	Recommendations map[string]Recommendation `json:"recommendations"` // id of an open question -> what the model recommends; never nil
+	SameQuestions map[string][]string `json:"same_questions"` // id of an open question -> the texts of all that ask the same, its own first; never nil
 	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
 	Details   map[string]Detail    `json:"details"`  // R5 -> why that requirement needs no source; never nil
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
@@ -944,6 +946,8 @@ Prompts are Markdown files in the package that uses them, embedded with `go:embe
 package settle
 
 func Collect(sess *session.Session) []Open
+func Group(sess *session.Session, open []Open) []Open
+func Join(v *session.Session, proposals []Proposal)
 func Correctable(sess *session.Session, id string) (Open, bool)
 func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session, open []Open) ([]Proposal, error)
 func Write(ctx context.Context, provider llm.Provider, sess *session.Session, answers []Answer) (plan.Plan, error)
@@ -958,6 +962,11 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 - **The model is asked once** for all of them that have no entry in `recommendations`, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and returns
   for each question whether it is `small` or for the `person`, the question in plain words, a recommended answer and the reason. A number such as R14 or a name such
   as in_scope goes back once, unless the person used it.
+- **The same question in other words.** The model may say with `same_as` that a question asks the same as another one of the same request, by its number. Go ignores a number that
+  no question has, the question itself, and one that names a third one itself, so there is no chain and no circle. An answer without `same_as` groups nothing. The groups are stored in
+  `same_questions` with the recommendations. `Group` makes one question of each: the one that the others name, with its `id` and its recommendation, and with the tickets of all. It is for the
+  person if one of them is. Its answer closes all of them in the tickets, the interview and the brief, stands once in `settled`, and can be sent with the `id` of each. A question leaves its group when it is not
+  open any more, and when the model is asked about it again. Questions of different requests are not compared, so a new one can join a group only with `again`.
 - **Recommendations are stored** in `recommendations` as soon as the model answered, before anything is written into the tickets, so they are still there if that fails. They are used again
   instead of asking the model. At each write of the session an entry goes away whose question is in no ticket, not in `questions` and not in the open points. With `again` the model is asked for all
   open questions, and its answers replace the entries; if it fails, the old ones stay. If the plan or the mode changed while the model worked, the entries whose
@@ -978,7 +987,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   An answer of a person is not replaced this way.
 - **The page.** `web/settle.mjs` shows all of it below the plan under "Still to decide". It asks for the recommendations after a plan was made and after improving, if something is open,
   and otherwise only when the person presses the button, so opening a session never calls the model. It draws the recommendations from the session, so they are there after loading again; a question without one shows its text of the plan. "Recommend again" sends `again`. Its `openQuestions` counts by the
-  rules of `Collect`, so `web/writespec.mjs` can say how many questions are open before the specification is written. That does not hold anybody back.
+  rules of `Collect` and `Group`, so `web/writespec.mjs` can say how many questions are open before the specification is written. That does not hold anybody back.
 
 ## Reading a repo
 
@@ -1277,7 +1286,7 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
   without an entry in `checks` is minor too, because nobody confirmed it.
 - **A topic that is not needed** and has a reason neither earns nor costs.
 - **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point or a question of the interview is not counted again in the
-  tickets that repeat it, nor in their points, whatever the case, spaces and signs, and a refuted assumption not again as the question that it became.
+  tickets that repeat it, nor in their points, whatever the case, spaces and signs, the questions of one group in `same_questions` are one finding, and a refuted assumption not again as the question that it became.
 
 The page shows score, mandatory checks, categories and findings below the coverage, in the order of the server.
 
@@ -1293,7 +1302,7 @@ is no switch to go around it. It asks no model and stores nothing.
 | `requirements` | a critical requirement has no text or no scenario, or the trace has the gap `not_specified`, critical or not. One that is removed needs no text, but a scenario that leads to its ticket |
 | `scenarios` | a scenario of a critical requirement has no `when`, `then` or `test`, or is plain. Steps that stay as they stand in the repo count |
 | `success` | there is no success criterion. "There is none" is no criterion |
-| `open` | a question of the interview, an open point of the brief or a question in `open` of a ticket is left |
+| `open` | a question of the interview, an open point of the brief or a question in `open` of a ticket is left. Those of one group in `same_questions` are one reason |
 | `assumptions` | a critical assumption is refuted or unknown. One that was not compared with the code is unknown, and critical if a critical requirement or a ticket of high risk rests on it |
 | `trace` | there is another critical gap. A scenario of a changed requirement that stays with its name and steps as it stands in the repo needs no criterion, a new or changed one does |
 | `plan` | `plan.Check` finds a problem, so the order of the tickets is not sure |
@@ -1413,7 +1422,7 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
   `write`, which is a proposal and counts only as far as the answer agrees.
 - **Never twice.** `asked` of the newest revision has every question so far. One with the same text is not asked again, nor one at the same place that says the same in other words
   or is about the same quote, or, as the reasons of a check have no quote, about the same finding. Two questions are different if they ask for something else (who, when, how often), name another action (read, delete), or if each names a thing that the other
-  does not while the rest is the same.
+  does not while the rest is the same. Before that `improve.md` tells the model to compare its question with `open_questions` in meaning, and not only in words.
 - **After an answer** in the interview the next run makes at most one improvement. It does not begin by itself: the person presses one of the two buttons.
   If they stop it before its review is there, this counts for the run after it.
 - **The approval** goes back only if the plan or the specification is another one now. Nothing is approved or published.
@@ -1949,7 +1958,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` in one line. 503 with the command that starts a server if none answers |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while the model works for this session, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes, left_out}`: proposals for the plan with that hash, and `{wish, why}` for each part of the instruction that was not done. `left_out` is never null. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
-| `POST /api/sessions/{id}/settle` | `{answers, again}`, both optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question that has none in `recommendations` of the session, or with `again` `true` for all of them, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. The `id` can also be one of `settled` in the session with `by` `ideamill`: then the answer replaces that one. Sending `questions` back as they came takes all recommendations. What stays open then comes with its stored recommendation, or without one, because no model is asked for it. 400 for `again` together with `answers`, for an empty, doubled or too long answer (500 characters) and for a correction that says the same, 404 without a plan, 409 if one of the questions is neither open nor settled by Ideamill, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model if one is needed, 504 if it is too slow; none of them changes the plan or an answer. See above |
+| `POST /api/sessions/{id}/settle` | `{answers, again}`, both optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`. Questions that ask the same are one entry, whose answer closes all of them; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question that has none in `recommendations` of the session, or with `again` `true` for all of them, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. The `id` can also be one of `settled` in the session with `by` `ideamill`: then the answer replaces that one. Sending `questions` back as they came takes all recommendations. What stays open then comes with its stored recommendation, or without one, because no model is asked for it. 400 for `again` together with `answers`, for an empty, doubled or too long answer (500 characters) and for a correction that says the same, 404 without a plan, 409 if one of the questions is neither open nor settled by Ideamill, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model if one is needed, 504 if it is too slow; none of them changes the plan or an answer. See above |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
