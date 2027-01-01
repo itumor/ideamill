@@ -12,6 +12,8 @@ import { startPlan } from "./plan.mjs";
 import { startProgress } from "./progress.mjs";
 import { startPublish } from "./publish.mjs";
 import { startQuality } from "./quality.mjs";
+import { quickHash, quickID } from "./quick.mjs";
+import { startQuick } from "./quickpage.mjs";
 import { startRelease } from "./release.mjs";
 import { startRepo } from "./repo.mjs";
 import { startRequirements } from "./requirements.mjs";
@@ -57,7 +59,10 @@ const backlog = startBacklog(async (id) => {
 const overviews = {
   [backlogHash]: { id: "backlog", name: "Backlog", part: backlog },
   [lessonsHash]: { id: "lessons", name: "Rules", part: startLessons() },
+  [quickHash()]: { id: "quick", name: "Quick start", part: startQuick(() => refreshList().catch((error) => say(error.message))) },
 };
+
+const quick = overviews[quickHash()]; // it has an address for each chat too
 
 // show puts a session into the main area. For null that is the overview that the address names, or the welcome text.
 function show(session) {
@@ -115,6 +120,7 @@ function drawList(sessions) {
   const over = archived(sessions);
   drawLinks($("sessions"), shown);
   drawLinks($("archived"), over);
+  quick.part.list(sessions);
   $("empty").textContent = sessions.length ? "All sessions are archived." : "No sessions yet.";
   $("empty").hidden = shown.length > 0;
   $("archived-show").textContent = `Show archived (${over.length})`;
@@ -162,6 +168,7 @@ async function refreshList() {
 async function openAddress() {
   const turn = ++opening;
   const id = sessionID(location.hash);
+  quick.part.close(); // what is open now asks again by itself
   let session = null;
   let problem = "";
   if (id !== null) {
@@ -173,7 +180,7 @@ async function openAddress() {
   }
   if (turn !== opening) return;
   say(problem);
-  overview = overviews[location.hash] ?? null;
+  overview = quickID(location.hash) === null ? overviews[location.hash] ?? null : quick;
   show(session);
   overview?.part.open();
 }
@@ -271,6 +278,11 @@ $("archive").addEventListener("click", () => {
 
 window.addEventListener("hashchange", async () => {
   await openAddress();
+  if (overview === quick) {
+    quick.part.focus();
+    await refreshList().catch((error) => say(error.message));
+    return;
+  }
   // The way on starts at what has just opened, also for a screen reader.
   $(current ? "session-title" : overview ? `${overview.id}-title` : "welcome-title").focus();
 });

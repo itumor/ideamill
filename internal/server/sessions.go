@@ -42,6 +42,10 @@ type sessionEntry struct {
 	Archived bool      `json:"archived,omitempty"`
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
+
+	// QuickState is the state of the newest run that began with one message. It is not named quick, because that is a map
+	// in the session itself.
+	QuickState string `json:"quick_state,omitempty"`
 }
 
 // sessions returns the only Store of this server and opens it at the first use.
@@ -65,6 +69,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
+	working := s.quicksNow() // before the files are read, as in getQuick
 	list, err := store.List()
 	if list == nil && err != nil {
 		writeSessionError(w, err)
@@ -79,6 +84,7 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 		entries = append(entries, sessionEntry{
 			ID: v.ID, Title: v.Title, Stage: v.Stage, Mode: v.Mode, Repo: v.Repo,
 			Archived: v.Archived, Created: v.Created, Updated: v.Updated,
+			QuickState: s.quickState(v, working[v.ID]),
 		})
 	}
 	writeJSON(w, http.StatusOK, entries)

@@ -18,9 +18,9 @@ What happens between the first sentence and the first ticket that a factory buil
 | Score and gate | The specification gets points, and the mandatory checks run | Go |
 | Files and issues | OpenSpec files, and issues that can be built without any other text | Go |
 
-The steps up to the improvement can also run by themselves from one message, without a page: `POST /api/sessions/{id}/quick` starts such a run. It asks nothing,
+The steps up to the improvement can also run by themselves from one message: in the chat **Quick start** at `#/quick`, or without a page with `POST /api/sessions/{id}/quick`. Such a run asks nothing,
 notes what only you can decide as an open point, and says for each step in one sentence what came out. It ends early if Ideamill advises against the idea, or if the
-interview, the plan or the requirements fail. The same call without a text goes on where such a run ended, also after a stop or a restart, and does
+interview, the plan or the requirements fail. **Go on** in the chat, or the same call without a text, goes on where such a run ended, also after a stop or a restart, and does
 not repeat what is done. See [One run for all steps](architecture.md#one-run-for-all-steps).
 
 An idea without a repo skips reading the code. You approve the plan with its specification before any issue is written, and giving tickets

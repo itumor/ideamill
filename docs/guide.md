@@ -99,6 +99,17 @@ What is missing says the doctor, in another terminal with the same variables and
 It checks model, speech, GitHub and the data folder, and asks no paid question. Your sessions are in the folder `data` below the one in which you
 started; `--data` names another one. `./ideamill serve -h` shows all flags.
 
+## Quick start
+
+Do you only want a plan with tickets, without answering questions? Press **Quick start** in the navigation, or open `#/quick`.
+
+1. Type your idea into the field. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
+2. Watch the steps. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
+3. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
+4. **Details** opens the page of the session. Read the plan there, change it, approve it and publish it, as described below. Quick start approves and publishes nothing.
+
+The side bar has your earlier Quick starts. Sending another text in one of them starts a new run in the same session.
+
 ## The first idea
 
 1. Press **New idea**, give it a name, and choose how much Ideamill decides itself. "Guided" asks everything that matters.
@@ -138,7 +149,7 @@ The top of the page says who gets your words for the model. These are all the wa
 | What | Goes to | When |
 |---|---|---|
 | Your recording | the whisper.cpp server on this machine. To another one only if you start with `--whisper-remote` | you stop speaking |
-| What you say or type, notes, and the brief | the model | you send a message or start from notes, or a program starts a run with `POST /api/sessions/{id}/quick` or lets it go on. With "Send what I said after 2 seconds", and in a conversation, this happens without another press |
+| What you say or type, notes, and the brief | the model | you send a message or start from notes, or you send an idea in **Quick start** (`#/quick`) or press **Go on** there, or a program does that with `POST /api/sessions/{id}/quick`. With "Send what I said after 2 seconds", and in a conversation, this happens without another press |
 | README, `AGENTS.md` or `CLAUDE.md`, names of files and open issues of the repo, **also of a private one** | the model | with each message after **Read the repo**, and in a run with a repo |
 | Your messages, brief, plan and specification | the model | you press a button that makes, changes, writes or improves them. What you started goes on when the page is closed. A run does all of it after one message |
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
@@ -187,8 +198,8 @@ If trying again does not help:
    `apiKeyHelper`, does not count here: log in with `claude`, or take a model with a key from [step 3](#3-model).
 4. With a local model, try another one: it may be too slow, or unable to answer in the form that Ideamill needs.
 
-A run of `POST /api/sessions/{id}/quick` tries such a step once more by itself. If it ended all the same, or if you stopped it or closed Ideamill meanwhile, send the
-same call with `{}`: it goes on where it ended and does not pay again for what is done. After a restart no run goes on by itself.
+A run of **Quick start** tries such a step once more by itself. If it ended all the same, or if you stopped it or closed Ideamill meanwhile, open its chat and press
+**Go on**, or send `POST /api/sessions/{id}/quick` with `{}`: it goes on where it ended and does not pay again for what is done. After a restart no run goes on by itself.
 
 ### Publishing stopped in the middle
 

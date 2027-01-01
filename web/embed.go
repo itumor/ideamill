@@ -29,6 +29,8 @@ import "embed"
 //go:embed progress.mjs
 //go:embed publish.mjs
 //go:embed quality.mjs
+//go:embed quick.mjs
+//go:embed quickpage.mjs
 //go:embed recorder.mjs
 //go:embed release.mjs
 //go:embed repo.mjs

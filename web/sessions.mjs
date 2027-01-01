@@ -32,7 +32,16 @@ export const changeSession = (id, change) => call("PATCH", path(id), change);
 export const readRepo = (id, repo) => call("POST", `${path(id)}/repo`, { repo });
 // sendMessage runs one round of the interview, which can take minutes, and returns the session.
 export const sendMessage = (id, text) => call("POST", `${path(id)}/messages`, { text });
-// sendNotes does the same with a File, or with pasted text and no name. The server reads the
+// startRun starts the run from one message to a finished specification and returns its state at once. Without a repo the
+// one of the session counts.
+export const startRun = (id, text, repo) => call("POST", `${path(id)}/quick`, { text, ...(repo ? { repo } : {}) });
+// goOnWithRun lets the newest run go on where it ended and returns the same.
+export const goOnWithRun = (id) => call("POST", `${path(id)}/quick`, {});
+// readRun returns the newest run as {state, reason, began, ended, steps}. state is empty if there was none.
+export const readRun = (id) => call("GET", `${path(id)}/quick`);
+// stopRun ends the run and returns the same. It can still say running until the step has ended.
+export const stopRun = (id) => call("POST", `${path(id)}/quick/stop`, {});
+// sendNotes does the same as sendMessage with a File, or with pasted text and no name. The server reads the
 // bytes as they are, because only it knows how to decode them.
 export const sendNotes = (id, name, content) =>
   request("POST", `${path(id)}/notes${name ? `?${new URLSearchParams({ name })}` : ""}`, { headers: { "Content-Type": "text/plain" }, body: content });

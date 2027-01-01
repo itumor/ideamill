@@ -112,6 +112,8 @@ nav h2 {
 
 #sessions a,
 #archived a,
+#quick-link,
+#quick-side a,
 #backlog-link,
 #lessons-link {
   display: block;
@@ -123,6 +125,8 @@ nav h2 {
 
 #sessions a:hover,
 #archived a:hover,
+#quick-link:hover,
+#quick-side a:hover,
 #backlog-link:hover,
 #lessons-link:hover {
   text-decoration: underline;
@@ -130,6 +134,8 @@ nav h2 {
 
 #sessions a[aria-current],
 #archived a[aria-current],
+#quick-link[aria-current],
+#quick-side a[aria-current],
 #backlog-link[aria-current],
 #lessons-link[aria-current] {
   border-left-color: var(--accent);
@@ -194,7 +200,7 @@ form {
   color: var(--on-accent);
 }
 
-#backlog-link {
+#quick-link {
   margin-top: 1rem;
 }
 
@@ -1024,5 +1030,227 @@ main a {
 
   main {
     padding: 1rem;
+  }
+}
+
+/* Quick start takes the whole window: only the course of the chat scrolls, so the field stays at the bottom. */
+body:has(#quick:not([hidden])) {
+  grid-template: "head" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+
+body:has(#quick:not([hidden])) > nav {
+  display: none;
+}
+
+body:has(#quick:not([hidden])) > main {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+#quick {
+  display: grid;
+  flex: 1;
+  grid-template: "top top" auto "side chat" minmax(0, 1fr) / auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+#quick-top {
+  display: flex;
+  grid-area: top;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 1rem;
+}
+
+#quick-side {
+  grid-area: side;
+  width: 16rem;
+  padding: 0.5rem 1rem 1rem;
+  background: var(--side);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+#quick-side h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+#quick-side a {
+  color: inherit;
+}
+
+#quick-side small {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+#quick-chats {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+/* Without a talk the field stands in the middle. The talk takes all the room and so pushes it down. */
+#quick-chat {
+  display: flex;
+  grid-area: chat;
+  flex-direction: column;
+  justify-content: safe center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 1rem 0.5rem;
+  overflow-y: auto;
+}
+
+#quick-chat > * {
+  flex: none;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+
+#quick-chat > .spoken {
+  width: 1px;
+}
+
+#quick-scroll {
+  position: relative; /* keeps what is for screen readers only inside */
+  flex: 1;
+  max-width: none;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+#quick-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+#quick-lines,
+#quick-next {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0.5rem 0.25rem;
+}
+
+#quick-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  list-style: none;
+}
+
+#quick-next {
+  align-items: center;
+  gap: 1rem;
+}
+
+#quick-lines .quick-person {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 0.5rem 1rem;
+  border-radius: 1.25rem;
+  background: var(--side);
+  white-space: pre-wrap;
+}
+
+#quick-lines .quick-ending {
+  white-space: pre-wrap;
+}
+
+#quick-lines .quick-working,
+#quick-lines .quick-done,
+#quick-lines .quick-problem {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+}
+
+#quick-lines .quick-working {
+  color: var(--quiet);
+}
+
+#quick-lines .quick-done .quick-mark {
+  color: var(--accent);
+}
+
+#quick-lines .quick-problem,
+#quick-problem {
+  color: var(--problem);
+}
+
+#quick-question {
+  margin-bottom: 1rem;
+  font-size: 1.5rem;
+  text-align: center;
+}
+
+#quick-problem:not(:empty) {
+  padding: 0.5rem 0;
+}
+
+#quick-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.75rem;
+  border: 1px solid var(--edge);
+  border-radius: 1.5rem;
+}
+
+#quick-form:focus-within {
+  border-color: var(--accent);
+}
+
+#quick-text {
+  grid-column: 1 / -1;
+  max-height: 12rem;
+  border: 0;
+  resize: none;
+}
+
+#quick-repo {
+  max-width: 16rem;
+  border-color: var(--line);
+  border-radius: 1rem;
+}
+
+#quick-send,
+#quick-stop {
+  border-radius: 1rem;
+}
+
+#quick-send {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#quick-stop {
+  border-color: var(--problem);
+  color: var(--problem);
+}
+
+#quick-keys {
+  padding-top: 0.25rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* On a narrow window the side bar stands above the chat and leaves room for it. */
+@media (max-width: 40rem) {
+  #quick {
+    grid-template: "top" auto "side" auto "chat" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  #quick-side {
+    width: 100%;
+    max-height: 40vh;
   }
 }

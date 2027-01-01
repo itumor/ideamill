@@ -134,6 +134,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Quick:          map[string]Quick{},
 		QuickInputs:    map[string]QuickInput{},
 		NoRequirement:  map[string]NoRequirement{},
+		QuickText:      map[string]string{},
 	}
 	if err := s.write(sess); err != nil {
 		return nil, err
