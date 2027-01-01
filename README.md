@@ -37,7 +37,7 @@ Open the address. The first page is **Quick start**: type what you want in one s
 the roadmap, and one button creates the issues.
 
 - **It decides itself** what your sentence leaves out, the epics and tickets with their order, and small open questions. Each assumption stands there with its reason.
-- **It never does without you:** approve, write to GitHub, or give a ticket to a factory. What is about money, law, personal data or access stays open for you.
+- **It never does without you:** approve, write to GitHub, or give a ticket to a factory. What is about money, law, personal data or access stays open for you, with a recommendation. **Accept all recommendations** settles all of it with one press.
 - **Its limits:** it asks nothing, so it can understand you wrongly, and a plan is only as good as the model. Read the assumptions before you press the button.
 
 Speaking needs a speech server, and publishing needs a token for GitHub. The [guide](docs/guide.md) leads from nothing to tickets, and says

@@ -44,7 +44,11 @@ export const startRun = (id, text, repo) => call("POST", `${path(id)}/quick`, { 
 export const goOnWithRun = (id) => call("POST", `${path(id)}/quick`, {});
 // readRun returns the newest run as {state, reason, began, ended, steps}. state is empty if there was none. A run that is
 // ready has target too: {repo, public, problem}, where its issues would go. public is missing if nobody knows who can read it.
+// Then it also has decisions: what acceptDecisions takes, and lacking with {decisions, points, others}, why it is not ready.
 export const readRun = (id) => call("GET", `${path(id)}/quick`);
+// acceptDecisions sends what the card shows under "Your decisions", {plan_sha256, spec_sha256, questions, assumptions}, and
+// starts the run that writes it into the plan. It returns the same as startRun. 409 if something is different now.
+export const acceptDecisions = (id, view) => call("POST", `${path(id)}/quick/decisions`, view);
 // stopRun ends the run and returns the same. It can still say running until the step has ended.
 export const stopRun = (id) => call("POST", `${path(id)}/quick/stop`, {});
 // sendNotes does the same as sendMessage with a File, or with pasted text and no name. The server reads the
@@ -141,7 +145,8 @@ export const createRepo = (id, hash, { owner, name, private: closed, license }) 
   call("POST", `${path(id)}/newrepo`, { plan_sha256: hash, owner, name, private: closed, license, confirmed: true });
 
 // releaseTickets gives the tickets with these keys to Proofmill, which can take minutes. It returns
-// {released, already, not_released}: lists of what became of each ticket.
+// {released, already, not_released}: lists of what became of each ticket. If the specification is not ready, the error has lack:
+// {decisions, points, others}, as numbers.
 export const releaseTickets = (id, hash, repo, keys) => call("POST", `${path(id)}/release`, { plan_sha256: hash, repo, keys });
 
 // lookAtProgress lets the server ask GitHub what became of the published issues, which can take a minute. It
@@ -208,6 +213,12 @@ function call(method, url, body, signal) {
   return request(method, url, more);
 }
 
+// lackOf reads the numbers that stand beside a refused release, or returns undefined.
+function lackOf(response) {
+  const text = response.headers?.get("Ideamill-Lacking");
+  return text ? Object.fromEntries([...text.matchAll(/(\w+)=(\d+)/g)].map(([, name, n]) => [name, Number(n)])) : undefined;
+}
+
 // request returns the answer. The message of its error is a sentence for the person, and
 // its status is the one of the answer. read takes the content out of a good answer; an error is always JSON.
 async function request(method, url, more = {}, read = (response) => response.json()) {
@@ -226,7 +237,8 @@ async function request(method, url, more = {}, read = (response) => response.jso
   }
   if (!response.ok) {
     const error = new Error(answer?.error ?? `Try again: Ideamill answered with status ${response.status}.`);
-    throw Object.assign(error, { status: response.status });
+    const lack = lackOf(response);
+    throw Object.assign(error, { status: response.status }, lack && { lack });
   }
   return answer;
 }

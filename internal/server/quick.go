@@ -15,6 +15,7 @@ import (
 	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
+	"github.com/itumor/ideamill/internal/settle"
 	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
@@ -79,6 +80,7 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 		v.Repo = repo // also if it cannot be read: then no step takes the repo from before for it
 		// Now, because the messages get the text only after the interview.
 		v.SetQuickText(in.Text)
+		v.DropAccepted() // what a run before did not write is open again, and the message counts
 		v.SetQuickInput(session.QuickInput{Text: in.Text, Repo: repo, Messages: len(v.Messages), Plan: planHash(v)})
 		steps := s.quickSteps(id, in.Text, repo)
 		return quickstart.New(steps), steps, nil
@@ -370,7 +372,7 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 				count(len(scopeOf(sess)), "item"), count(len(sess.Brief.OpenPoints()), "open point")), nil
 		},
 		Plan: func(ctx context.Context) (string, error) {
-			sess, err := s.quickPlan(ctx, id)
+			sess, err := s.quickPlanOrAccepted(ctx, id)
 			if err != nil {
 				return "", noAnswer(err)
 			}
@@ -380,7 +382,13 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 				return "", err
 			}
 			s.noteQuickPlan(id, sess)
-			return fmt.Sprintf("The plan has %s in %s.", count(len(sess.Plan.Tickets), "ticket"), count(len(sess.Plan.Epics), "epic")) + settled.says(), nil
+			done := ""
+			if accepted, ok := sess.LatestAccepted(); ok {
+				if n := len(accepted.Answers) + len(accepted.Assumptions); n > 0 {
+					done = fmt.Sprintf("You settled %s. ", count(n, "decision"))
+				}
+			}
+			return done + fmt.Sprintf("The plan has %s in %s.", count(len(sess.Plan.Tickets), "ticket"), count(len(sess.Plan.Epics), "epic")) + settled.says(), nil
 		},
 		Code: func(ctx context.Context) (string, error) {
 			_, sess, err := s.openSession(id)
@@ -504,10 +512,27 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 	return steps
 }
 
+// quickPlanOrAccepted is quickPlan, or in a run that the person started on the card the plan with what they accepted there. What
+// was stored before the run was cut off is not written again.
+func (s *Server) quickPlanOrAccepted(ctx context.Context, id string) (*session.Session, error) {
+	_, sess, err := s.openSession(id)
+	if err != nil {
+		return nil, err
+	}
+	accepted, ok := sess.LatestAccepted()
+	switch {
+	case !ok:
+		return s.quickPlan(ctx, id)
+	case accepted.Applied:
+		return sess, nil
+	}
+	return s.acceptStep(ctx, id)
+}
+
 // quickSettle settles the open questions of sess as a part of another step. Its problem is no error of that step: the
 // questions stay open then, and the report says why. Only the end of ctx is an error. It notes in leave what is for the person.
 func (s *Server) quickSettle(ctx context.Context, sess *session.Session, leave map[string]bool) (*session.Session, settledReport, error) {
-	next, report, err := s.settleStep(ctx, sess.ID, nil, leave)
+	next, report, err := s.settleOpen(ctx, sess.ID, nil, leave, false, settle.CollectAll)
 	if ctx.Err() != nil {
 		return nil, settledReport{}, ctx.Err()
 	}

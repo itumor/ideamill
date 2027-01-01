@@ -1,6 +1,7 @@
 // The second decision of a Quick start: once the issues exist, the card offers to give the tickets that are ready to Proofmill,
 // and then says what became of them. Nothing is given away before the button is pressed. The rules of the offer are those of
 // release.mjs, and the server checks all of them again.
+import { lackText, refusedText, wayOut } from "./decisions.mjs";
 import { leftOutOf } from "./doubles.mjs";
 import { isOnGitHub, issueAddress, nameOf } from "./plan.mjs";
 import { make } from "./planchanges.mjs";
@@ -16,8 +17,8 @@ const isOffered = ({ session, report, target }) => Boolean(report?.plan) && sess
 
 // inChat returns a score of readiness.go with its problems as the chat names them. There nobody can change a ticket by hand, so the
 // advice how to do that is left out, and an open question is answered with a message. That advice stands once, behind the
-// last of the open questions, which come last.
-function inChat(score) {
+// last of the open questions, which come last. With decided they stand under "Your decisions", so here is only that the ticket waits.
+function inChat(score, decided) {
   const texts = (score.problems ?? []).map(({ part, text }) => {
     if (!part) return { part, text };
     const advice = text.lastIndexOf(": write "); // the last one: a quoted text before it can have these words too
@@ -27,6 +28,7 @@ function inChat(score) {
   });
   const isOpen = ({ part }) => part === "open";
   const open = texts.filter(isOpen);
+  if (decided && open.length) return { ...score, problems: [...texts.filter((one) => !isOpen(one)), { part: "open", text: "it waits for your decisions" }] };
   const last = open.at(-1);
   if (last) last.text = `${last.text}. ${answerText(open.length)}`; // texts has copies, not the score of the report
   return { ...score, problems: [...texts.filter((one) => !isOpen(one)), ...open] };
@@ -35,10 +37,10 @@ function inChat(score) {
 // listsOf returns {ready, others, given, held} of offerOf for the tickets that were not left out for an old issue. sent has the keys
 // that were given while the page was open: one that waits for another ticket looks in its progress as if nobody gave it. While
 // something is missing for the specification as a whole no ticket is ready: those with enough points of their own are in held.
-export function listsOf({ session, report, missing }, progress, sent = new Set()) {
+export function listsOf({ session, report, missing, decisions }, progress, sent = new Set()) {
   const leftOut = leftOutOf(session);
   const tickets = report.plan.tickets.filter(({ key }) => issueAddress(entry(session.issues, key)) || !leftOut.has(key));
-  const { ready, others, given } = offerOf({ tickets }, (report.scores ?? []).map(inChat), progress);
+  const { ready, others, given } = offerOf({ tickets }, (report.scores ?? []).map((score) => inChat(score, Boolean(decisions))), progress);
   const isSent = ({ key }) => sent.has(key) && (entry(progress, key)?.state ?? "waiting") === "waiting";
   const free = ready.filter((ticket) => !isSent(ticket));
   return {
@@ -83,8 +85,8 @@ function write(id, text) {
 }
 
 // startQuickBuild returns the part for roadmappage.mjs. reload(id) reads the chat again; announce gives a sentence to screen
-// readers. A view is {session, report, target, missing}, as the card shows them.
-export function startQuickBuild({ reload, announce }) {
+// readers, and improve starts a run that improves the specification. A view is {session, report, target, missing, decisions}, as the card shows them.
+export function startQuickBuild({ reload, announce, improve }) {
   const states = new Map(); // id of a session -> what this part knows
   let shown = null; // the view of the chat that is open, or null
   let timer = null;
@@ -93,9 +95,10 @@ export function startQuickBuild({ reload, announce }) {
   function stateOf(id) {
     if (!states.has(id)) {
       states.set(id, {
-        signature: "", // the plan and the repo to which the next five belong
+        signature: "", // the plan and the repo to which the next six belong
         sent: new Set(), report: null, done: "", problem: "", releasing: false,
         refused: false, // the button was pressed while the specification was not ready
+        lack: null, // the numbers with which the server refused the last press, or null
         progress: {}, looking: false, again: false,
         lookProblem: "", // why the last look failed
       });
@@ -119,8 +122,9 @@ export function startQuickBuild({ reload, announce }) {
     shown = view;
     const state = stateOf(view.session.id);
     const signature = JSON.stringify([view.report?.plan_sha256, view.target?.repo]);
-    if (view.report && state.signature !== signature) Object.assign(state, { signature, sent: new Set(), report: null, done: "", problem: "", refused: false });
+    if (view.report && state.signature !== signature) Object.assign(state, { signature, sent: new Set(), report: null, done: "", problem: "", refused: false, lack: null });
     if (!view.missing) state.refused = false;
+    if (state.lack && JSON.stringify(state.lack) !== JSON.stringify(view.missing?.lack)) Object.assign(state, { lack: null, problem: "" }); // it is over
     state.progress = newerOf(state.progress, view.session.progress);
     if (!isOffered(view)) stop();
     else if (timer === null) {
@@ -171,7 +175,7 @@ export function startQuickBuild({ reload, announce }) {
 
   // refuse says why nothing is given. If that could not be read, the press reads it again, and the next one can give the tickets.
   async function refuse(id, state) {
-    Object.assign(state, { refused: true, report: null, done: "", problem: "" });
+    Object.assign(state, { refused: true, report: null, done: "", problem: "", lack: null });
     draw();
     announce($("quick-build-problem").textContent);
     if (!shown.missing.unread) return;
@@ -193,7 +197,7 @@ export function startQuickBuild({ reload, announce }) {
     const keys = lists.ready.map(({ key }) => key);
     if (!keys.length) return;
     const { signature } = state;
-    Object.assign(state, { releasing: true, report: null, done: "", problem: "" });
+    Object.assign(state, { releasing: true, report: null, done: "", problem: "", lack: null });
     draw();
     announce($("quick-build-state").textContent);
     let began = true; // the labels of some tickets can be set
@@ -208,7 +212,9 @@ export function startQuickBuild({ reload, announce }) {
     } catch (error) {
       began = !(error.status < 500);
       if (isOpen(id)) await reload(id); // the plan or the repo can have changed elsewhere
-      state.problem = error.message;
+      // The reasons of the gate stay on the page of the idea. Without numbers it is another refusal, or an older server.
+      const counted = lackText(error.lack) ? refusedText(error.lack) : "";
+      Object.assign(state, { problem: counted || error.message, lack: counted ? error.lack : null });
     }
     state.releasing = false;
     if (!isOpen(id)) return;
@@ -231,7 +237,9 @@ export function startQuickBuild({ reload, announce }) {
     write("quick-build-ready", why || offerText(lists));
     drawLists("quick-build-others", [{ title: "Not ready yet, and why", items: lists.others.map((one) => ({ text: reasonText(one) })) }]);
     write("quick-build-state", releasing ? "Ideamill is setting the labels on GitHub. This takes a few seconds for each ticket." : state.done);
-    write("quick-build-problem", state.problem || (state.refused && blocked ? `Nothing was given to Proofmill. ${why}` : ""));
+    const lack = state.lack ?? (state.refused && blocked ? shown.missing.lack : null);
+    write("quick-build-problem", state.problem || (lack ? refusedText(lack) : state.refused && blocked ? `Nothing was given to Proofmill. ${why}` : ""));
+    drawWay(shown.session.id, lack);
     // What was given stands among the states, with what became of it.
     drawLists("quick-build-result", report ? outcomeOf({ ...report, released: [], already: [] }, shown.report.plan) : []);
     drawLists("quick-build-progress", [{ title: "What became of the tickets", items: statesOf(shown, progress, lists) }]);
@@ -242,6 +250,14 @@ export function startQuickBuild({ reload, announce }) {
     if (releasing || blocked) button.setAttribute("aria-disabled", "true");
     else button.removeAttribute("aria-disabled");
     if (focused && button.hidden) $("quick-build-title").focus();
+  }
+
+  // drawWay puts the way out behind the refusal. One that did not change is not touched, and with it the focus.
+  function drawWay(id, lack) {
+    const now = JSON.stringify(lack && [id, lack]);
+    if (drawn.get("way") === now) return;
+    drawn.set("way", now);
+    $("quick-build-way").replaceChildren(...(lack ? [wayOut(id, lack, improve)] : []));
   }
 
   function drawLists(id, lists) {

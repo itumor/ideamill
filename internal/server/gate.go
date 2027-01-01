@@ -9,7 +9,10 @@ import (
 )
 
 // notReadyError has the reasons for which no ticket of a session goes to a factory.
-type notReadyError struct{ reasons []quality.Reason }
+type notReadyError struct {
+	reasons []quality.Reason
+	lacking lacking // the same in numbers
+}
 
 func (e *notReadyError) Error() string { return "the specification is not ready: " + textOf(e.reasons) }
 
@@ -35,7 +38,7 @@ func (s *Server) reasonsAgainst(v *session.Session) []quality.Reason {
 // checkReady is the check of a tracker.ReleaseRequest.
 func (s *Server) checkReady(v *session.Session) error {
 	if reasons := s.reasonsAgainst(v); len(reasons) > 0 {
-		return &notReadyError{reasons}
+		return &notReadyError{reasons, s.lackingOf(v, decisionsOf(v).count())}
 	}
 	return nil
 }

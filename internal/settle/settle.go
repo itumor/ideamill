@@ -15,7 +15,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/plan"
 	"github.com/itumor/ideamill/internal/quality"
@@ -81,7 +80,10 @@ type Answer struct {
 
 // Collect returns each open question of the session once: those of the tickets, and those that improving added to the
 // interview and to the open points of the brief.
-func Collect(sess *session.Session) []Open {
+func Collect(sess *session.Session) []Open { return collect(sess, false) }
+
+// collect is Collect. With all it also returns what only the interview asked or left open, which is for the person.
+func collect(sess *session.Session, all bool) []Open {
 	list := []Open{}
 	at := map[string]int{} // ID -> index in list
 	add := func(text string) *Open {
@@ -113,7 +115,7 @@ func Collect(sess *session.Session) []Open {
 		_, known := at[idOf(q.Text)]
 		_, was := asked[idOf(q.Text)]
 		ours := was && strings.HasPrefix(q.ID, improvingID) // the interview may have asked the same before
-		if ours || known {
+		if ours || known || all && strings.TrimSpace(q.Text) != "" {
 			one := add(q.Text)
 			one.Person = one.Person || !ours
 			one.recommended = q.Recommended
@@ -123,7 +125,7 @@ func Collect(sess *session.Session) []Open {
 		_, known := at[idOf(point)]
 		_, was := asked[idOf(point)]
 		ours := was && !ofInterview(sess, point)
-		if ours || known {
+		if ours || known || all && strings.TrimSpace(point) != "" {
 			one := add(point)
 			one.Person = one.Person || !ours
 		}
@@ -354,7 +356,7 @@ func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session
 			}
 			p := Proposal{Open: one, Question: oneLine(a.Question), Answer: oneLine(a.Answer), Reason: oneLine(a.Reason)}
 			p.Small = a.For == "small" && !one.Person &&
-				!slices.ContainsFunc([]string{one.Text, p.Question, p.Answer}, interview.ForPerson)
+				!slices.ContainsFunc([]string{one.Text, p.Question, p.Answer}, ForPerson)
 			proposals = append(proposals, p)
 		}
 	}

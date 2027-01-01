@@ -1,6 +1,7 @@
 // The rules of the card at the end of a Quick start: what it shows, what its button does, and when it asks once more.
 // Nothing here touches the page or the server.
 import { withoutStars } from "./bold.mjs";
+import { acceptedBy, lackText } from "./decisions.mjs";
 import { leftOutOf } from "./doubles.mjs";
 import { plainWords, pointTitle, splitAssumptions, wordsIn as same } from "./interview.mjs";
 import { fullName, nameProblem } from "./newrepo.mjs";
@@ -28,8 +29,10 @@ export function roadmapOf(plan, waves) {
   ].filter((group) => group.title || group.epics.length);
 }
 
-// blockedText says that no ticket can be built, and why. missing is what readMissing of release.mjs returns.
-export function blockedText({ text, more, unread }) {
+// blockedText says that no ticket can be built, and why. missing is what readMissing of release.mjs returns. With lack, see
+// withLack of decisions.mjs, it has only the numbers.
+export function blockedText({ text, more, unread, lack }) {
+  if (lack) return `No ticket can be built yet: ${lackText(lack)}.`;
   return [
     "No ticket can be built yet.",
     `${unread ? "" : "Missing first: "}${text}`,
@@ -93,15 +96,25 @@ function pointsText(points) {
   return `${text}${titles.length < points.length ? ", among them" : ""}: ${names}${/[?!]$/.test(names) ? "" : "."}`;
 }
 
+// decisionsText says how the open decisions can be settled. How many there are stands in readyText if that has the numbers.
+function decisionsText(view, missing) {
+  const { decisions = 0 } = view.lacking ?? {};
+  const all = missing?.lack ? "" : `${count(decisions, "decision is", "decisions are")} open. `;
+  if (!decisions) return missing?.lack ? "" : "No decision is open.";
+  const n = acceptedBy(view);
+  return `${all}${n ? `Accept ${n === 1 ? "the recommendation" : `all ${n} recommendations`} with one press, or answer` : "Answer"} in a message.`;
+}
+
 // summaryText says in short what the card shows, to be read aloud, or "" without a card. It has numbers and the
 // titles of the open points, no names of tickets, and what is missing first if the specification is not ready. session has the brief, and report is the plan with its scores.
-export function summaryText({ session, report, missing } = {}) {
+// decisions is the view of decisions.mjs; with it the open points are decisions like the others.
+export function summaryText({ session, report, missing, decisions } = {}) {
   if (!report?.plan) return "";
   const { milestones, epics, tickets } = listsOf(report.plan);
   return [
     `The roadmap has ${count(milestones.length, "milestone")}, ${count(epics.length, "epic")} and ${count(tickets.length, "ticket")}.`,
     readyText(report, missing),
-    pointsText(openPointsOf(session?.brief, report.plan, session?.same_questions, session?.point_notes)),
+    decisions ? decisionsText(decisions, missing) : pointsText(openPointsOf(session?.brief, report.plan, session?.same_questions, session?.point_notes)),
   ].filter(Boolean).join(" ");
 }
 
