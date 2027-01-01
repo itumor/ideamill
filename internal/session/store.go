@@ -141,6 +141,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		Refused:        map[string]string{},
 		Details:        map[string]Detail{},
 		CreatedRepos:   map[string]CreatedRepo{},
+		Followed:       map[string]string{},
 
 		Recommendations: map[string]Recommendation{},
 	}

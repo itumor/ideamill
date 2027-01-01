@@ -84,6 +84,7 @@ func Of(sess *session.Session) Trace {
 	if !ok {
 		return t.trace
 	}
+	spec = sess.FollowSpec(spec)
 	t.plan, t.spec, t.excused, t.details = *sess.Plan, spec, sess.WithoutRequirement(spec), sess.CarefulDetails(spec)
 	for _, ticket := range t.plan.Tickets {
 		t.tickets[ticket.Key] = true
@@ -379,6 +380,7 @@ func (t *tracer) statement(n int) (session.Statement, bool) {
 
 // IsCritical reports whether a requirement is critical as in a Gap: it is called so, or rests on the outcome or a decision.
 func IsCritical(sess *session.Session, r plan.Requirement) bool {
+	r.From = sess.Sources(r.From)
 	return (&tracer{sess: sess}).isCritical(r)
 }
 

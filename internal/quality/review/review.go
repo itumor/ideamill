@@ -126,6 +126,7 @@ func WithPlainQuestions(ctx context.Context, provider llm.Provider, sess *sessio
 	if provider == nil {
 		return fail(ErrNoModel)
 	}
+	spec = sess.FollowSpec(spec)
 	q, err := questionAbout(sess, spec)
 	if err != nil {
 		return fail(err)
