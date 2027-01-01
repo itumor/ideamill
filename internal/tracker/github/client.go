@@ -90,7 +90,12 @@ type Reader struct {
 
 // NewReaderFromEnv returns a Reader with the token from IDEAMILL_GITHUB_TOKEN. Without one it reads public repos only.
 func NewReaderFromEnv(options ...Option) (*Reader, error) {
-	c, err := newClient(strings.TrimSpace(os.Getenv(TokenVariable)), options)
+	return NewReader(os.Getenv(TokenVariable), options...)
+}
+
+// NewReader returns a Reader that uses the token. An empty one is allowed.
+func NewReader(token string, options ...Option) (*Reader, error) {
+	c, err := newClient(strings.TrimSpace(token), options)
 	if err != nil {
 		return nil, err
 	}

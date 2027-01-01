@@ -31,7 +31,15 @@ browser (web/) --HTTP, JSON--> internal/server
 `requirements` and `openspec` as the server does, without a store, and never imports `server`: `cmd/ideamill` gets the model from
 `server.ProviderFor` and passes it on.
 
-`internal/server` may import the other packages. Apart from `doctor` and `bench`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
+`internal/demo` has what `ideamill demo` and the test of the whole way share: a GitHub with one repo that lives in memory behind a server on
+`127.0.0.1`, the recorded answers of the model in `answers.json`, and a prepared session, which it makes with the first answer. It imports
+`interview` and never `server`: `cmd/ideamill/demo.go` connects them. The answers stand in the order of the buttons, and every quote in
+them is from `idea.txt`, the first message, so they fit whatever the person answers. A change of what a step asks the model needs new answers.
+
+`internal/e2e` has only that test. It starts `server.Run` with these answers, the GitHub in memory and a stand-in for whisper, and goes from a
+recording to released tickets. It checks the issues, links and labels, and that `factory` came last.
+
+`internal/server` may import the other packages. Apart from `doctor`, `bench` and `demo`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
 model and calls nothing outside. `plan/make` also imports `readiness`, because it sends weak tickets back to the model, and so does `interview` for vague success criteria.
 `lessons` imports it to compare the scores of tickets. `quality` imports `readiness`, `trace` and `openspec`, because it makes findings from what
@@ -1306,7 +1314,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 
 | Call | Does |
 |---|---|
-| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic"}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine |
+| `GET /api/health` | `{"ok": true, "speech": bool, "llm": "claude", "github": bool, "llm_sends_to": "Anthropic", "demo": true}`; `speech` is true when the whisper.cpp server answers; `llm_sends_to` names who gets the words for the model and is missing when they stay on this machine; `demo` is missing unless this is `ideamill demo` |
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
@@ -1409,6 +1417,15 @@ their models, but only about that of `--model`. Speech that is turned off counts
 
 `ideamill bench` takes only `--llm`, `--llm-url` and `--model` of these, and `--out`, `--case` and `--compare`. With `--llm fake` it uses the
 recorded answers of its cases and not `--model`.
+
+`ideamill demo` takes only `--listen`, which must be `localhost` or a loopback IP, and reads no setting, key or token from the environment. It
+serves the page with a prepared idea, the recorded answers and the GitHub in memory. It stores its session in a new temporary folder (below
+`TMPDIR`, if that is set) and removes it at the end. There is no speech and no Jira, and a project on gitlab.com is refused. The answers fit
+only the prepared idea and are used up in the order of the steps; a new start brings them back. The terminal and the page say that it is a
+demo, and the page opens no link to another host.
+For this `server.Config` has two fields without a flag. `Demo` is what `GET /api/health` returns. `GitHubURL` is the address of a stand-in for
+GitHub: `server.Run` refuses everything but plain `http` to a loopback IP, and the stand-in gets a made-up token, never the one in
+`IDEAMILL_GITHUB_TOKEN`. Between two writes to it there is no pause.
 
 Recordings stay on this machine: `serve` refuses a `--whisper` that is neither `localhost` nor a loopback IP unless `--whisper-remote`
 is set. An empty `--whisper` turns speech off. A recording is held in memory only, never on the disk or in the log.

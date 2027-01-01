@@ -22,6 +22,9 @@ voice or text -> interview -> brief -> roadmap, epics, tickets -> your approval 
 `docker compose up` starts Ideamill and the speech server at <http://localhost:8480>. It needs a key or a local model:
 see [Start with Docker Compose](docs/container.md). `ideamill doctor` says what is missing.
 
+To try it without a model, a microphone or GitHub, run `go run ./cmd/ideamill demo` and open the address that it prints. It has a prepared idea,
+recorded answers and a GitHub that lives in memory. Nothing goes to the internet, and nothing is left after it ends.
+
 ## Read more
 
 - [Roadmap](docs/roadmap.md): epics, milestones and what is left out
