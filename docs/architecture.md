@@ -72,6 +72,29 @@ the order in which they run:
 | Trace, score, gate | `trace`, `quality` | nothing: they are computed at each look |
 | Files and issues | `openspec`, `tracker` | `specifications`, `issues` |
 
+The steps from the interview to the improvement are functions in `internal/server`, apart from the routes, so the program can run them without a page.
+`internal/server/steps.go` has what they share:
+
+```go
+func (s *Server) interviewStep(caller context.Context, id, text string) (*session.Session, error)
+func (s *Server) repoStep(caller context.Context, id, repo string) (*session.Session, error)
+func (s *Server) evidenceStep(caller context.Context, id, shown string, allow *bool) (*session.Session, error)
+func (s *Server) assumptionsStep(caller context.Context, id, shown string) (*session.Session, error)
+func (s *Server) planStep(caller context.Context, id string) (*session.Session, error)
+func (s *Server) specStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error)
+func (s *Server) designStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error)
+func (s *Server) reviewStep(caller context.Context, id, hash string) (*session.Session, error)
+func (s *Server) improveStep(ctx context.Context, id, hash string, progress func(round, calls int)) (*session.Session, improvedSpec, error)
+```
+
+- **A route** reads the input, takes the lock of the session with `startRound`, sets the deadlines of the connection and writes the answer.
+- **A step does not take the lock**, so that a caller can hold it for several steps in a row. Whoever calls a step takes it first. Only reading a
+  repo works without it, because a person can choose another repo while the model works.
+- **A step ends** with the context of its caller, with the program and at its own time limit. If that context is cancelled, nothing is stored, also if the model has
+  answered already. Only improving then stores its best revision.
+- **An error** of a step carries the status and the sentence with which its route answers, where the step has one of its own. `failure` says what the
+  model did not do although the step ended well.
+
 `internal/bench/way_test.go` proves that they keep the promise together. It takes each case of the benchmark through all of them, with recorded
 answers and the GitHub of `internal/demo`. What a case needs beyond the benchmark stands in `internal/bench/way/<case>.json`. A change of what a step asks
 the model can need new answers there.
@@ -722,7 +745,8 @@ their requirements in `existing`, and says in `change` what happens to one of th
   names one that does not exist. A criterion that was not asked for, a statement that does not exist or is gone, an unknown kind and a missing
   name are refused too. Problems of requirements that were there before refuse nothing.
 - **After the second answer** each requirement without a problem is used, and `plan.Complete` makes a plain one for every criterion that is
-  left. `Write` returns a complete specification also with an error.
+  left. `Write` returns a complete specification also with an error. The server stores it after an error of the model or at the time limit, and not if the call was
+  cancelled.
 - **A second run** changes only criteria that are missing or plain. A requirement with the mark `edited` stays as it is, also with a plain
   scenario, and the model is not asked for its criteria. All others keep their words and their number. The new requirement gets a
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
@@ -1511,7 +1535,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |
-| `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
+| `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. If the call is cancelled, for example because the page was closed, nothing is stored. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |

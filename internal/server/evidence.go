@@ -24,8 +24,7 @@ func init() {
 	})
 }
 
-// readCode reads the code that the plan touches and stores what it proves. The code of a private repo is
-// read only after a person allowed it for this repo. An error of GitHub or of the model changes nothing.
+// readCode reads the code that the plan touches and answers with the session.
 func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		// Repo is the one that the page showed. Without it the present one counts.
@@ -36,11 +35,6 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
 	id := r.PathValue("id")
 	// A round and the plan change what the model gets here, so they never run side by side.
 	if !s.startRound(id) {
@@ -48,79 +42,73 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
+	extendDeadlines(w, evidenceTimeout+10*time.Second)
+	sess, err := s.evidenceStep(r.Context(), id, in.Repo, in.Allow)
+	writeStep(w, sess, err)
+}
+
+// evidenceStep reads the code that the plan touches and stores what it proves. shown is the repo that the caller means, or
+// "" for the present one. The code of a private repo is read only after a person allowed it for this repo: allow is their
+// answer, or nil if the stored one counts. An error of GitHub or of the model changes nothing. The caller holds the lock of
+// startRound.
+func (s *Server) evidenceStep(caller context.Context, id, shown string, allow *bool) (*session.Session, error) {
+	store, sess, err := s.openSession(id)
 	if err != nil {
-		writeSessionError(w, err)
-		return
+		return nil, err
 	}
 	repo := sess.Repo
 	switch {
-	case in.Repo != "" && in.Repo != repo:
-		writeEvidenceError(w, r, repo, errOtherRepo)
-		return
+	case shown != "" && shown != repo:
+		return nil, evidenceError(caller, repo, errOtherRepo)
 	case sess.Plan == nil:
-		writeEvidenceError(w, r, repo, errNoPlan)
-		return
+		return nil, errNoPlan
 	case issue.IsGitLab(repo):
-		writeError(w, http.StatusConflict, "Go on without the code: Ideamill reads it only from a repo on GitHub.")
-		return
+		return nil, &stepError{status: http.StatusConflict, sentence: "Go on without the code: Ideamill reads it only from a repo on GitHub."}
 	case issue.IsJira(repo):
-		writeError(w, http.StatusConflict, "Go on without the code: Ideamill reads it only from a repo on GitHub, and this session is in Jira.")
-		return
+		return nil, &stepError{status: http.StatusConflict, sentence: "Go on without the code: Ideamill reads it only from a repo on GitHub, and this session is in Jira."}
 	case len(sess.Repos[repo].Names) == 0:
-		writeEvidenceError(w, r, repo, evidence.ErrNoNames)
-		return
+		return nil, evidenceError(caller, repo, evidence.ErrNoNames)
 	}
 	if s.provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
-		return
+		return nil, errNoProvider
 	}
 	reader, err := s.openGitHub()
 	if err != nil {
 		log.Printf("read the code: %v", err) // names the variable, never the token
-		writeError(w, http.StatusServiceUnavailable, "Check "+github.TokenVariable+" and start Ideamill again: it does not hold a usable token.")
-		return
+		return nil, noToken(err)
 	}
 
-	extendDeadlines(w, evidenceTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), evidenceTimeout)
+	ctx, cancel := s.stepContext(caller, evidenceTimeout)
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
 
 	public, err := reader.IsPublic(ctx, repo)
 	if err != nil {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
 	allowed := sess.Code[repo].Allowed
-	if in.Allow != nil && (!public || !*in.Allow) { // a public repo needs no yes, so none is stored
-		allowed = *in.Allow
+	if allow != nil && (!public || !*allow) { // a public repo needs no yes, so none is stored
+		allowed = *allow
 	}
 	if !public && !allowed {
-		s.refuseCode(w, r, store, id, repo)
-		return
+		return nil, refuseCode(caller, store, id, repo)
 	}
 	code, err := evidence.Collect(ctx, s.provider, reader, sess, allowed)
 	if errors.Is(err, github.ErrPrivateCode) { // it became private while the model worked
-		s.refuseCode(w, r, store, id, repo)
-		return
+		return nil, refuseCode(caller, store, id, repo)
 	}
 	if err != nil {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
 	// The checks of the assumptions rest on files too, and those can have changed.
 	hashes, err := evidence.ProofHashes(ctx, reader, sess, allowed)
 	if errors.Is(err, github.ErrPrivateCode) {
-		s.refuseCode(w, r, store, id, repo)
-		return
+		return nil, refuseCode(caller, store, id, repo)
 	}
 	if err != nil {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
 	before := planHash(sess)
-	sess, err = store.Update(id, func(v *session.Session) error {
+	sess, err = storeStep(caller, store, id, func(v *session.Session) error {
 		if v.Repo != repo {
 			return errOtherRepo
 		}
@@ -133,20 +121,15 @@ func (s *Server) readCode(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if errors.Is(err, errOtherRepo) {
-		writeEvidenceError(w, r, repo, err)
-		return
+		return nil, evidenceError(caller, repo, err)
 	}
-	if err != nil {
-		writePlanError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
+	return sess, err
 }
 
 // refuseCode stores that the repo is private and that nobody allowed it, so that the page can ask. What was read
-// before stays.
-func (s *Server) refuseCode(w http.ResponseWriter, r *http.Request, store *session.Store, id, repo string) {
-	_, err := store.Update(id, func(v *session.Session) error {
+// before stays. It always returns an error.
+func refuseCode(caller context.Context, store *session.Store, id, repo string) error {
+	_, err := storeStep(caller, store, id, func(v *session.Session) error {
 		code, ok := v.Code[repo]
 		if !ok {
 			code.Files, code.LeftOut, code.Evidence = []session.CodeFile{}, []session.CodeFile{}, []session.Evidence{}
@@ -156,32 +139,29 @@ func (s *Server) refuseCode(w http.ResponseWriter, r *http.Request, store *sessi
 		return nil
 	})
 	if err != nil {
-		writeSessionError(w, err)
-		return
+		return err
 	}
-	writeEvidenceError(w, r, repo, errCodePrivate)
+	return evidenceError(caller, repo, errCodePrivate)
 }
 
-func writeEvidenceError(w http.ResponseWriter, r *http.Request, repo string, err error) {
+// evidenceError says what to do after an error of reading the code or of checking the assumptions.
+func evidenceError(caller context.Context, repo string, err error) error {
 	var failed *github.Error
 	switch {
 	case errors.Is(err, errCodePrivate):
-		writeError(w, http.StatusForbidden, "Allow the model to have the code of "+repo+" first: the repo is private, so no code was read.")
+		return &stepError{http.StatusForbidden, "Allow the model to have the code of " + repo + " first: the repo is private, so no code was read.", err}
 	case errors.Is(err, errOtherRepo):
-		writeError(w, http.StatusConflict, "Load the page again: the repo of the session was changed meanwhile.")
+		return &stepError{http.StatusConflict, "Load the page again: the repo of the session was changed meanwhile.", err}
 	case errors.Is(err, evidence.ErrNoNames):
-		writeError(w, http.StatusConflict, "Read the repo first: Ideamill knows no names of files of it.")
-	case errors.Is(err, errNoPlan):
-		writePlanError(w, err)
+		return &stepError{http.StatusConflict, "Read the repo first: Ideamill knows no names of files of it.", err}
 	case errors.As(err, &failed):
-		writeRepoError(w, r, repo, err) // the same sentences as for reading the repo
+		return repoError(caller, repo, err) // the same sentences as for reading the repo
 	case errors.Is(err, context.DeadlineExceeded):
 		log.Printf("read the code of %s: %v", repo, err)
-		writeError(w, http.StatusGatewayTimeout, "Try again, or use a faster model: reading the code took too long.")
-	default:
-		if r.Context().Err() == nil {
-			log.Printf("read the code of %s: %v", repo, err)
-		}
-		writeError(w, http.StatusBadGateway, "Try again, or look at the output of Ideamill: the code could not be read, or the model gave no usable answer.")
+		return &stepError{http.StatusGatewayTimeout, "Try again, or use a faster model: reading the code took too long.", err}
 	}
+	if caller.Err() == nil {
+		log.Printf("read the code of %s: %v", repo, err)
+	}
+	return &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the code could not be read, or the model gave no usable answer.", err}
 }

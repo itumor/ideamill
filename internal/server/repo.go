@@ -27,8 +27,8 @@ func init() {
 	})
 }
 
-// readRepo reads a repo, makes it the repo of the session and stores what was read. If
-// the repo cannot be read, the session stays as it is. A project on GitLab or in Jira is only chosen.
+// readRepo makes a repo the repo of the session. It does not take the lock of startRound, because a person can choose
+// another repo while the model works.
 func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Repo string `json:"repo"`
@@ -45,78 +45,76 @@ func (s *Server) readRepo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, problem)
 		return
 	}
-	store, err := s.sessions()
+	extendDeadlines(w, repoTimeout+10*time.Second)
+	sess, err := s.repoStep(r.Context(), r.PathValue("id"), in.Repo)
+	writeStep(w, sess, err)
+}
+
+// repoStep reads a repo, makes it the repo of the session and stores what was read. If the repo cannot be read, the
+// session stays as it is. A project on GitLab or in Jira is only chosen. The name of the repo is one that checkSession takes.
+func (s *Server) repoStep(caller context.Context, id, repo string) (*session.Session, error) {
+	store, _, err := s.openSession(id) // before GitHub is asked
 	if err != nil {
-		writeSessionError(w, err)
-		return
+		return nil, err
 	}
-	id := r.PathValue("id")
-	if _, err := store.Get(id); err != nil { // before GitHub is asked
-		writeSessionError(w, err)
-		return
-	}
-	if issue.IsGitLab(in.Repo) || issue.IsJira(in.Repo) {
-		s.chooseProject(w, store, id, in.Repo)
-		return
+	if issue.IsGitLab(repo) || issue.IsJira(repo) {
+		return s.chooseProject(caller, store, id, repo)
 	}
 	reader, err := s.openGitHub()
 	if err != nil {
 		log.Printf("read a repo: %v", err)
-		writeError(w, http.StatusServiceUnavailable, "Check "+github.TokenVariable+" and start Ideamill again: it does not hold a usable token.")
-		return
+		return nil, noToken(err)
 	}
 
-	extendDeadlines(w, repoTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), repoTimeout)
+	ctx, cancel := s.stepContext(caller, repoTimeout)
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
-	content, err := reader.Read(ctx, in.Repo)
+	content, err := reader.Read(ctx, repo)
 	if err != nil {
-		writeRepoError(w, r, in.Repo, err)
-		return
+		return nil, repoError(caller, repo, err)
 	}
-	sess, err := store.Update(id, func(v *session.Session) error {
+	return storeStep(caller, store, id, func(v *session.Session) error {
 		if v.Repos == nil { // a file of an older version
 			v.Repos = map[string]session.RepoContent{}
 		}
-		old := v.Repos[in.Repo]
+		old := v.Repos[repo]
 		content.Facts = stillTrue(old.Facts, old, content)
-		v.Repo = in.Repo
-		v.Repos[in.Repo] = content
+		v.Repo = repo
+		v.Repos[repo] = content
 		return nil
 	})
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
+}
+
+// noToken is the error for a token of GitHub that cannot be used. The cause names the variable, never the token.
+func noToken(err error) error {
+	return &stepError{http.StatusServiceUnavailable, "Check " + github.TokenVariable + " and start Ideamill again: it does not hold a usable token.", err}
 }
 
 func writeRepoError(w http.ResponseWriter, r *http.Request, repo string, err error) {
+	writeStepError(w, repoError(r.Context(), repo, err))
+}
+
+// repoError says what to do after an error of GitHub, and logs one that nobody caused by leaving.
+func repoError(caller context.Context, repo string, err error) error {
 	var failed *github.Error
 	switch {
 	case errors.Is(err, github.ErrNoRepo):
-		writeError(w, http.StatusNotFound, "Check the name, or set "+github.TokenVariable+
-			" to a token that may read the repo and start Ideamill again: GitHub shows no repo "+repo+".")
-		return
+		return &stepError{http.StatusNotFound, "Check the name, or set " + github.TokenVariable +
+			" to a token that may read the repo and start Ideamill again: GitHub shows no repo " + repo + ".", err}
 	case errors.Is(err, github.ErrToken):
-		writeError(w, http.StatusBadGateway, "Check "+github.TokenVariable+" and start Ideamill again: GitHub does not accept the token.")
-		return
+		return &stepError{http.StatusBadGateway, "Check " + github.TokenVariable + " and start Ideamill again: GitHub does not accept the token.", err}
 	case errors.Is(err, github.ErrLimit):
-		writeError(w, http.StatusServiceUnavailable, "Try again later: GitHub allows no more calls now, and it allows more of them with a token in "+github.TokenVariable+".")
-		return
+		return &stepError{http.StatusServiceUnavailable, "Try again later: GitHub allows no more calls now, and it allows more of them with a token in " + github.TokenVariable + ".", err}
 	}
-	if r.Context().Err() == nil {
+	if caller.Err() == nil {
 		log.Printf("read the repo %s: %v", repo, err) // these errors hold no token
 	}
 	switch {
 	case errors.As(err, &failed) && failed.Status == http.StatusForbidden:
-		writeError(w, http.StatusBadGateway, "Give the token in "+github.TokenVariable+" the right to read the files and the issues of "+repo+": GitHub refused it.")
+		return &stepError{http.StatusBadGateway, "Give the token in " + github.TokenVariable + " the right to read the files and the issues of " + repo + ": GitHub refused it.", err}
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "Try again: GitHub took too long.")
-	default:
-		writeError(w, http.StatusBadGateway, "Try again, or look at the output of Ideamill: the repo could not be read.")
+		return &stepError{http.StatusGatewayTimeout, "Try again: GitHub took too long.", err}
 	}
+	return &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the repo could not be read.", err}
 }
 
 // storeFacts puts the facts of a round into v, unless the session has another repo by

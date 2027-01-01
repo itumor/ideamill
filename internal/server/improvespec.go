@@ -89,9 +89,8 @@ type improvedSpec struct {
 	Changed bool   `json:"changed"` // the specification is another one now and needs a new approval
 }
 
-// improveSpecification improves the saved specification until it is good enough, and stores the best revision, also when
-// the person stops it or leaves the page. The model works on a copy and outside of the lock of the Store, so a plan or a
-// specification that a person saved meanwhile wins, and so does a statement that they confirmed meanwhile.
+// improveSpecification improves the saved specification and answers with the report of the best revision. Meanwhile the run
+// can be watched and stopped. It ends too when the person leaves the page.
 func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Hash string `json:"plan_sha256"`
@@ -105,12 +104,7 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 	}
 	rounds, err := specRounds(s.cfg)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Correct the number in --spec-rounds and start Ideamill again.")
-		return
-	}
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
+		writeStepError(w, badRounds(err))
 		return
 	}
 	id := r.PathValue("id")
@@ -120,53 +114,73 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-	before := specHash(sess)
-	switch {
-	case sess.Plan == nil:
-		writePlanError(w, errNoPlan)
-		return
-	case planHash(sess) != in.Hash:
-		writePlanError(w, errPlanChanged)
-		return
-	case before == "":
-		writePlanError(w, errNoSpec)
-		return
-	case s.rubric == nil:
-		writeQualityError(w, errNoRubric)
-		return
-	}
-	if rounds == 0 {
-		s.writeImproved(w, sess, improvedSpec{Stop: stopOff})
-		return
-	}
-
 	// The first review, and an improvement with its review in each round.
 	extendDeadlines(w, time.Duration(1+2*rounds)*improveStepTimeout+10*time.Second)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
 	run := &improving{stop: cancel, now: improveProgress{Running: true, Limit: rounds}}
 	s.improving.Store(id, run)
 	defer s.improving.Delete(id)
+	sess, out, err := s.improveStep(ctx, id, in.Hash, run.set)
+	if err != nil {
+		writeStepError(w, err)
+		return
+	}
+	out.qualityReport, err = s.qualityOf(sess)
+	if err != nil {
+		writeQualityError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// improveStep improves the saved specification of the plan with that hash until it is good enough, and stores the best
+// revision, also when ctx ends before that. Beside the session it returns why it ended and the counts, without the report.
+// progress gets the number of the improvement that runs and the calls of the model so far; it can be nil. The model works
+// on a copy and outside of the lock of the Store, so a plan or a specification that a person saved meanwhile wins, and so
+// does a statement that they confirmed meanwhile. The caller holds the lock of startRound.
+func (s *Server) improveStep(ctx context.Context, id, hash string, progress func(round, calls int)) (*session.Session, improvedSpec, error) {
+	fail := func(err error) (*session.Session, improvedSpec, error) { return nil, improvedSpec{}, err }
+	rounds, err := specRounds(s.cfg)
+	if err != nil {
+		return fail(badRounds(err))
+	}
+	store, sess, err := s.openSession(id)
+	if err != nil {
+		return fail(err)
+	}
+	before := specHash(sess)
+	switch {
+	case sess.Plan == nil:
+		return fail(errNoPlan)
+	case planHash(sess) != hash:
+		return fail(errPlanChanged)
+	case before == "":
+		return fail(errNoSpec)
+	case s.rubric == nil:
+		return fail(errNoRubric)
+	case rounds == 0:
+		return sess, improvedSpec{Stop: stopOff}, nil
+	}
+
+	// Each review and each improvement has a time limit of its own.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
 	result, err := loop.Run(ctx, sess, loop.Settings{
-		Writer: s.provider, Reviewer: s.reviewModel(), Rubric: *s.rubric, Rounds: rounds, StepTime: improveStepTimeout, Progress: run.set,
+		Writer: s.provider, Reviewer: s.reviewModel(), Rubric: *s.rubric, Rounds: rounds, StepTime: improveStepTimeout, Progress: progress,
 	})
 	if err != nil {
 		log.Printf("session %s: %v", id, err)
-		writeImproveError(w, err)
-		return
+		return fail(improveError(err))
 	}
 	if result.Problem != nil && result.Revision.Stop != session.StopPerson {
 		log.Printf("session %s: improve the specification: %v", id, result.Problem)
 	}
 	began := sess
+	// Not storeStep, because the best revision is stored also after the end of ctx.
 	sess, err = store.Update(id, func(v *session.Session) error {
-		if planHash(v) != in.Hash {
+		if planHash(v) != hash {
 			return errPlanChanged
 		}
 		if specHash(v) != before {
@@ -179,17 +193,19 @@ func (s *Server) improveSpecification(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if errors.Is(err, loop.ErrConfirmedMeanwhile) {
-		writeError(w, http.StatusConflict, "Improve the specification again: a decision was confirmed meanwhile, and the result words it in another way, so nothing was stored.")
-		return
+		return fail(&stepError{http.StatusConflict, "Improve the specification again: a decision was confirmed meanwhile, and the result words it in another way, so nothing was stored.", err})
 	}
 	if err != nil {
-		writePlanError(w, err)
-		return
+		return fail(err)
 	}
-	s.writeImproved(w, sess, improvedSpec{
+	return sess, improvedSpec{
 		Stop: result.Revision.Stop, Rounds: result.Revision.Rounds, Calls: result.Revision.Calls,
 		Asked: len(result.Questions) + len(result.OpenPoints), Changed: result.Changed,
-	})
+	}, nil
+}
+
+func badRounds(err error) error {
+	return &stepError{http.StatusInternalServerError, "Correct the number in --spec-rounds and start Ideamill again.", err}
 }
 
 // storeImproved puts the best revision into the session: the plan, the specification, the review and the questions together.
@@ -214,16 +230,6 @@ func storeImproved(v *session.Session, result *loop.Result) {
 	for _, report := range result.Reports {
 		v.AddReport(report)
 	}
-}
-
-func (s *Server) writeImproved(w http.ResponseWriter, sess *session.Session, out improvedSpec) {
-	report, err := s.qualityOf(sess)
-	if err != nil {
-		writeQualityError(w, err)
-		return
-	}
-	out.qualityReport = report
-	writeJSON(w, http.StatusOK, out)
 }
 
 // getImproving says how far the run of a session is. Without one, running is false.
@@ -257,17 +263,16 @@ func (s *Server) improvingOf(w http.ResponseWriter, r *http.Request) (improvePro
 	return improveProgress{}, true
 }
 
-// writeImproveError says what to do after a run that could not even begin.
-func writeImproveError(w http.ResponseWriter, err error) {
+// improveError says what to do after a run that could not even begin.
+func improveError(err error) error {
 	const stored = " Nothing was stored."
 	switch {
 	case errors.Is(err, loop.ErrNoModel):
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model, then improve the specification again: there is none now."+stored)
+		return &stepError{http.StatusServiceUnavailable, "Start Ideamill with a model, then improve the specification again: there is none now." + stored, err}
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "Improve the specification again, or use a faster model: the review took too long."+stored)
-	default:
-		writeError(w, http.StatusBadGateway, "Improve the specification again, or look at the output of Ideamill: the model gave no usable review."+stored)
+		return &stepError{http.StatusGatewayTimeout, "Improve the specification again, or use a faster model: the review took too long." + stored, err}
 	}
+	return &stepError{http.StatusBadGateway, "Improve the specification again, or look at the output of Ideamill: the model gave no usable review." + stored, err}
 }
 
 // noteDesign remembers what a person changes in the design with the call next, so that no improvement words it again. It

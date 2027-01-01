@@ -128,15 +128,8 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	s.runRound(w, r, in.Text)
 }
 
-// runRound runs one round of the interview with text and answers with the session. The
-// model works outside of the lock of the Store, so that the session can be read and
-// renamed meanwhile.
+// runRound runs one round of the interview with text and answers with the session.
 func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
-	store, err := s.sessions()
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
 	id := r.PathValue("id")
 	// Before the session is read, so that a round always builds on the one before.
 	if !s.startRound(id) {
@@ -144,31 +137,32 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 		return
 	}
 	defer s.endRound(id)
-	sess, err := store.Get(id)
+	extendDeadlines(w, roundTimeout+10*time.Second)
+	sess, err := s.interviewStep(r.Context(), id, text)
+	writeStep(w, sess, err)
+}
+
+// interviewStep runs one round of the interview with what the person said. The model works outside of the lock of the
+// Store, so that the session can be read and renamed meanwhile. The caller holds the lock of startRound.
+func (s *Server) interviewStep(caller context.Context, id, text string) (*session.Session, error) {
+	store, before, err := s.openSession(id) // before is what the model sees
 	if err != nil {
-		writeSessionError(w, err)
-		return
+		return nil, err
 	}
 	if s.provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "Start Ideamill with a model: set --llm to claude, to anthropic or openai with a model in --model, or to fake with a file in --model.")
-		return
+		return nil, errNoProvider
 	}
 
-	extendDeadlines(w, roundTimeout)
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := s.stepContext(caller, roundTimeout)
 	defer cancel()
-	// A round takes longer than the end of the program waits.
-	defer context.AfterFunc(s.life, cancel)()
-	result, err := interview.Round(ctx, s.provider, sess, text)
+	result, err := interview.Round(ctx, s.provider, before, text)
 	if err != nil {
-		if ctx.Err() == nil {
+		if !errors.Is(ctx.Err(), context.Canceled) {
 			log.Printf("session %s: %v", id, err)
 		}
-		writeError(w, http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable answer.")
-		return
+		return nil, &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable answer.", err}
 	}
-	before := sess // what the model saw
-	sess, err = store.Update(id, func(v *session.Session) error {
+	return storeStep(caller, store, id, func(v *session.Session) error {
 		message := len(v.Messages) // the index of what the person said
 		v.Messages = append(v.Messages, result.Messages...)
 		v.Questions = result.Questions
@@ -179,11 +173,6 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 		storeFacts(v, before, result.Facts)
 		return nil
 	})
-	if err != nil {
-		writeSessionError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, sess)
 }
 
 // startRound reports whether the session was free. Then endRound must follow.
