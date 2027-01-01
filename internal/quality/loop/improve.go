@@ -334,7 +334,7 @@ func (c *change) tickets(given []ticket) []plan.Ticket {
 		if t.Title == "" || t.Goal == "" || len(t.Build) == 0 || len(t.Tests) < min(1, len(old.Tests)) || len(t.NotIn) < min(1, len(old.NotIn)) {
 			c.refuse("%s lost one of its texts: return the whole ticket", name)
 		}
-		c.keepStatements(name, slices.Concat([]string{old.Title, old.Goal}, old.Build, old.Tests, old.NotIn), slices.Concat([]string{t.Title, t.Goal}, t.Build, t.Tests, t.NotIn))
+		c.keepStatements(name, textsOfTicket(old), textsOfTicket(t))
 		c.keepNumbers(name, []string{old.Title, old.Goal}, []string{t.Title, t.Goal}, false)
 		c.keepNumbers(name, old.Build, t.Build, false)
 		c.keepNumbers(name, old.Acceptance, t.Acceptance, false)
@@ -510,7 +510,7 @@ func (c *change) design(given design) *plan.Design {
 			c.refuse("%s was corrected by a person: leave it out", name)
 			continue
 		}
-		before, after := append([]string{was.Why}, was.Alternatives...), append([]string{one.Why}, one.Alternatives...)
+		before, after := textsOfDecision(was), textsOfDecision(one)
 		c.keepNumbers(name, before, after, false)
 		c.keepStatements(name, before, after)
 		d.Decisions[i] = one
@@ -624,13 +624,72 @@ func (c *change) checkWhole(next revision) {
 
 // keepStatements refuses a change that takes a confirmed statement out of the texts in which it stands word for word.
 func (c *change) keepStatements(name string, old, next []string) {
+	for _, st := range lostStatements(c.sess.ConfirmedStatements(), old, next) {
+		c.refuse("%s changes the confirmed statement %q: it stays word for word", name, st.Text)
+	}
+}
+
+// lostStatements returns the statements that stand word for word in old and not in next.
+func lostStatements(statements []session.Statement, old, next []string) []session.Statement {
 	before, after := words(strings.Join(old, "\n")), words(strings.Join(next, "\n"))
-	for _, st := range c.sess.ConfirmedStatements() {
-		text := words(st.Text)
-		if text != "" && hasWords(before, text) && !hasWords(after, text) {
-			c.refuse("%s changes the confirmed statement %q: it stays word for word", name, st.Text)
+	lost := []session.Statement{}
+	for _, st := range statements {
+		if text := words(st.Text); text != "" && hasWords(before, text) && !hasWords(after, text) {
+			lost = append(lost, st)
 		}
 	}
+	return lost
+}
+
+// ErrConfirmedMeanwhile means that the result of a run words a statement in another way that was confirmed during the run.
+var ErrConfirmedMeanwhile = errors.New("a decision was confirmed meanwhile")
+
+// CheckConfirmed compares the result of a run with the statements that are confirmed now, by the rule that each improvement
+// keeps for those that it knows. before is the session with which the run began: what was confirmed there is no news.
+func CheckConfirmed(before *session.Session, result *Result, confirmed []session.Statement) error {
+	known := before.ConfirmedStatements()
+	fresh := []session.Statement{}
+	for _, st := range confirmed {
+		if !slices.ContainsFunc(known, func(old session.Statement) bool { return words(old.Text) == words(st.Text) }) {
+			fresh = append(fresh, st)
+		}
+	}
+	if !result.Changed || len(fresh) == 0 || before.Plan == nil {
+		return nil
+	}
+	next := textsByPlace(result.Plan, result.Spec)
+	for place, old := range textsByPlace(*before.Plan, before.Specs[plan.Hash(*before.Plan)]) {
+		if lost := lostStatements(fresh, old, next[place]); len(lost) > 0 {
+			return fmt.Errorf("%w: %s changes %q", ErrConfirmedMeanwhile, place, lost[0].Text)
+		}
+	}
+	return nil
+}
+
+// textsByPlace returns the texts of each ticket, requirement and entry of the design. A topic is one place, whether the
+// design has a part about it or says why it does not apply.
+func textsByPlace(p plan.Plan, spec plan.Spec) map[string][]string {
+	places := map[string][]string{}
+	for _, t := range p.Tickets {
+		places["the ticket "+t.Key] = textsOfTicket(t)
+	}
+	for _, one := range spec.Requirements {
+		places["the requirement "+one.ID] = textsOf(one)
+	}
+	if spec.Design == nil {
+		return places
+	}
+	add := func(place string, texts ...string) { places[place] = append(places[place], texts...) }
+	for _, part := range spec.Design.Parts {
+		add("the topic "+part.Topic, part.Text)
+	}
+	for _, skip := range spec.Design.NotNeeded {
+		add("the topic "+skip.Topic, skip.Why)
+	}
+	for _, one := range spec.Design.Decisions {
+		add("the decision "+strings.TrimSpace(one.What), textsOfDecision(one)...)
+	}
+	return places
 }
 
 // hasWords reports whether part stands in text as whole words. Both come from words.
@@ -687,6 +746,15 @@ func (q question) texts() []string {
 		}
 	}
 	return texts
+}
+
+// textsOfTicket leaves the criteria out, because each of them stays word for word anyway.
+func textsOfTicket(t plan.Ticket) []string {
+	return slices.Concat([]string{t.Title, t.Goal}, t.Build, t.Tests, t.NotIn)
+}
+
+func textsOfDecision(d plan.DesignDecision) []string {
+	return append([]string{d.Why}, d.Alternatives...)
 }
 
 func textsOf(r plan.Requirement) []string {
