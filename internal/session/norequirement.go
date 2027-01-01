@@ -20,7 +20,7 @@ type NoRequirement struct {
 // counts only for a decision in the brief that still has the same text, that no requirement of spec names, and of which
 // no person said that it needs one.
 func (s *Session) WithoutRequirement(spec plan.Spec) map[string]string {
-	named := namedBy(spec)
+	named := namedBy(s.FollowSpec(spec))
 	reasons := map[string]string{}
 	for id, entry := range s.NoRequirement {
 		if s.fits(id, entry) && !entry.Needed && !named[id] {
@@ -74,7 +74,7 @@ func (s *Session) fits(id string, entry NoRequirement) bool {
 func (s *Session) keepNoRequirement() {
 	named := map[string]bool{}
 	if s.Plan != nil {
-		named = namedBy(s.Specs[plan.Hash(*s.Plan)])
+		named = namedBy(s.FollowSpec(s.Specs[plan.Hash(*s.Plan)]))
 	}
 	kept := maps.Clone(s.NoRequirement)
 	maps.DeleteFunc(kept, func(id string, entry NoRequirement) bool {

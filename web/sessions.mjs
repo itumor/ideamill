@@ -66,6 +66,9 @@ export const readCode = (id, repo, allow) => call("POST", `${path(id)}/evidence`
 // checkAssumptions lets the model compare the technical assumptions of the brief with the code of the repo, which can
 // take many minutes, and returns the session with the result in checks.
 export const checkAssumptions = (id, hash) => call("POST", `${path(id)}/assumptions`, { plan_sha256: hash });
+// confirmAssumptions makes decisions of the assumptions with these numbers, such as S4, word for word and without the model, and
+// returns the session.
+export const confirmAssumptions = (id, statements) => call("POST", `${path(id)}/assumptions/confirm`, { statements });
 // writeSpec lets the model word the criteria of the plan with that hash as requirements, which can take many minutes. It
 // returns {plan_sha256, spec_sha256, spec, problems}, and failed if the model did not do all of it.
 export const writeSpec = (id, hash) => call("POST", `${path(id)}/spec`, { plan_sha256: hash });

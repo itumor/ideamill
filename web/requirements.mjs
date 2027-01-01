@@ -20,11 +20,22 @@ export function byEpic(plan, requirements) {
   return groups;
 }
 
-// statementsOf says what the statements are from which the requirement comes. statements is the one of the session.
-export const statementsOf = ({ from }, statements) => (from ?? []).map((number) => {
-  const found = statements?.[`S${number}`];
-  if (!found) return `S${number}: this statement does not exist`;
-  return `S${number}: ${plainWords(found.text)}${found.gone ? " (no longer in the brief)" : ""}`;
+// newest follows the number of a statement to the one that took its place, by the rule of Session.FollowSpec.
+function newest(id, followed) {
+  const seen = new Set();
+  let now = id;
+  while (!seen.has(now) && Object.hasOwn(followed ?? {}, now)) {
+    seen.add(now);
+    now = followed[now];
+  }
+  return now;
+}
+
+// statementsOf says what the statements are from which the requirement comes. statements and followed are those of the session.
+export const statementsOf = ({ from }, statements, followed) => [...new Set((from ?? []).map((number) => newest(`S${number}`, followed)))].map((id) => {
+  const found = statements?.[id];
+  if (!found) return `${id}: this statement does not exist`;
+  return `${id}: ${plainWords(found.text)}${found.gone ? " (no longer in the brief)" : ""}`;
 });
 
 // criterionText names the ticket of a criterion with its title.
@@ -126,7 +137,7 @@ export function startRequirements(changed) {
   const isDirty = ({ stored, draft, out }) => draft !== null && (Object.keys(out).length > 0 || !same(stored, draft));
   // isOpenWork tells whether folding would hide something that the person began and did not save.
   const isOpenWork = (state) => isDirty(state) || state.asking !== null;
-  const signature = ({ plan, specs, statements, design_code: code }) => JSON.stringify([plan, specs, statements, code]);
+  const signature = ({ plan, specs, statements, followed, design_code: code }) => JSON.stringify([plan, specs, statements, followed, code]);
 
   function show(session) {
     if (session?.id !== shown?.id) { // the person left the idea
@@ -347,7 +358,7 @@ export function startRequirements(changed) {
     }
 
     const problems = state.report.problems ?? [];
-    const sources = statementsOf(r, statements);
+    const sources = statementsOf(r, statements, shown.followed);
     box.append(
       ...listOf(problemsBeside(r.id, problems), "wrong"),
       make("p", `Kind: ${r.kind}. ${r.critical ? "Critical." : "Not critical."}${r.edited ? " Corrected by a person." : ""}`),
