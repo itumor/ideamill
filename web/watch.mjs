@@ -21,9 +21,10 @@ export function statusOf(repo, now = new Date()) {
 }
 
 // summaryOf says in one line how a look ended, what it cost and how much it found.
+// While a look runs and has found nothing, it is not known yet whether there is something new.
 export const summaryOf = (entry) => [
   time(entry.started), entry.repo, results[entry.result] ?? entry.result, count(entry.calls, "call to the model", "calls to the model"),
-  entry.found.length ? count(entry.found.length, "proposal", "proposals") : "nothing new",
+  ...(entry.found.length ? [count(entry.found.length, "proposal", "proposals")] : entry.result === "working" ? [] : ["nothing new"]),
 ].join(" · ");
 
 // foundText says what became of a proposal.
