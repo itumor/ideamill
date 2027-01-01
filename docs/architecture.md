@@ -645,6 +645,8 @@ one minute each time, and sends the request again at most three times. One quest
 `--llm` accepts `claude`, `anthropic`, `openai` and `fake` and refuses every other name at the start. With `fake`, `--model` is the path of the file:
 a JSON array with one answer for each call.
 An answer that does not parse or breaks a rule is sent back once with the reason. A second bad answer is an error that the page shows.
+The person never saw a refused answer, so the rules in `internal/interview/prompt.md` forbid to mention it, a correction, a name of a field
+or the rules themselves in what a person reads.
 
 Two statements that contradict each other come back in `contradictions`: two word-for-word quotes and the title of the question
 that settles them. An answer without that question, or with a new decision that rests on one of the quotes, breaks a rule. A decision
@@ -682,6 +684,10 @@ decided against. An answer of the interview may have these parts in `proposal`; 
   `brief.assumptions`, unless it became a decision. A part without any entry left is missing again.
 - **Proof.** A new entry quotes the person in `said`, or stands in `brief.assumptions` as "part: text". So the rules of the mode for
   assumptions hold for it, and the page lets the person confirm or correct it.
+- **Only the view has plain words.** The page shows and reads aloud "needs: Water" as "What it needs: Water". `plainWords` in
+  `web/interview.mjs` does that with the table `proposalParts`, at the start of a line, after an opening quotation mark and after the
+  starts of the messages of "Confirm" and "Correct". What is stored, what the model gets and what the two buttons send keep the name,
+  because Go finds the part by it. A test compares the table with `session.ProposalParts()`.
 - **Success can be measured.** `readiness.NotMeasurable` refuses a criterion with a vague word, such as "better" or "fast", unless it
   has a number, a date or an example. The words are English and a net only: a sentence without such a word counts as something to observe.
 - **"There is none"** is an answer. It is stored as the only entry of its part, in this wording in every language, and needs no number.
