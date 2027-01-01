@@ -70,7 +70,7 @@ the order in which they run:
 |---|---|---|
 | Interview | `interview` | `brief`, `statements`, `proposal`, `questions` |
 | Plan | `plan/make`, checked by `plan` and `readiness` | `plan` |
-| Open questions | `settle`, again after the improvement | `settled`, changed tickets in `plan`, assumptions in `brief` |
+| Open questions | `settle`, again after the improvement | `settled`, `small_choices`, `answer_decisions`, changed tickets in `plan`, assumptions and decisions in `brief` |
 | Reading | `evidence` | `code`, `checks` |
 | Requirements | `requirements` | `specs` |
 | Design | `design` | `design` in `specs`, `design_code` |
@@ -219,7 +219,7 @@ When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs
 the page of a session has too, and beside them only `GET /newrepo`. It stores nothing of its own: `new_repos`, `issues`, `doubles` and the stage tell how far it is.
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
-  their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
+  their reasons. What holds in `small_choices` stands under a heading of its own, "Small things that Ideamill chose. Say so if one is wrong.", also on an earlier card. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
   Questions of one group in `same_questions` stand there once. A point with an entry in `point_notes` has its title before its text, here, in the brief of the page and, without the text, in the summary that is
   read aloud. The card of an earlier message has neither the groups nor the titles and shows each question.
 - **No ticket is ready before the specification is.** The card reads `GET /api/sessions/{id}/quality` together with `readiness`, also after each reload and after publishing. `readMissing`
@@ -335,6 +335,7 @@ type Session struct {
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
 	Followed  map[string]string    `json:"followed"` // S40 -> S72, the decision that an assumption became; never nil
 	AnswerDecisions map[string]AnswerDecision `json:"answer_decisions"` // id of a question, as in settled -> the decision of the brief that the answer of a person became; never nil
+	SmallChoices map[string]string `json:"small_choices"` // id of a question, as in settled -> the text of the assumption that the small answer of Ideamill became; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -1013,13 +1014,21 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 - **All or nothing.** If the answers cannot be written, the plan and the brief stay, no answer is stored, and the questions stay open.
 - **What is stored.** The question leaves the interview and the brief too, and `settled` has the answer and who gave it. One of Ideamill also becomes an assumption of the
   brief with " Why: " and the reason. One of a person becomes a decision of the brief with a number, see [Statements](#statements). The specification moves with the plan, and the approval goes back.
+- **A small choice** is an answer that Ideamill gave by itself to a question that the model called small. `Close` notes the text of its assumption in `small_choices`, unless a word of
+  `interview.ForPerson` stands in the question, the answer or the reason, or the interview had assumed the same in the same words. It can be changed, but it is not true or false, so the gate does not name it and it costs
+  no points. `Session.SmallChoice` has the rule: the assumption still has that text, `settled` still has the answer with `by` `ideamill`, and `checks` has no entry for it. Any entry there means
+  that it is about the code that exists, so it counts like every other assumption. `smallChoices` in `web/interview.mjs` is the same rule for the page: the brief shows a choice
+  with "Correct" and without "Confirm". The prompt says that a question about what the code that exists does is for the person.
 - **Correcting.** An answer of the person to a question that Ideamill settled by itself replaces that answer. In each ticket that has the old answer word for word in `build` or
   `acceptance` the new one takes its place, and the words around it stay. Go refuses a rest of the old one and fewer tests; the wording of the tests in these tickets may change. If no
-  ticket has the old answer any more, the new one stands in at least one. `settled` then has the answer with `by` `person`, and the assumption leaves the brief, because what the person decided is a decision there.
+  ticket has the old answer any more, the new one stands in at least one. `settled` then has the answer with `by` `person`, and the assumption leaves the brief and `small_choices`, because what the person decided is a decision there.
+  The same in the interview: when the person corrects a small choice there, its entries in `small_choices` and in `settled` go too, and the words of the person count. `Session.DropCorrectedChoices` takes as
+  a correction only that the text left the brief, and that either `replaced` names it with a quote of the message, or the message has the whole answer, as "Correct" writes it, and the brief has a new confirmed entry.
+  When the model only rewords the choice, leaves it out or makes a decision of it, `settled` keeps the answer, because the tickets still have it and the person can correct it there.
   An answer of a person is not replaced this way.
 - **The page.** `web/settle.mjs` shows all of it below the plan under "Still to decide". It asks for the recommendations after a plan was made and after improving, if something is open,
   and otherwise only when the person presses the button, so opening a session never calls the model. It draws the recommendations from the session, so they are there after loading again; a question without one shows its text of the plan. "Recommend again" sends `again`. Its `openQuestions` counts by the
-  rules of `Collect` and `Group`, so `web/writespec.mjs` can say how many questions are open before the specification is written. Beside it stands how many assumptions neither the person nor the code confirmed, with a link to the brief. That does not hold anybody back.
+  rules of `Collect` and `Group`, so `web/writespec.mjs` can say how many questions are open before the specification is written. Beside it stands how many assumptions neither the person nor the code confirmed, without the small choices, with a link to the brief. That does not hold anybody back.
 
 ## Reading a repo
 
@@ -1321,7 +1330,7 @@ ones beside those that Go makes, which are those of the [review](#another-look-a
 
 - **An assumption** costs points until it is confirmed, in the category where it is used: that of the part of the proposal that it stands for,
   else `specification` if a requirement names it, else `design`. Unknown is minor and refuted is major; a critical one is one step worse. One
-  without an entry in `checks` is minor too, because nobody confirmed it.
+  without an entry in `checks` is minor too, because nobody confirmed it. A small choice of Ideamill costs nothing, see "Settling the open questions".
 - **A topic that is not needed** and has a reason neither earns nor costs.
 - **One fault is one finding** where two checks see the same: a broken link is left to the trace, an open point or a question of the interview is not counted again in the
   tickets that repeat it, nor in their points, whatever the case, spaces and signs, the questions of one group in `same_questions` are one finding, and a refuted assumption not again as the question that it became.
@@ -1341,7 +1350,7 @@ is no switch to go around it. It asks no model and stores nothing.
 | `scenarios` | a scenario of a critical requirement has no `when`, `then` or `test`, or is plain. Steps that stay as they stand in the repo count |
 | `success` | there is no success criterion. "There is none" is no criterion |
 | `open` | a question of the interview, an open point of the brief or a question in `open` of a ticket is left. Those of one group in `same_questions` are one reason |
-| `assumptions` | a critical assumption is refuted or unknown. One that was not compared with the code is unknown, and critical if a critical requirement or a ticket of high risk rests on it |
+| `assumptions` | a critical assumption is refuted or unknown. One that was not compared with the code is unknown, and critical if a critical requirement or a ticket of high risk rests on it. A small choice of Ideamill is not named |
 | `trace` | there is another critical gap. A scenario of a changed requirement that stays with its name and steps as it stands in the repo needs no criterion, a new or changed one does |
 | `plan` | `plan.Check` finds a problem, so the order of the tickets is not sure |
 | `files` | no OpenSpec files can be made that pass their check |

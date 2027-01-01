@@ -33,16 +33,38 @@ const partName = new RegExp(`(^(?:${rightStart}|${wrongStart})?|(?<![\\p{L}\\p{N
 // names, because the program finds the part of an assumption by them.
 export const plainWords = (text) => text?.replace(partName, (_, before, part) => `${before}${proposalParts[part]}: `);
 
+// sameSpaces makes texts equal that differ only in spaces, as session.SameText does.
+const sameSpaces = (text) => text.trim().split(/\s+/).join(" ");
+
 // assumptionNumber returns the number of the statement, such as S4, that an assumption of the brief has in the session.
 // Only spaces do not count, as in session.SameText.
 function assumptionNumber(assumption, statements) {
-  const words = (text) => text.trim().split(/\s+/).join(" ");
-  return Object.values(statements ?? {}).find(({ kind, text, gone }) => kind === "assumption" && !gone && words(text) === words(assumption))?.id;
+  return Object.values(statements ?? {}).find(({ kind, text, gone }) => kind === "assumption" && !gone && sameSpaces(text) === sameSpaces(assumption))?.id;
+}
+
+// choicesTitle stands above what Ideamill chose for small questions, in the brief and on the card of Quick start.
+export const choicesTitle = "Small things that Ideamill chose. Say so if one is wrong.";
+
+// smallChoices returns the texts of what Ideamill chose for small questions, by the rule of Session.SmallChoice. Nobody has to
+// confirm them, so they do not stand among the assumptions.
+export const smallChoices = ({ small_choices: choices, settled, statements, checks }) => Object.entries(choices ?? {})
+  .filter(([id, text]) => {
+    const { by, answer = "" } = settled?.[id] ?? {};
+    return by === "ideamill" && answer.trim() !== "" && sameSpaces(text).startsWith(sameSpaces(answer)) && !checks?.[assumptionNumber(text, statements)];
+  })
+  .map(([, text]) => text);
+
+// splitAssumptions parts the assumptions of a brief into {assumed, chosen}. choices is what smallChoices returns.
+export function splitAssumptions(assumptions, choices = []) {
+  const known = new Set(choices.map(sameSpaces));
+  const isChoice = (text) => known.has(sameSpaces(text));
+  return { assumed: (assumptions ?? []).filter((text) => !isChoice(text)), chosen: (assumptions ?? []).filter(isChoice) };
 }
 
 // unconfirmed returns the assumptions of the brief that neither the person nor the code has confirmed, each once.
-export const unconfirmed = ({ brief, statements, checks }) => [...new Set(brief?.assumptions ?? [])]
-  .filter((text) => text.trim() !== "" && checks?.[assumptionNumber(text, statements)]?.state !== "confirmed");
+// Small choices need no confirmation.
+export const unconfirmed = (session) => [...new Set(splitAssumptions(session.brief?.assumptions, smallChoices(session)).assumed)]
+  .filter((text) => text.trim() !== "" && session.checks?.[assumptionNumber(text, session.statements)]?.state !== "confirmed");
 
 const sendKeys = "(Ctrl+Enter or Cmd+Enter sends it)";
 
@@ -215,8 +237,9 @@ export function startInterview(changed, step = noStep) {
     }
     draw("questions", questions, drawCard);
     $("accept-all").hidden = questions.length === 0;
-    const numbered = [...new Set(brief.assumptions ?? [])].filter((text) => assumptionNumber(text, session.statements));
-    draw("brief", briefParts(brief, session.point_notes).map((part) => (part.assumptions ? { ...part, numbered } : part)), drawPart);
+    const choices = smallChoices(session);
+    const numbered = [...new Set(splitAssumptions(brief.assumptions, choices).assumed)].filter((text) => assumptionNumber(text, session.statements));
+    draw("brief", briefParts(brief, session.point_notes, choices).map((part) => (part.assumptions ? { ...part, numbered } : part)), drawPart);
     const missing = missingParts(session.proposal);
     draw("missing-parts", missing, (name) => make("li", name));
     $("missing").hidden = missing.length === 0;
@@ -314,12 +337,12 @@ export function startInterview(changed, step = noStep) {
     return form;
   }
 
-  function drawPart({ title, text, items, assumptions, numbered }) {
+  function drawPart({ title, text, items, assumptions, choices, numbered }) {
     const part = make("section");
     part.append(make("h4", title));
     if (items?.length) {
       const list = make("ul");
-      list.append(...items.map((item) => (assumptions ? drawAssumption(item) : makeBold("li", plainWords(item), "said"))));
+      list.append(...items.map((item) => (assumptions || choices ? drawAssumption(item, choices) : makeBold("li", plainWords(item), "said"))));
       part.append(list);
       if (numbered?.length > 1) {
         const all = make("div", "", "buttons");
@@ -333,7 +356,8 @@ export function startInterview(changed, step = noStep) {
     return part;
   }
 
-  function drawAssumption(assumption) {
+  // drawAssumption draws a small choice without "Confirm", because there is nothing to confirm.
+  function drawAssumption(assumption, isChoice = false) {
     const item = make("li");
     const buttons = make("div", "", "buttons");
     const confirm = makeButton("Confirm", "button", () => confirmThem([assumption]));
@@ -348,7 +372,7 @@ export function startInterview(changed, step = noStep) {
     confirm.setAttribute("aria-label", `Confirm: ${withoutStars(plainWords(assumption))}`);
     correct.setAttribute("aria-label", `Correct: ${withoutStars(plainWords(assumption))}`);
     correct.dataset.local = "yes"; // works during a round too
-    buttons.append(confirm, correct);
+    buttons.append(...(isChoice ? [correct] : [confirm, correct]));
     item.append(makeBold("p", plainWords(assumption), "said"), buttons);
     return item;
   }
@@ -430,8 +454,12 @@ export function missingParts(proposal) {
     .map(([, name]) => name);
 }
 
-// briefParts lists what the brief shows, in order. A part has a text or items. notes is point_notes of the session.
-export function briefParts(brief, notes = {}) {
+// briefParts lists what the brief shows, in order. A part has a text or items. more has point_notes of the session, which is a
+// map, and what smallChoices returns, which is a list. Each can be missing, and the order does not count.
+export function briefParts(brief, ...more) {
+  const choices = more.find(Array.isArray) ?? [];
+  const notes = more.find((one) => !Array.isArray(one)) ?? {};
+  const { assumed, chosen } = splitAssumptions(brief.assumptions, choices);
   const isOpen = (risk) => risk.startsWith(openPointMark);
   const open = brief.risks?.filter(isOpen).map((risk) => risk.slice(openPointMark.length)) ?? [];
   return [
@@ -441,7 +469,8 @@ export function briefParts(brief, notes = {}) {
     { title: "Scope", items: brief.in_scope },
     { title: "Not in scope", items: brief.out_of_scope },
     { title: "Decisions", items: brief.decisions?.map(({ what, why }) => (why ? `${what}\nWhy: ${why}` : what)) },
-    { title: "Assumptions", items: brief.assumptions, assumptions: true },
+    { title: "Assumptions", items: assumed, assumptions: true },
+    ...(chosen.length ? [{ title: choicesTitle, items: chosen, choices: true }] : []),
     ...(open.length ? [{ title: "Open points", items: open.map((text) => titledPoint(pointTitle(text, notes), text)) }] : []),
     { title: "Risks", items: brief.risks?.filter((risk) => !isOpen(risk)) },
   ];

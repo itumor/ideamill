@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/plan"
 	makeplan "github.com/itumor/ideamill/internal/plan/make"
@@ -66,19 +67,32 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 }
 
 // Close takes the answered questions, with all that ask the same, out of the interview and the brief of v, and notes the answers in settled. One of
-// Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. One of the person becomes a
-// decision of the brief with a number, which it keeps when the question is answered again. The plan is not touched.
+// Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. SmallChoices notes the small
+// ones. One of the person becomes a decision of the brief with a number, which it keeps when the question is answered again.
+// The plan is not touched.
 func Close(v *session.Session, answers []Answer) {
+	// The interview can have assumed the same in the same words, and then it stays an assumption. That shows only before the
+	// old answer to the same question leaves the brief.
+	before, noted := v.Brief, maps.Clone(v.SmallChoices)
+	assumed := func(text string) bool { return before.States(session.KindAssumption, text) && !isChoice(noted, text) }
 	v.Questions, v.Brief.Risks = withoutAnswered(v, answers)
 	v.Brief.Assumptions = withoutCorrected(v, answers)
 	if v.Settled == nil {
 		v.Settled = map[string]session.Settled{}
 	}
+	if v.SmallChoices == nil {
+		v.SmallChoices = map[string]string{}
+	}
 	for _, a := range answers {
 		v.Settled[a.ID] = a.Settled
+		delete(v.SmallChoices, a.ID)
 		if a.By == session.ByIdeamill {
-			if text := assumption(a.Settled); !v.Brief.States(session.KindAssumption, text) {
+			text := assumption(a.Settled)
+			if !v.Brief.States(session.KindAssumption, text) {
 				v.Brief.Assumptions = append(v.Brief.Assumptions, text)
+			}
+			if a.Choice && !assumed(text) && !isForPerson(a) {
+				v.SmallChoices[a.ID] = text
 			}
 			continue
 		}
@@ -88,6 +102,22 @@ func Close(v *session.Session, answers []Answer) {
 		}
 		v.DecideAnswer(a.ID, same...)
 	}
+}
+
+// isChoice reports whether the text is the one of a noted small choice, because two questions can have the same answer.
+func isChoice(noted map[string]string, text string) bool {
+	for _, known := range noted {
+		if session.SameText(known, text) {
+			return true
+		}
+	}
+	return false
+}
+
+// isForPerson reports whether a word of the question, of one that asks the same, of the answer or of its reason shows that
+// it is about something that only a person can decide.
+func isForPerson(a Answer) bool {
+	return a.Person || slices.ContainsFunc(append([]string{a.Text, a.Question, a.Answer, a.Reason}, a.same...), interview.ForPerson)
 }
 
 // assumption has the form in which the interview stores one with its reason.

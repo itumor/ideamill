@@ -53,6 +53,9 @@ type Open struct {
 	// Person means that it is for the person whatever the model says, because the interview wrote it.
 	Person bool
 
+	// Choice means that Ideamill settles it by itself because the model called it small, see Close.
+	Choice bool
+
 	same        []string // the texts of the other questions of its group, see Group
 	near        []string // keys of the tickets that improving asked about; only without Tickets
 	title       string   // what it is about, by improving, if it is known

@@ -19,8 +19,8 @@ func keepPrompts(s *Server) *listening {
 	return p
 }
 
-// decisionWith returns the confirmed decision among the statements with these words.
-func decisionWith(t *testing.T, v session.Session, words string) session.Statement {
+// confirmedDecision returns the confirmed decision among the statements with these words.
+func confirmedDecision(t *testing.T, v session.Session, words string) session.Statement {
 	t.Helper()
 	for _, st := range v.LiveStatements() {
 		if st.Kind == session.KindDecision && st.Confirmed && strings.Contains(st.Text, words) {
@@ -48,7 +48,7 @@ func answeredByPerson(t *testing.T, more ...string) (*Server, string) {
 func TestAnswerOfPersonBecomesDecision(t *testing.T) {
 	s, id := answeredByPerson(t)
 	v := read(t, s, id)
-	st := decisionWith(t, v, showNumber)
+	st := confirmedDecision(t, v, showNumber)
 	if v.AnswerDecisions[session.QuestionID(askNumber)].Statement != st.ID || v.Quotes[st.Text].Said != showNumber {
 		t.Errorf("entries %+v, quotes %+v", v.AnswerDecisions, v.Quotes)
 	}
@@ -74,7 +74,7 @@ func TestRequirementNamesAnswer(t *testing.T) {
 	}
 	s, id := answeredByPerson(t, text(t, map[string]any{"requirements": list}))
 	v := read(t, s, id)
-	if st := decisionWith(t, v, showNumber); st.ID != "S2" {
+	if st := confirmedDecision(t, v, showNumber); st.ID != "S2" {
 		t.Fatalf("the decision is %+v", st)
 	}
 	model := keepPrompts(s)
@@ -159,7 +159,7 @@ func TestReviewAndImproveGetAnswers(t *testing.T) {
 	change(t, s, id, func(v *session.Session) {
 		v.Settled["a"] = session.Settled{Question: askNumber, Answer: showNumber, By: session.ByPerson}
 	})
-	number := strings.TrimPrefix(decisionWith(t, read(t, s, id), showNumber).ID, "S")
+	number := strings.TrimPrefix(confirmedDecision(t, read(t, s, id), showNumber).ID, "S")
 	model := keepPrompts(s)
 	answer[improvedSpec](t, improveIt(s, id, hash), http.StatusOK) // a review, an improvement and another review
 	if len(model.prompts) < 3 {

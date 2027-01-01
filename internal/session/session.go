@@ -199,6 +199,11 @@ type Session struct {
 	// Settled. An entry stays when the person rewords the decision or takes it back, so the decision does not come back, see
 	// DecideAnswer. Like Quotes the map is never nil once a session was created, written or read.
 	AnswerDecisions map[string]AnswerDecision `json:"answer_decisions"`
+
+	// SmallChoices has the small questions that Ideamill settled by itself, by the ID that package settle gives a question: the
+	// text of the assumption that its answer became. It is a choice and nothing that can be true or false, see SmallChoice.
+	// Like Quotes the map is never nil once a session was created, written or read.
+	SmallChoices map[string]string `json:"small_choices"`
 }
 
 // TakenOut is why a requirement was taken out, and the criteria that it carried then. An improvement names the one that
@@ -490,7 +495,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, notes of open points, refused improvements, careful details, created repos, followed numbers and decisions from answers into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, notes of open points, refused improvements, careful details, created repos, followed numbers, decisions from answers and small choices into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -597,11 +602,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.AnswerDecisions == nil {
 		s.AnswerDecisions = map[string]AnswerDecision{}
 	}
+	if s.SmallChoices == nil {
+		s.SmallChoices = map[string]string{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, notes of open points, refused improvements, careful details, created repos, followed numbers and decisions from answers into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, questions that ask the same, notes of open points, refused improvements, careful details, created repos, followed numbers, decisions from answers and small choices into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -705,6 +713,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.AnswerDecisions == nil {
 		s.AnswerDecisions = map[string]AnswerDecision{}
+	}
+	if s.SmallChoices == nil {
+		s.SmallChoices = map[string]string{}
 	}
 	return nil
 }

@@ -175,9 +175,13 @@ func (f *finder) repeated(question string) bool {
 	return text != "" && f.known[text]
 }
 
-// checkAssumptions lets each one cost points that nobody confirmed, in the category where it is used.
+// checkAssumptions lets each one cost points that nobody confirmed, in the category where it is used. A small choice
+// of Ideamill costs none.
 func (f *finder) checkAssumptions() {
 	for _, st := range f.sess.Assumptions() {
+		if f.sess.SmallChoice(st) {
+			continue
+		}
 		category := f.usedIn(st)
 		check, known := f.sess.Checks[st.ID]
 		severity := Minor

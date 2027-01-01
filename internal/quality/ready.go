@@ -256,7 +256,7 @@ func (g *gate) checkOpen() {
 }
 
 // checkAssumptions takes one that was not compared with the code as unknown. It is critical by the same rule as a check:
-// if a critical requirement or a ticket of high risk rests on it.
+// if a critical requirement or a ticket of high risk rests on it. A small choice of Ideamill is nothing to confirm.
 func (g *gate) checkAssumptions() {
 	assumptions := g.sess.Assumptions()
 	judged := session.Session{Checks: maps.Clone(g.sess.Checks)}
@@ -270,6 +270,9 @@ func (g *gate) checkAssumptions() {
 	}
 	judged.RaiseCritical(g.plan, g.spec)
 	for _, st := range assumptions {
+		if g.sess.SmallChoice(st) {
+			continue
+		}
 		check := judged.Checks[st.ID]
 		switch {
 		case !check.Critical || check.State == session.CheckConfirmed:
