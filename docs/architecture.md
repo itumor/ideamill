@@ -208,7 +208,7 @@ the session stays as it is: "Details" leads there.
   and again when the button is pressed.
 - **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending and, after `ready`, a summary of the card, but
   only if the run ended while the page watched it, and never into a recording. `summaryText` in `web/roadmap.mjs` makes the summary from what the card has just
-  drawn: at most three sentences with numbers and no names of tickets, and what is missing first while the specification is not ready. Both are one call of `read`, after the card is there. If the card cannot be read, only the
+  drawn: at most three sentences with numbers, the titles of the open points and no names of tickets, and what is missing first while the specification is not ready. Both are one call of `read`, after the card is there. If the card cannot be read, only the
   sentence of the ending is read, and without `scores` nothing is said about ready tickets. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
   `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
@@ -220,7 +220,8 @@ the page of a session has too, and beside them only `GET /newrepo`. It stores no
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
   their reasons. What holds in `small_choices` stands under a heading of its own, "Small things that Ideamill chose. Say so if one is wrong.", also on an earlier card. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
-  Questions of one group in `same_questions` stand there once. The card of an earlier message does not have the groups and shows each question.
+  Questions of one group in `same_questions` stand there once. A point with an entry in `point_notes` has its title before its text, here, in the brief of the page and, without the text, in the summary that is
+  read aloud. The card of an earlier message has neither the groups nor the titles and shows each question.
 - **No ticket is ready before the specification is.** The card reads `GET /api/sessions/{id}/quality` together with `readiness`, also after each reload and after publishing. `readMissing`
   in `web/release.mjs` makes of it what is missing first and how many things more, or nothing. While something is missing, the card and the summary that is read aloud say "No ticket can be
   built yet" with it, and every ticket is marked "not ready yet". An answer that cannot be read counts as missing, and so does a 404, because then the plan has no specification. Only a session
@@ -328,6 +329,7 @@ type Session struct {
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
 	Recommendations map[string]Recommendation `json:"recommendations"` // id of an open question -> what the model recommends; never nil
 	SameQuestions map[string][]string `json:"same_questions"` // id of an open question -> the texts of all that ask the same, its own first; never nil
+	PointNotes map[string]PointNote `json:"point_notes"` // id of an open point of the brief that improving asked about -> its title and first recommendation; never nil
 	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
 	Details   map[string]Detail    `json:"details"`  // R5 -> why that requirement needs no source; never nil
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
@@ -374,6 +376,13 @@ type Recommendation struct {
 	Answer   string `json:"answer"`
 	Reason   string `json:"reason"`
 	For      string `json:"for"`      // small, person
+}
+
+// PointNote belongs to an open point of the brief that was a question of improving. A point of the interview or of an older version has none.
+type PointNote struct {
+	Text        string `json:"text"`        // the point as it stands in the brief, without the mark
+	Title       string `json:"title"`       // what it is about
+	Recommended string `json:"recommended"` // the answer that came with the question
 }
 
 // NoRequirement belongs to a decision that is not about what the program does, see "Writing the requirements".
@@ -970,7 +979,8 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 - **What is collected.** The questions in `open` of the tickets, those that improving added to `questions`, and the open points that improving added to the
   brief. Improving is known by `asked` of the revisions. It also notes there what the interview had left open before, so an open point whose statement has a
   message of the person is one of the interview. Texts that differ only in case, spaces and signs around words are one question with one `id`.
-- **The model is asked once** for all of them that have no entry in `recommendations`, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and returns
+- **The model is asked once** for all of them that have no entry in `recommendations`, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and of an open point that improving added also
+  the title and the first recommendation from `point_notes`. It returns
   for each question whether it is `small` or for the `person`, the question in plain words, a recommended answer and the reason. A number such as R14 or a name such
   as in_scope goes back once, unless the person used it.
 - **The same question in other words.** The model may say with `same_as` that a question asks the same as another one of the same request, by its number. Go ignores a number that
@@ -1434,9 +1444,12 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
 - **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.
   The older texts that still stand in a design of the session are kept, so a save that is refused takes no protection away.
 - **A question** comes from a finding with `asks`, from a finding about the brief, or from the model that improves. It has a recommendation and goes into `questions`, where at
-  most 4 (guided) or 2 (assisted) are open at once. In `autonomous` it becomes an open point of the brief. The brief changes in no other way.
+  most 4 (guided) or 2 (assisted) are open at once. In `autonomous` it becomes an open point of the brief, which has only its text.
+  The title and the recommendation go into `point_notes`, by the `id` that settling gives the text. At each write of the session an entry goes away whose text is no open point any more.
+  The brief changes in no other way.
 - **Words of a question.** If `plain_questions` has the finding, the question shows that title and that answer, and neither `wrong` nor `write`. Its text is `asks`, or for a
   finding about the brief without `asks` the title as a question. Without an entry the title is `wrong` and the recommendation is `write`. `improve.md` wants plain words too.
+  Both prompts want a question that can be understood by itself: it names the thing that it is about, does not begin with a word such as "this", and has no numbers of tasks such as 2.1.
 - **What the model gets of it.** While a question is open, the model that improves gets only its text. After the answer it gets the finding with place, quote, `asks` and
   `write`, which is a proposal and counts only as far as the answer agrees.
 - **Never twice.** `asked` of the newest revision has every question so far. One with the same text is not asked again, nor one at the same place that says the same in other words

@@ -239,7 +239,7 @@ export function startInterview(changed, step = noStep) {
     $("accept-all").hidden = questions.length === 0;
     const choices = smallChoices(session);
     const numbered = [...new Set(splitAssumptions(brief.assumptions, choices).assumed)].filter((text) => assumptionNumber(text, session.statements));
-    draw("brief", briefParts(brief, choices).map((part) => (part.assumptions ? { ...part, numbered } : part)), drawPart);
+    draw("brief", briefParts(brief, session.point_notes, choices).map((part) => (part.assumptions ? { ...part, numbered } : part)), drawPart);
     const missing = missingParts(session.proposal);
     draw("missing-parts", missing, (name) => make("li", name));
     $("missing").hidden = missing.length === 0;
@@ -427,6 +427,21 @@ function sendButtons(element) {
   });
 }
 
+// wordsIn is the same for texts that differ only in case, spaces and signs.
+export const wordsIn = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+// pointTitle says what an open point is about, or "" if nobody knows. notes is point_notes of the session.
+export function pointTitle(text, notes) {
+  const note = Object.values(notes ?? {}).find((one) => wordsIn(one.text) === wordsIn(text));
+  return plainWords(note?.title ?? "").trim().replace(/[\s.:]+$/, "");
+}
+
+// titledPoint puts the title before the text, unless the text begins with it.
+export function titledPoint(title, text) {
+  if (!title || `${wordsIn(text)} `.startsWith(`${wordsIn(title)} `)) return text;
+  return `${title}${/[?!]$/.test(title) ? "" : ":"} ${text}`;
+}
+
 // openPointMark starts a risk that is an open point. internal/session writes it.
 const openPointMark = "Open point: ";
 
@@ -439,8 +454,11 @@ export function missingParts(proposal) {
     .map(([, name]) => name);
 }
 
-// briefParts lists what the brief shows, in order. A part has a text or items. choices is what smallChoices returns.
-export function briefParts(brief, choices = []) {
+// briefParts lists what the brief shows, in order. A part has a text or items. more has point_notes of the session, which is a
+// map, and what smallChoices returns, which is a list. Each can be missing, and the order does not count.
+export function briefParts(brief, ...more) {
+  const choices = more.find(Array.isArray) ?? [];
+  const notes = more.find((one) => !Array.isArray(one)) ?? {};
   const { assumed, chosen } = splitAssumptions(brief.assumptions, choices);
   const isOpen = (risk) => risk.startsWith(openPointMark);
   const open = brief.risks?.filter(isOpen).map((risk) => risk.slice(openPointMark.length)) ?? [];
@@ -453,7 +471,7 @@ export function briefParts(brief, choices = []) {
     { title: "Decisions", items: brief.decisions?.map(({ what, why }) => (why ? `${what}\nWhy: ${why}` : what)) },
     { title: "Assumptions", items: assumed, assumptions: true },
     ...(chosen.length ? [{ title: choicesTitle, items: chosen, choices: true }] : []),
-    ...(open.length ? [{ title: "Open points", items: open }] : []),
+    ...(open.length ? [{ title: "Open points", items: open.map((text) => titledPoint(pointTitle(text, notes), text)) }] : []),
     { title: "Risks", items: brief.risks?.filter((risk) => !isOpen(risk)) },
   ];
 }

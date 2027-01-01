@@ -58,6 +58,9 @@ type Result struct {
 	Questions  []session.Question // new ones
 	OpenPoints []string           // new ones, without the mark; only in the mode autonomous
 
+	// PointNotes has the title and the recommendation of each of OpenPoints, for Session.PointNotes.
+	PointNotes map[string]session.PointNote
+
 	Revision session.Revision
 	Reports  []session.Report // of the revision that the run started from, and of the best one if Changed
 	Problem  error            // why the last round gave nothing, or nil
@@ -100,6 +103,7 @@ type runner struct {
 
 	questions []session.Question
 	points    []string
+	notes     map[string]session.PointNote // of points
 }
 
 // Run improves the specification of the present plan of the session and returns the best revision. It does not change the
@@ -123,7 +127,7 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 		return fail(err)
 	}
 
-	r := &runner{Settings: settings, sess: own}
+	r := &runner{Settings: settings, sess: own, notes: map[string]session.PointNote{}}
 	r.Writer, r.Reviewer = counted{settings.Writer, r}, counted{settings.Reviewer, r}
 	r.best = revision{plan: *own.Plan, spec: own.Specs[hash]}
 	r.best.code, r.best.hasCode = own.DesignCode[hash]
@@ -349,7 +353,7 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 	}
 	return &Result{
 		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review, Plain: r.sess.PlainQuestions,
-		Changed: !sameTexts(r.best, start), Details: r.at(r.best).CarefulDetails(r.best.spec), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, Problem: problem,
+		Changed: !sameTexts(r.best, start), Details: r.at(r.best).CarefulDetails(r.best.spec), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, PointNotes: r.notes, Problem: problem,
 		Refused: r.refused.sentence(stop),
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,

@@ -58,6 +58,7 @@ type Open struct {
 
 	same        []string // the texts of the other questions of its group, see Group
 	near        []string // keys of the tickets that improving asked about; only without Tickets
+	title       string   // what it is about, by improving, if it is known
 	recommended string   // by improving, if it is known
 	was         string   // the answer of Ideamill that the person corrects; empty for a question that is open
 }
@@ -89,7 +90,8 @@ func Collect(sess *session.Session) []Open {
 		if !ok {
 			i = len(list)
 			at[id] = i
-			list = append(list, Open{ID: id, Text: oneLine(text), Tickets: []string{}})
+			note := sess.PointNotes[id] // empty for a question that is no open point of improving
+			list = append(list, Open{ID: id, Text: oneLine(text), Tickets: []string{}, title: note.Title, recommended: note.Recommended})
 		}
 		return &list[i]
 	}
@@ -289,6 +291,7 @@ func ticketsAt(sess *session.Session, places []string) []string {
 // asking is what the model gets of a question.
 type asking struct {
 	Number      int      `json:"number"`
+	Title       string   `json:"title,omitempty"` // what it is about
 	Question    string   `json:"question"`
 	Tickets     []string `json:"tickets"` // titles
 	Recommended string   `json:"recommended,omitempty"`
@@ -329,7 +332,7 @@ func Recommend(ctx context.Context, provider llm.Provider, sess *session.Session
 		data.Settled = append(data.Settled, sess.Settled[id])
 	}
 	for i, one := range open {
-		data.Questions = append(data.Questions, asking{i + 1, one.Text, titles(sess.Plan, slices.Concat(one.Tickets, one.near)), one.recommended})
+		data.Questions = append(data.Questions, asking{i + 1, one.title, one.Text, titles(sess.Plan, slices.Concat(one.Tickets, one.near)), one.recommended})
 	}
 	var prompt bytes.Buffer
 	enc := json.NewEncoder(&prompt)
