@@ -57,6 +57,10 @@ type Result struct {
 	Revision session.Revision
 	Reports  []session.Report // of the revision that the run started from, and of the best one if Changed
 	Problem  error            // why the last round gave nothing, or nil
+
+	// Refused is one sentence for the person if Go refused a part or all of an improvement, or "". It is also empty if the
+	// run stopped with no_gain after an improvement of which nothing was refused, because then that is not the reason.
+	Refused string
 }
 
 // TakenOut is a requirement that an improvement took out because another one says the same.
@@ -86,6 +90,8 @@ type runner struct {
 	round  int
 	calls  int
 	failed error // the last error of a provider, as against an answer that Go refused
+
+	refused refusals
 
 	questions []session.Question
 	points    []string
@@ -334,6 +340,7 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 	return &Result{
 		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review, Plain: r.sess.PlainQuestions,
 		Changed: !same(r.best, start), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, Problem: problem,
+		Refused: r.refused.sentence(stop),
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,
 			Report: session.RevisionReport{Score: r.fullScore(r.best), Threshold: v.report.Threshold, Failed: v.failed()},

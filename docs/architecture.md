@@ -325,6 +325,7 @@ type Session struct {
 	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
 	QuickChanges map[string]QuickChange `json:"quick_changes"` // 1, 2 and so on -> a message that went on with a chat; never nil
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
+	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -1320,7 +1321,7 @@ Nothing is stored either if a statement was confirmed meanwhile and the result t
 | `passed` | the threshold is reached and no mandatory check fails |
 | `questions` | nothing is left that the model may correct: the rest is a question for the person, or stands in the brief or in a text that they corrected |
 | `limit` | `--spec-rounds` improvements were tried |
-| `no_gain` | the last improvement was not better, changed nothing, or was refused twice |
+| `no_gain` | the last improvement was not better, changed nothing, or was refused as a whole; then `refused` says so |
 | `stopped` | the person stopped it, or the program ended |
 | `failed` | the model gave no answer, or was too slow |
 
@@ -1337,7 +1338,8 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
   requirement that stays has each number in `from` of the one that goes, if neither of the two has `edited`, and if the one that stays is not taken out too. A confirmed
   statement that stood there word for word has to stand in what stays. A requirement that changes what the repo has is not taken out. The one that stays becomes critical if the other one was.
   With the best revision each requirement that went away is noted in `taken_out` of the session with its criteria, and the one that stays as the reason.
-- **Go refuses an improvement** as a whole, and sends it back once with the reasons, if it
+- **Every scenario names a criterion** in `of`, also a new one of an old requirement. `improve.md` says so. If no criterion fits and the ticket is full, the model leaves the finding.
+- **Go refuses an improvement**, and sends it back once with the reasons, if it
   - takes a confirmed statement out of a text in which it stands word for word, or its number out of `from`,
   - changes a requirement with `edited`, a ticket in `hand_edited`, or an entry of the design that has one of its texts in `design_edits`,
   - loses a number, or has one that stands nowhere else; only an example in a condition or a test can have a new one,
@@ -1345,6 +1347,13 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
   - takes something out against the rules above,
   - gives a ticket more than 7 things to build or 10 criteria, the limits of `readiness`, unless it had as many or more before,
   - brings a problem of form that was not there before.
+- **What stays of a second refused answer.** Go leaves out only what the reasons name (`refused.go`): a scenario without a criterion, where one that existed before gets its old
+  words back, or else the whole changed requirement, ticket, entry of the design or of `take_out`, or question. The rest is checked once more as a whole by the same rules. If it
+  passes, it goes to the review like every improvement. A question that is left is put to the person, also if no change is left beside it. If nothing is left, or the rest is refused too, for instance because it needs what was left out, the whole improvement is refused.
+- **`refused`** is one sentence for the person, such as "Ideamill could not use 3 of 9 changes, because they did not fit the rules for a specification." It counts the changes of all
+  improvements of the run. If the last one was refused as a whole, it says that instead. It is empty if nothing was refused, and also if the run ended with `no_gain` after an
+  improvement of which nothing was refused. The session keeps it in `refused` beside the entry in `revisions`, and it leaves with that entry or with the next run for the same specification
+  of which nothing was refused. The page and the chat of Quick start show it in place of "brought nothing better", and behind every other reason.
 - **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.
   The older texts that still stand in a design of the session are kept, so a save that is refused takes no protection away.
 - **A question** comes from a finding with `asks`, from a finding about the brief, or from the model that improves. It has a recommendation and goes into `questions`, where at
@@ -1899,7 +1908,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. A finding with `waits` costs nothing until its question is answered. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
-| `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
+| `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed, refused}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. `refused` is one sentence if a part or all of an improvement was refused, and is missing otherwise. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |
 | `POST /api/sessions/{id}/improve/stop` | ends that call, which then stores the best revision so far and answers. Returns the same as `GET`, also if nothing runs |
 | `GET /api/sessions/{id}/revisions` | `{revisions}`: the [reports](#comparing-revisions) of the session, the newest first, each with its `hash`; an empty list if there is none. With `?a=HASH&b=HASH` the difference from a to b: `{before, after, change, categories, findings, requirements, design}`, where `findings` has `gone`, `new` and `still`, and `requirements` and `design` have `added`, `changed` and `removed`. It changes nothing. 400 if one of the two is missing, 404 if the session has no revision with that hash |

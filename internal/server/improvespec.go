@@ -84,11 +84,12 @@ func (i *improving) get() improveProgress {
 // improvedSpec is the report of the stored specification after a run.
 type improvedSpec struct {
 	qualityReport
-	Stop    string `json:"stop"`    // why it ended: one of the reasons of a session.Revision, or off
-	Rounds  int    `json:"rounds"`  // improvements that were tried
-	Calls   int    `json:"calls"`   // calls of the model
-	Asked   int    `json:"asked"`   // new questions and open points
-	Changed bool   `json:"changed"` // the specification is another one now and needs a new approval
+	Stop    string `json:"stop"`              // why it ended: one of the reasons of a session.Revision, or off
+	Rounds  int    `json:"rounds"`            // improvements that were tried
+	Calls   int    `json:"calls"`             // calls of the model
+	Asked   int    `json:"asked"`             // new questions and open points
+	Changed bool   `json:"changed"`           // the specification is another one now and needs a new approval
+	Refused string `json:"refused,omitempty"` // one sentence if a part or all of an improvement was refused
 }
 
 // improveSpecification improves the saved specification and answers with the report of the best revision. Meanwhile the run
@@ -201,6 +202,7 @@ func (s *Server) improveStep(ctx context.Context, id, hash string, progress func
 	return sess, improvedSpec{
 		Stop: result.Revision.Stop, Rounds: result.Revision.Rounds, Calls: result.Revision.Calls,
 		Asked: len(result.Questions) + len(result.OpenPoints), Changed: result.Changed,
+		Refused: result.Refused,
 	}, nil
 }
 
@@ -231,6 +233,10 @@ func storeImproved(v *session.Session, result *loop.Result) {
 		v.Brief.Risks = append(v.Brief.Risks, session.OpenPointMark+point)
 	}
 	v.Revisions[specHash(v)] = result.Revision
+	delete(v.Refused, specHash(v)) // what an earlier run said about the same specification
+	if result.Refused != "" {
+		v.Refused[specHash(v)] = result.Refused
+	}
 	for _, report := range result.Reports {
 		v.AddReport(report)
 	}
