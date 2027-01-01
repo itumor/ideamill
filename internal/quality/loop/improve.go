@@ -231,7 +231,7 @@ func (r *runner) questionAbout(work []task) question {
 			continue
 		}
 		seen := requirement{
-			ID: one.ID, Epic: one.Epic, Name: one.Name, Kind: one.Kind, Text: one.Text, Critical: one.Critical, From: one.From,
+			ID: one.ID, Epic: one.Epic, Name: one.Name, Kind: one.Kind, Text: one.Text, Critical: one.Critical, From: r.sess.Sources(one.From),
 			Scenarios: []scenario{}, Locked: one.Edited, NoDetail: r.sess.RefusedDetail(one),
 		}
 		for _, s := range one.Scenarios {
@@ -575,8 +575,8 @@ func (c *change) checkTakenOut(spec plan.Spec) []TakenOut {
 		if one != nil {
 			continue
 		}
-		for _, n := range gone.From {
-			if !slices.Contains(kept.From, n) {
+		for _, n := range c.sess.Sources(gone.From) {
+			if !slices.Contains(c.sess.Sources(kept.From), n) {
 				c.refuse("%s has the statement %d in from, and %s does not: add it there if it says that too, or leave %s in", d.ID, n, d.Stays, d.ID)
 			}
 		}
@@ -603,7 +603,7 @@ func (c *change) requirement(old plan.Requirement, g requirement) plan.Requireme
 		name = fmt.Sprintf("the new requirement %q", g.Name)
 	}
 	one := old
-	one.Text, one.From = strings.TrimSpace(g.Text), slices.Clone(g.From)
+	one.Text, one.From = strings.TrimSpace(g.Text), c.storedSources(old.From, g.From)
 	one.Critical = old.Critical || g.Critical // nothing gets less important, or a check would pass by it
 	if old.IsNew() {
 		one.Name = oneLine(g.Name) // the repo knows every other one by its name
@@ -613,9 +613,10 @@ func (c *change) requirement(old plan.Requirement, g requirement) plan.Requireme
 	}
 
 	live := map[int]bool{}
+	before, after := c.sess.Sources(old.From), c.sess.Sources(one.From)
 	for _, st := range c.q.Statements {
 		live[st.Number] = true
-		if slices.Contains(old.From, st.Number) && !slices.Contains(one.From, st.Number) {
+		if slices.Contains(before, st.Number) && !slices.Contains(after, st.Number) {
 			c.refuse("%s lost the statement %d in from: its numbers stay", name, st.Number)
 		}
 	}
@@ -655,6 +656,35 @@ func (c *change) requirement(old plan.Requirement, g requirement) plan.Requireme
 	c.keepNumbers(name, []string{old.Name, old.Text}, []string{one.Name, one.Text}, false)
 	c.keepStatements(name, textsOf(old), textsOf(one))
 	return one
+}
+
+// storedSources returns the sources that the model gave, but with the old numbers where the requirement has them: the model
+// sees the numbers that count now, and what is stored is not rewritten because of that.
+func (c *change) storedSources(old, given []int) []int {
+	now := c.sess.Sources(old)
+	switch {
+	case slices.Equal(now, old):
+		return slices.Clone(given)
+	case slices.Equal(now, given):
+		return slices.Clone(old)
+	}
+	from := []int{}
+	add := func(n int) {
+		if !slices.Contains(from, n) {
+			from = append(from, n)
+		}
+	}
+	for _, n := range given {
+		if !slices.Contains(now, n) {
+			add(n)
+		}
+		for _, was := range old {
+			if c.sess.Sources([]int{was})[0] == n {
+				add(was)
+			}
+		}
+	}
+	return from
 }
 
 func (c *change) design(given design) *plan.Design {

@@ -333,6 +333,7 @@ type Session struct {
 	Refused   map[string]string    `json:"refused"`  // spec_sha256, as in revisions -> one sentence about what Go refused in that run of improving; none if nothing was; never nil
 	Details   map[string]Detail    `json:"details"`  // R5 -> why that requirement needs no source; never nil
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
+	Followed  map[string]string    `json:"followed"` // S40 -> S72, the decision that an assumption became; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -862,6 +863,15 @@ Each entry of the brief has a number in `statements` that is never given to anyt
   An equal text of the same kind keeps its number; only spaces do not count. A new one gets the number after the highest that was ever
   used. One that left the brief stays in `statements` as `gone`. If the same text comes back later, or moves to another kind, it gets a
   new number.
+- **A confirmed assumption is followed.** When an assumption becomes a decision, its new number stands in `followed` under the old one, if the text is the
+  same, or if an entry in `replaced` only rewords it: both have the same words in the same order. Only the reason behind
+  " Why: ", English articles, the form of "to be", capitals and the signs around a word may differ: one word more or less can change what a sentence says.
+  In doubt the old number is only gone, as after a correction. The requirements keep their `from`. `Session.FollowSpec` returns a copy with the numbers that count now, over
+  several steps too, for the trace, the decisions without a requirement, the OpenSpec files, the review and improving. `web/requirements.mjs` does the same for the page.
+  Improving shows the model the new numbers and stores the old ones where a requirement had them.
+- **Confirming asks no model.** "Confirm" and "Confirm all" in the brief send `POST /api/sessions/{id}/assumptions/confirm`. The assumptions become decisions word
+  for word, with an entry in `quotes` and one message of the person that names them. What was asked about a refuted one is taken back. "Correct" stays a message of the
+  interview, and so does "Confirm" for an assumption without a number in `statements`.
 - **Confirmed** are the outcome, both scopes, the constraints and the decisions. The interview refuses an answer in which one of them is
   missing or changed, unless `replaced` has an entry for it: `old`, `new` and `quote`. `quote` stands word for word in the new message
   of the person, and `new` is a text of the new brief, or empty for something that goes away. A statement that is reworded
@@ -935,7 +945,7 @@ decided against. An answer of the interview may have these parts in `proposal`; 
   assumptions hold for it, and the page lets the person confirm or correct it.
 - **Only the view has plain words.** The page shows and reads aloud "needs: Water" as "What it needs: Water". `plainWords` in
   `web/interview.mjs` does that with the table `proposalParts`, at the start of a line, after an opening quotation mark and after the
-  starts of the messages of "Confirm" and "Correct". What is stored, what the model gets and what the two buttons send keep the name,
+  starts of the messages of "Confirm" and "Correct". What is stored, what the model gets and the messages of the two buttons keep the name,
   because Go finds the part by it. A test compares the table with `session.ProposalParts()`.
 - **Bold words.** Models write `**words**`. `web/bold.mjs` shows them as `strong` elements, made with `textContent`, in the answers and questions of Ideamill, the brief and
   what it understood of feedback. Names of buttons, the live region and the voice get them without stars. Nothing else of Markdown is read, and the person's messages stay as they are.
@@ -997,7 +1007,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   An answer of a person is not replaced this way.
 - **The page.** `web/settle.mjs` shows all of it below the plan under "Still to decide". It asks for the recommendations after a plan was made and after improving, if something is open,
   and otherwise only when the person presses the button, so opening a session never calls the model. It draws the recommendations from the session, so they are there after loading again; a question without one shows its text of the plan. "Recommend again" sends `again`. Its `openQuestions` counts by the
-  rules of `Collect` and `Group`, so `web/writespec.mjs` can say how many questions are open before the specification is written. That does not hold anybody back.
+  rules of `Collect` and `Group`, so `web/writespec.mjs` can say how many questions are open before the specification is written. Beside it stands how many assumptions neither the person nor the code confirmed, with a link to the brief. That does not hold anybody back.
 
 ## Reading a repo
 
@@ -1069,7 +1079,7 @@ the plan creates is a choice and not technical: only what exists already can be 
   critical requirement or of one with a scenario of such a ticket. Storing requirements later can set it, too, and never takes it back.
 - **A refuted one** becomes one question in `questions` with file and line, or in the mode `autonomous` one open point in `brief.risks`. Both
   hold what the model says about the code and not the quote. A second run with the same result adds nothing.
-  When a later run or a new reading of the code leaves the assumption `confirmed` or `unknown`, the question or the open point is taken back.
+  When a later run or a new reading of the code leaves the assumption `confirmed` or `unknown`, or when the person confirms it, the question or the open point is taken back.
   The plan stays as it is, also where a ticket repeats the open point.
 - **An entry lapses.** It leaves with its statement, also when that is reworded, and becomes `unknown` when the session gets another repo;
   the store looks after both at every write.
@@ -1222,7 +1232,7 @@ model and stores nothing. `quality.Ready` refuses a release because of a critica
 | `not_built` | a requirement leads to no ticket of the plan. Its missing criteria and tickets are no further gaps |
 | `not_tested` | a scenario has an empty `test`, as every plain one has |
 | `without_source` | a requirement with an empty `from` that is no careful detail in `details` of the session, a scenario without a criterion, or a ticket or criterion that no scenario carries. `plan.CheckSpec` does not mind an empty `from` |
-| `unknown` | a requirement names a statement that is missing or gone, a scenario a missing ticket or criterion, or an issue belongs to a key that the plan does not have |
+| `unknown` | a requirement names a statement that is missing, or gone without a decision in `followed`, a scenario a missing ticket or criterion, or an issue belongs to a key that the plan does not have |
 | `double` | requirements have the same words apart from capital letters and spaces, or carry the same criterion |
 | `not_published` | a ticket has no issue; only in the stage `published`, and not if a person left the ticket to an old issue |
 
@@ -1974,6 +1984,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/settle` | `{answers, again}`, both optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`. Questions that ask the same are one entry, whose answer closes all of them; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question that has none in `recommendations` of the session, or with `again` `true` for all of them, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. The `id` can also be one of `settled` in the session with `by` `ideamill`: then the answer replaces that one. Sending `questions` back as they came takes all recommendations. What stays open then comes with its stored recommendation, or without one, because no model is asked for it. 400 for `again` together with `answers`, for an empty, doubled or too long answer (500 characters) and for a correction that says the same, 404 without a plan, 409 if one of the questions is neither open nor settled by Ideamill, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model if one is needed, 504 if it is too slow; none of them changes the plan or an answer. See above |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
+| `POST /api/sessions/{id}/assumptions/confirm` | `{statements}`: the numbers of one or more assumptions, such as `["S4"]`; makes decisions of them word for word, all or none, stores a message of the person that says so, and returns the session. No model is asked. 400 without a number, 404 without the session or if one of them is not an assumption of the brief, 409 while another step works for this session; these errors change nothing. See "Statements" |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |

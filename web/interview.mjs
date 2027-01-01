@@ -1,10 +1,11 @@
 // The interview in the page: the chat, a card for each open question, and the brief.
 // Every button writes a normal message. It repeats the text that it accepts, because a
-// decision needs a word-for-word quote of the person.
+// decision needs a word-for-word quote of the person. Only "Confirm" and "Confirm all" have a call of their own, which
+// writes that message without asking the model.
 import { makeBold, withoutStars } from "./bold.mjs";
 import { hasArrived, keepDraft, readDraft } from "./draft.mjs";
 import { startNotes } from "./notes.mjs";
-import { sendMessage, sessionHash } from "./sessions.mjs";
+import { confirmAssumptions, sendMessage, sessionHash } from "./sessions.mjs";
 import { noStep } from "./step.mjs";
 
 export const answerTo = (question, text) => `${question.title}: ${text}`;
@@ -31,6 +32,17 @@ const partName = new RegExp(`(^(?:${rightStart}|${wrongStart})?|(?<![\\p{L}\\p{N
 // plainWords returns a text as a person sees and hears it. What is stored and sent keeps the
 // names, because the program finds the part of an assumption by them.
 export const plainWords = (text) => text?.replace(partName, (_, before, part) => `${before}${proposalParts[part]}: `);
+
+// assumptionNumber returns the number of the statement, such as S4, that an assumption of the brief has in the session.
+// Only spaces do not count, as in session.SameText.
+function assumptionNumber(assumption, statements) {
+  const words = (text) => text.trim().split(/\s+/).join(" ");
+  return Object.values(statements ?? {}).find(({ kind, text, gone }) => kind === "assumption" && !gone && words(text) === words(assumption))?.id;
+}
+
+// unconfirmed returns the assumptions of the brief that neither the person nor the code has confirmed, each once.
+export const unconfirmed = ({ brief, statements, checks }) => [...new Set(brief?.assumptions ?? [])]
+  .filter((text) => text.trim() !== "" && checks?.[assumptionNumber(text, statements)]?.state !== "confirmed");
 
 const sendKeys = "(Ctrl+Enter or Cmd+Enter sends it)";
 
@@ -81,7 +93,8 @@ export function startInterview(changed, step = noStep) {
 
   function talkOf(id) {
     // message is the one on its way or failed: {text, composed, question, own}, or
-    // {notes, deliver} for the form of notes.mjs: its name, and the call that sends it
+    // {notes, deliver} for the form of notes.mjs: its name, and the call that sends it, or {confirms, deliver} for
+    // assumptions that the model is not asked about: their texts, and the call
     // sending is the one of draft.mjs, and refused says that problem is only about a step that has to end first.
     if (!talks.has(id)) {
       const { text, sending } = readDraft(id);
@@ -106,11 +119,11 @@ export function startInterview(changed, step = noStep) {
       keep(id);
     }
     $("news").textContent = "";
-    const ended = step.begin(id, "interview");
+    const ended = step.begin(id, message.confirms ? "" : "interview"); // confirming has no name in the server either
     drawState();
     let session;
     try {
-      session = await (message.notes ? message.deliver(id) : sendMessage(id, message.text));
+      session = await (message.deliver ? message.deliver(id) : sendMessage(id, message.text));
     } catch (error) {
       // Every refusal because of a running step starts with this word, and no other error with the status 409 here does.
       Object.assign(talk, { working: false, problem: error.message, refused: error.status === 409 && error.message.startsWith("Wait ") });
@@ -131,9 +144,10 @@ export function startInterview(changed, step = noStep) {
     if (open) {
       const inside = inCards(document.activeElement);
       changed(session);
-      announce(session);
+      if (message.confirms) $("news").textContent = confirmedText(message.confirms.length); // there is no new answer to read
+      else announce(session);
       // The control that was used may be gone, and the focus with it.
-      if (inside && !inCards(document.activeElement)) $("chat-title").focus({ preventScroll: true });
+      if (inside && !inCards(document.activeElement)) $(message.confirms ? "brief-title" : "chat-title").focus({ preventScroll: true });
     }
     if (message.notes) notes.forget(id);
     talk.message = null;
@@ -149,6 +163,15 @@ export function startInterview(changed, step = noStep) {
     $("news").textContent = `Ideamill: ${withoutStars(plainWords(answer.text))}${open}`;
     $("messages").lastElementChild?.scrollIntoView({ block: "start" });
     handOver(session, true);
+  }
+
+  const confirmedText = (count) => (count === 1 ? "1 assumption is a decision now." : `${count} assumptions are decisions now.`);
+
+  // confirmThem makes decisions of assumptions. One that has no number in the session goes to the interview as a message.
+  function confirmThem(assumptions) {
+    const numbers = [...new Set(assumptions.map((text) => assumptionNumber(text, shown.statements)))];
+    if (numbers.includes(undefined)) send({ text: confirmed(assumptions[0]) });
+    else send({ confirms: assumptions, deliver: (id) => confirmAssumptions(id, numbers) });
   }
 
   // unsent returns the answers typed into cards that nobody sent.
@@ -192,7 +215,8 @@ export function startInterview(changed, step = noStep) {
     }
     draw("questions", questions, drawCard);
     $("accept-all").hidden = questions.length === 0;
-    draw("brief", briefParts(brief, session.point_notes), drawPart);
+    const numbered = [...new Set(brief.assumptions ?? [])].filter((text) => assumptionNumber(text, session.statements));
+    draw("brief", briefParts(brief, session.point_notes).map((part) => (part.assumptions ? { ...part, numbered } : part)), drawPart);
     const missing = missingParts(session.proposal);
     draw("missing-parts", missing, (name) => make("li", name));
     $("missing").hidden = missing.length === 0;
@@ -225,10 +249,12 @@ export function startInterview(changed, step = noStep) {
     const { message, working, problem } = talk;
     const busy = working || step.busy(shown.id);
     $("working").hidden = working && step.shows;
-    $("working").textContent = working ? "Ideamill is working on an answer. This can take a few minutes." : "";
+    $("working").textContent = !working ? "" : message.confirms ? "Ideamill is noting what you confirmed."
+      : "Ideamill is working on an answer. This can take a few minutes.";
     $("failure").textContent = problem;
     // A composed message still stands in its field.
-    $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}` : `Your message: ${plainWords(message.text)}`;
+    $("unsent").textContent = !message || message.composed ? "" : message.notes ? `Your notes: ${message.notes}`
+      : message.confirms ? `Not confirmed yet: ${message.confirms.map(plainWords).join("\n")}` : `Your message: ${plainWords(message.text)}`;
     $("unsent").hidden = !message || message.composed;
     // A message that is not in the field can only be sent again here, also when its error is over.
     $("try-again").hidden = problem === "" && (working || !message || Boolean(message.composed));
@@ -288,13 +314,19 @@ export function startInterview(changed, step = noStep) {
     return form;
   }
 
-  function drawPart({ title, text, items, assumptions }) {
+  function drawPart({ title, text, items, assumptions, numbered }) {
     const part = make("section");
     part.append(make("h4", title));
     if (items?.length) {
       const list = make("ul");
       list.append(...items.map((item) => (assumptions ? drawAssumption(item) : makeBold("li", plainWords(item), "said"))));
       part.append(list);
+      if (numbered?.length > 1) {
+        const all = make("div", "", "buttons");
+        all.append(makeButton("Confirm all", "button", () => confirmThem(numbered)));
+        all.lastElementChild.setAttribute("aria-label", "Confirm all assumptions");
+        part.append(all);
+      }
     } else {
       part.append(makeBold("p", plainWords(text) || "Nothing yet.", text ? "said" : "empty"));
     }
@@ -304,7 +336,7 @@ export function startInterview(changed, step = noStep) {
   function drawAssumption(assumption) {
     const item = make("li");
     const buttons = make("div", "", "buttons");
-    const confirm = makeButton("Confirm", "button", () => send({ text: confirmed(assumption) }));
+    const confirm = makeButton("Confirm", "button", () => confirmThem([assumption]));
     const correct = makeButton("Correct", "button", () => {
       // The person ends the message, so it goes into the field and not to the server.
       const start = corrected(assumption);

@@ -1,8 +1,9 @@
 // Writing the specification. Below the plan one button runs a list of steps one after the other and says which one
 // runs. A later part of the specification is one more entry in steps. Improving is the last step and has a button of its own.
 import { designProblems } from "./design.mjs";
+import { unconfirmed } from "./interview.mjs";
 import { isOnGitHub } from "./plan.mjs";
-import { scoreText } from "./quality.mjs";
+import { makeLink, scoreText } from "./quality.mjs";
 import {
   checkAssumptions, improveSpec, readCode, readImproving, readReadiness, readSession, readSpec, reviewSpec, stopImproving, stopStep, writeDesign,
   writeSpec,
@@ -150,6 +151,10 @@ function endedText({ specs, revisions, refused }) {
   return one ? stopText({ ...one, refused: refused?.[key] }) : "";
 }
 
+// assumptionsText says how many assumptions nobody confirmed and why that matters, or "" if there is none.
+export const assumptionsText = (n) => (n === 0 ? ""
+  : `${n === 1 ? "1 assumption is" : `${n} assumptions are`} not confirmed. Confirm or correct ${n === 1 ? "it" : "them"} first: if something critical rests on one, no ticket can start.`);
+
 const $ = (id) => document.getElementById(id);
 
 function write(id, text) {
@@ -164,6 +169,7 @@ const signatureOf = ({ plan }) => JSON.stringify(plan);
 export function startWriteSpec(changed, list = [...steps, improvement], step = noStep, improved = () => {}) {
   const states = new Map(); // id of a session -> what the page knows about its steps
   let shown = null;
+  let assumptionsDrawn = ""; // the session and the text that stand in the line about the assumptions
 
   function stateOf(id) {
     if (!states.has(id)) states.set(id, { signature: "", working: "", problems: [], done: [], stop: null, halted: false, present: { signature: "", hash: "" } });
@@ -200,6 +206,18 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
     if (!session) return;
     draw();
     learnHash(session);
+  }
+
+  // drawAssumptions leaves the line alone while it says the same, so that the link keeps the focus.
+  function drawAssumptions() {
+    const line = $("writespec-assumptions");
+    const text = assumptionsText(unconfirmed(shown).length);
+    const key = text && `${shown.id} ${text}`;
+    if (key === assumptionsDrawn) return;
+    assumptionsDrawn = key;
+    line.hidden = !text;
+    if (text) line.replaceChildren(`${text} `, makeLink(shown.id, "brief-title", "Go to the assumptions in the brief"));
+    else line.textContent = ""; // it describes the button also while it is hidden
   }
 
   const drawIfShown = (id) => { if (shown?.id === id) draw(); };
@@ -285,6 +303,7 @@ export function startWriteSpec(changed, list = [...steps, improvement], step = n
     const current = state.signature === signatureOf(shown); // what was said about another plan is over
     const other = elsewhere();
     write("writespec-open", beforeWriting(openQuestions(shown).length));
+    drawAssumptions();
     // The button stays enabled for the focus; it does nothing while a step runs.
     for (const name of ["writespec-send", "writespec-improve"]) {
       if (state.working || step.busy(shown.id)) $(name).setAttribute("aria-disabled", "true");
