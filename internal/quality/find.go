@@ -200,10 +200,11 @@ func (f *finder) usedIn(st session.Statement) string {
 	return Design
 }
 
-// checkRepo looks at whether the repo was read, and at what the design says about it. Without a repo nothing is asked.
+// checkRepo looks at whether the repo was read, and at what the design says about it. Without a repo nothing is asked,
+// and neither is it for one that Ideamill has just created.
 func (f *finder) checkRepo() {
 	repo := f.sess.Repo
-	if repo == "" {
+	if !repoCounts(f.sess) {
 		return
 	}
 	content, read := f.sess.Repos[repo]
@@ -229,9 +230,9 @@ func (f *finder) checkDesign() {
 	}
 
 	// A design that rests on code is about evidence, unless there is no repo that could count.
-	category := Repository
-	if f.sess.Repo == "" {
-		category = Design
+	category, files := Repository, f.sess.Code[f.sess.Repo].Files
+	if !repoCounts(f.sess) {
+		category, files = Design, nil // what Ideamill wrote into a new repo needs no evidence
 	}
 	known := []string{}
 	for _, e := range f.sess.DesignCode[f.hash].Evidence {
@@ -244,7 +245,7 @@ func (f *finder) checkDesign() {
 		if len(evidence) > 0 {
 			return
 		}
-		for _, file := range f.sess.Code[f.sess.Repo].Files {
+		for _, file := range files {
 			if namesFile(text, file.Path) {
 				f.add(category, Major, file.Path, text, "The design says something about this file without evidence.", "Name the evidence for it, or take the statement out.")
 				return

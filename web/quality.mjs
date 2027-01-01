@@ -16,8 +16,11 @@ export function scoreText({ score, threshold, failed }) {
   return `${score} of 100 points, ${enough}.${checks}`;
 }
 
-export const categoryText = ({ name, points: got, of, counted }) =>
-  `${nameOf(name)}: ${counted ? `${got} of ${of}` : "not counted, because the idea has no repo"}`;
+// categoryText gets the repo of the session too. If there is one and the server does not count it, Ideamill has just created it.
+export const categoryText = ({ name, points: got, of, counted }, repo = "") => {
+  const why = repo ? `Ideamill has just created the repo ${repo}` : "the idea has no repo";
+  return `${nameOf(name)}: ${counted ? `${got} of ${of}` : `not counted, because ${why}`}`;
+};
 
 export const lostText = (lost) => (lost ? `${points(lost)} lost` : "no further points lost");
 
@@ -191,7 +194,7 @@ export function startQuality(changed, step = noStep) {
     const checks = report?.checks ?? [];
     $("quality-checks").replaceChildren(...checks.map((check) => drawCheck(session, check)));
     $("quality-checks").hidden = !checks.length;
-    $("quality-categories").replaceChildren(...(report?.categories ?? []).map((one) => make("li", categoryText(one))));
+    $("quality-categories").replaceChildren(...(report?.categories ?? []).map((one) => make("li", categoryText(one, session.repo))));
     $("quality-categories").hidden = !report;
     $("quality-findings").replaceChildren(...(report?.findings ?? []).map(drawFinding));
     $("quality-findings").hidden = !report?.findings.length;

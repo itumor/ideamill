@@ -140,6 +140,7 @@ func (s *Store) create(title, mode, repo string, start map[string]Start) (*Sessi
 		PlainQuestions: map[string]PlainQuestion{},
 		Refused:        map[string]string{},
 		Details:        map[string]Detail{},
+		CreatedRepos:   map[string]CreatedRepo{},
 
 		Recommendations: map[string]Recommendation{},
 	}

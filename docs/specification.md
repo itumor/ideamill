@@ -58,7 +58,8 @@ minor one, and a blocker takes all points of its category.
 | Tasks | 10 | Can the tickets be built as they are written? |
 | Trace | 5 | Does everything lead from a statement to a ticket? |
 
-Without a repo the other categories share its 10 points. No model gives points: a model can only name a finding with a quote that proves
+Without a repo the other categories share its 10 points. The same holds for a repo that Ideamill has just created, until a file or a commit of somebody
+else is found there: then the code has to be read. No model gives points: a model can only name a finding with a quote that proves
 it, and the rubric says what that costs. At least 90 points are needed.
 
 One gap costs points once. If improving asked you about a finding, the open question costs the points. The finding stays in the list and says that

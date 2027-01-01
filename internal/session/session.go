@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +52,7 @@ type Session struct {
 	// Files of older versions have none of these, so each can be nil.
 	Approvals map[string]time.Time   `json:"approvals"` // plan_sha256 -> when a person approved that plan
 	Issues    map[string]Issue       `json:"issues"`    // key of an epic or a ticket -> its issue
-	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there; only the entry of Repo counts
+	Repos     map[string]RepoContent `json:"repos"`     // owner/name -> what was read there, or the names of what Ideamill wrote into a new one; only the entry of Repo counts
 
 	// Quotes has the words of the person on which a decision rests, by Decision.What. A decision of an
 	// older version has none. The map is never nil once a session was created, written or read.
@@ -173,6 +174,11 @@ type Session struct {
 	// the text that the requirement had, see CarefulDetails. Like Quotes the map is never nil once a session was created,
 	// written or read.
 	Details map[string]Detail `json:"details"`
+
+	// CreatedRepos has what Ideamill put into each repo that it created for this session, by owner/name, so that nobody is
+	// asked to read a repo in which nothing else stands, see RepoIsNew. Like Quotes the map is never nil once a session was
+	// created, written or read.
+	CreatedRepos map[string]CreatedRepo `json:"created_repos"`
 }
 
 // TakenOut is why a requirement was taken out, and the criteria that it carried then. An improvement names the one that
@@ -321,6 +327,81 @@ type NewRepo struct {
 	Sending string `json:"sending_commit,omitempty"` // one that is being put there; stored before the branch is written
 }
 
+// CreatedRepo is what Ideamill wrote into a repo that it created. It has no text of a file.
+type CreatedRepo struct {
+	Commit string   `json:"commit"`        // the one with the files
+	Paths  []string `json:"paths"`         // all files at that commit, also the licence that GitHub wrote
+	Readme string   `json:"readme_sha256"` // of the text of README.md
+}
+
+// NewCreatedRepo keeps of the README only its hash.
+func NewCreatedRepo(commit string, paths []string, readme string) CreatedRepo {
+	return CreatedRepo{Commit: commit, Paths: paths, Readme: hashText(readme)}
+}
+
+func hashText(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// RepoIsNew reports whether Ideamill created the present repo and nothing of somebody else is known in it: no other
+// commit, no other file and no other README. There is nothing to read in such a repo, so it counts like none.
+//
+// A session of an older version has no entry in CreatedRepos, and a finished creation left no other trace in it: then the
+// repo has to be read. It still knows its work only if the creation is unfinished and NewRepos has the commit that was
+// seen on the default branch. Then the repo is new as long as nothing was read there. The id alone proves nothing: a
+// creation also stops because somebody else wrote into the repo.
+func (s *Session) RepoIsNew() bool {
+	if s.Repo == "" {
+		return false
+	}
+	var created CreatedRepo
+	known := false
+	for name, one := range s.CreatedRepos {
+		if strings.EqualFold(name, s.Repo) {
+			created, known = one, true
+		}
+	}
+	if !known {
+		for name, one := range s.NewRepos {
+			known = known || strings.EqualFold(name, s.Repo) && one.ID != 0 && one.Commit != ""
+		}
+	}
+	if !known {
+		return false
+	}
+	// A person can write the name in other letters, so more than one entry can be about this repo.
+	for name, code := range s.Code {
+		if strings.EqualFold(name, s.Repo) && code.Commit != "" && code.Commit != created.Commit {
+			return false
+		}
+	}
+	for name, content := range s.Repos {
+		if strings.EqualFold(name, s.Repo) && !created.wrote(content) {
+			return false
+		}
+	}
+	return true
+}
+
+// wrote reports whether all that was read of a repo comes from Ideamill. Without an entry nothing does.
+func (c CreatedRepo) wrote(content RepoContent) bool {
+	if c.Commit == "" {
+		return false
+	}
+	for _, name := range content.Names {
+		if !slices.Contains(c.Paths, name) {
+			return false
+		}
+	}
+	for _, file := range content.Files { // of these the text is known too, and a part of it proves nothing
+		if file.Path != "README.md" || file.Cut || hashText(file.Text) != c.Readme {
+			return false
+		}
+	}
+	return true
+}
+
 // States of a published ticket.
 const (
 	ProgressWaiting  = "waiting"  // nobody builds it yet
@@ -378,8 +459,7 @@ type Double struct {
 
 // TicketHash identifies the title and the goal of a ticket, which are what is compared with old issues.
 func TicketHash(t plan.Ticket) string {
-	sum := sha256.Sum256([]byte(t.Title + "\x00" + t.Goal))
-	return hex.EncodeToString(sum[:])
+	return hashText(t.Title + "\x00" + t.Goal)
 }
 
 // Double returns the choice for a ticket if it still holds: for this repo, title and goal.
@@ -390,7 +470,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, refused improvements and careful details into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, refused improvements, careful details and created repos into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -482,11 +562,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Details == nil {
 		s.Details = map[string]Detail{}
 	}
+	if s.CreatedRepos == nil {
+		s.CreatedRepos = map[string]CreatedRepo{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, refused improvements and careful details into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions, messages that went on with a chat, plain questions, recommendations, refused improvements, careful details and created repos into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -575,6 +658,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Details == nil {
 		s.Details = map[string]Detail{}
+	}
+	if s.CreatedRepos == nil {
+		s.CreatedRepos = map[string]CreatedRepo{}
 	}
 	return nil
 }
