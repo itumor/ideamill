@@ -119,6 +119,7 @@ func readConfig(command string, args []string, getenv func(string) string, out i
 	fs.SetOutput(out)
 	setting := settings(fs, getenv)
 	setting(&cfg.Listen, "listen", "IDEAMILL_LISTEN", "127.0.0.1:8480", "`address` on which the page is served")
+	setting(&cfg.OutsidePort, "outside-port", "IDEAMILL_OUTSIDE_PORT", "", "`port` under which a browser reaches the page, such as the published one of a container; empty means the one of --listen")
 	setting(&cfg.Data, "data", "IDEAMILL_DATA", "./data", "`folder` of the sessions")
 	modelFlags(fs, getenv, &cfg)
 	setting(&cfg.ReviewModel, "review-model", "IDEAMILL_REVIEW_MODEL", "", "`name` of the model of the same provider that reviews a specification; empty means the one of --model")

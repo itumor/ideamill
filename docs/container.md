@@ -50,6 +50,18 @@ The settings can also stand in a file `.env` beside `compose.yaml`. Git and the 
 Open <http://localhost:8480>. Use `localhost`, not `127.0.0.1`: Ideamill refuses names that it does not know, and inside the container it
 does not know that address.
 
+## Use another port
+
+If something else uses 8480, such as an Ideamill that was started without a container, choose another port with `IDEAMILL_PORT`:
+
+```bash
+IDEAMILL_PORT=8486 docker compose up
+```
+
+Then open <http://localhost:8486>, the address that Ideamill prints at the start. Inside the container it still listens on 8480.
+`compose.yaml` publishes the port and also gives it to Ideamill as `IDEAMILL_OUTSIDE_PORT`. Do not change only `ports`: Ideamill refuses
+a port that it does not know.
+
 ## On a computer with an ARM processor
 
 The image of whisper.cpp exists for `linux/amd64` only, so `compose.yaml` names that platform for the speech server. Docker Desktop runs
@@ -100,7 +112,7 @@ building the image of Ideamill with `golang:1.27-bookworm` as its base. Try the 
 - Building the image of Ideamill with the base image that the `Dockerfile` names, `golang:1.26-alpine`, and its CA certificates.
 - Building the image of the speech server, and running it through emulation on ARM.
 - The program `whisper-server` being in the `PATH` of that image, and its start without root and with a read-only file system.
-- `docker compose up` itself: both services together, the page at <http://localhost:8480>, and speech over the shared network.
+- `docker compose up` itself: both services together, the page at <http://localhost:8480> and with another `IDEAMILL_PORT`, and speech over the shared network.
 - `host.docker.internal` for a local model.
 - `doctor` against the real services: Anthropic with `GET /v1/models/{model}`, which is from memory, OpenAI or Ollama with
   `GET /v1/models`, and GitHub with `GET /user`. The tests use stand-ins.
