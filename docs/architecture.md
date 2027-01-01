@@ -113,7 +113,7 @@ func (s *Server) improveStep(ctx context.Context, id, hash string, progress func
   changes of the plan can be stopped only in the page that sent them, which gives up the request.
 - **Words that were not sent** stay in the page: `web/draft.mjs` keeps the message field of each idea in `sessionStorage`, typed or spoken, until the message
   is answered. If the answer comes only after the page was loaded again, the field loses the words when they are in the messages of the session. Without the storage
-  only the keeping is missing.
+  only the keeping is missing. The answers that somebody types under "Still to decide" are kept there in the same way, by session and question, until they are sent or cancelled.
 - **A step does not take the lock**, so that a caller can hold it for several steps in a row. Whoever calls a step takes it first. Only reading a
   repo works without it, because a person can choose another repo while the model works.
 - **A step ends** with the context of its caller, with the program and at its own time limit. If that context is cancelled, nothing is stored, also if the model has
@@ -325,6 +325,7 @@ type Session struct {
 	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
 	QuickChanges map[string]QuickChange `json:"quick_changes"` // 1, 2 and so on -> a message that went on with a chat; never nil
 	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
+	Recommendations map[string]Recommendation `json:"recommendations"` // id of an open question -> what the model recommends; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -357,6 +358,15 @@ type Settled struct {
 	Answer   string `json:"answer"`
 	By       string `json:"by"`     // person, ideamill
 	Reason   string `json:"reason"` // can be empty if a person answered
+}
+
+// Recommendation is the answer that the model recommends for an open question. It goes away when the question is not open any more.
+type Recommendation struct {
+	Text     string `json:"text"`     // the question as it stands in the plan or in the brief
+	Question string `json:"question"` // in plain words
+	Answer   string `json:"answer"`
+	Reason   string `json:"reason"`
+	For      string `json:"for"`      // small, person
 }
 
 // NoRequirement belongs to a decision that is not about what the program does, see "Writing the requirements".
@@ -927,9 +937,13 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 - **What is collected.** The questions in `open` of the tickets, those that improving added to `questions`, and the open points that improving added to the
   brief. Improving is known by `asked` of the revisions. It also notes there what the interview had left open before, so an open point whose statement has a
   message of the person is one of the interview. Texts that differ only in case, spaces and signs around words are one question with one `id`.
-- **The model is asked once** for all of them, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and returns
+- **The model is asked once** for all of them that have no entry in `recommendations`, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and returns
   for each question whether it is `small` or for the `person`, the question in plain words, a recommended answer and the reason. A number such as R14 or a name such
   as in_scope goes back once, unless the person used it.
+- **Recommendations are stored** in `recommendations` as soon as the model answered, before anything is written into the tickets, so they are still there if that fails. They are used again
+  instead of asking the model. At each write of the session an entry goes away whose question is in no ticket, not in `questions` and not in the open points. With `again` the model is asked for all
+  open questions, and its answers replace the entries; if it fails, the old ones stay. If the plan or the mode changed while the model worked, the entries whose
+  questions are still open are stored, nothing is settled, and the answer is 409.
 - **For the person** is what the model calls so or does not sort, what the interview asked or left open, and what has a word about money, law, personal data
   or access in the question or the answer. `interview.ForPerson` has these words.
 - **In `autonomous`** the small ones are settled with the recommended answer. The others stay open. **In `guided` and `assisted`** nothing is settled by itself.
@@ -945,7 +959,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   ticket has the old answer any more, the new one stands in at least one. `settled` then has the answer with `by` `person`, and the assumption leaves the brief, because what the person decided is none.
   An answer of a person is not replaced this way.
 - **The page.** `web/settle.mjs` shows all of it below the plan under "Still to decide". It asks for the recommendations after a plan was made and after improving, if something is open,
-  and otherwise only when the person presses the button, so opening a session never calls the model. It keeps the recommendations in the page only. Its `openQuestions` counts by the
+  and otherwise only when the person presses the button, so opening a session never calls the model. It draws the recommendations from the session, so they are there after loading again; a question without one shows its text of the plan. "Recommend again" sends `again`. Its `openQuestions` counts by the
   rules of `Collect`, so `web/writespec.mjs` can say how many questions are open before the specification is written. That does not hold anybody back.
 
 ## Reading a repo
@@ -1886,7 +1900,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` in one line. 503 with the command that starts a server if none answers |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while the model works for this session, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
 | `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes, left_out}`: proposals for the plan with that hash, and `{wish, why}` for each part of the instruction that was not done. `left_out` is never null. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
-| `POST /api/sessions/{id}/settle` | `{answers}`, optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. The `id` can also be one of `settled` in the session with `by` `ideamill`: then the answer replaces that one. Sending `questions` back as they came takes all recommendations. What stays open then has no recommendation, because no model is asked for it. 400 for an empty, doubled or too long answer (500 characters) and for a correction that says the same, 404 without a plan, 409 if one of the questions is neither open nor settled by Ideamill, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them change nothing. See above |
+| `POST /api/sessions/{id}/settle` | `{answers, again}`, both optional; returns `{session, questions, settled, failed}`. `questions` are the ones that are still open, each with `id`, `question`, `answer`, `reason`, `for` (`small` or `person`) and the keys of its `tickets`; `settled` is how many were settled now. Without `answers` the model recommends an answer for each open question that has none in `recommendations` of the session, or with `again` `true` for all of them, and in the mode `autonomous` the small ones are settled; if they cannot be written into the tickets, the status is still 200, with a sentence in `failed`. With `answers`, a list of the same form, exactly these answers of the person are stored and written into the tickets; `id` and `answer` are needed. The `id` can also be one of `settled` in the session with `by` `ideamill`: then the answer replaces that one. Sending `questions` back as they came takes all recommendations. What stays open then comes with its stored recommendation, or without one, because no model is asked for it. 400 for `again` together with `answers`, for an empty, doubled or too long answer (500 characters) and for a correction that says the same, 404 without a plan, 409 if one of the questions is neither open nor settled by Ideamill, if the plan or the mode changed meanwhile, or while the model works for this session, 422 if the answers do not fit into the tickets, 502 if the model fails, 503 without a model if one is needed, 504 if it is too slow; none of them changes the plan or an answer. See above |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |

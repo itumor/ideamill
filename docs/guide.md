@@ -198,7 +198,8 @@ window it is one line: press it to open the list.
 4. Answer the questions. Each has a recommended answer that you can accept. On the side grows the **Brief**: what is settled so far. Confirm or correct its assumptions.
 5. Press **Make the plan from the brief**. It gives milestones, epics and tickets with their order. Change them by hand, or under **Change the plan by talking**.
 6. Answer what stands under **Still to decide** below the plan. Each open question has a recommended answer with the reason. Press **Take this answer**, type another one first, or press
-   **Take all recommendations**. What Ideamill settled by itself stands there too; **Correct** replaces it. After the page was loaded again, a button asks for the recommendations.
+   **Take all recommendations**. What Ideamill settled by itself stands there too; **Correct** replaces it. The recommendations and what you typed are still there when the page is loaded again.
+   **Recommend an answer to each question** is there if a question has no recommendation yet, and asks the model only for those. **Recommend again** asks for all and replaces the old ones.
 7. Press **Write the specification**. It is needed for Proofmill and makes better issues, but you can publish without it. The page says how many questions are still open: with answers it gets
    better, but you can start all the same. It can take long, and new questions can come from it. They stand under **Still to decide** too.
 8. Read the result and press **Approve the plan**. To change a requirement, open **Correct the requirements**: it is one line until you need it. If the plan or its specification changes later, it needs a new approval.

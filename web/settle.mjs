@@ -1,6 +1,7 @@
 // "Still to decide": the open questions of the plan below it, each with the recommended answer, and what Ideamill settled by
 // itself. The person takes a recommendation, writes another answer, or corrects one of Ideamill. Go writes it into the tickets.
 import { makeBold, withoutStars } from "./bold.mjs";
+import { keepAnswers, readAnswers } from "./draft.mjs";
 import { plainWords } from "./interview.mjs";
 import { readSession, settleQuestions } from "./sessions.mjs";
 import { noStep } from "./step.mjs";
@@ -84,7 +85,7 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
     if (!states.has(id)) {
       states.set(id, {
         list: null, // {signature, questions}: the answer of the server about these open questions
-        drafts: new Map(), // id of a question -> the answer that the person types
+        drafts: readAnswers(id), // id of a question -> the answer that the person types, also before the page was loaded again
         correcting: "", // id of the answer of Ideamill whose field is open
         working: "", problem: "", done: "",
       });
@@ -94,21 +95,25 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
 
   const signatureOf = (session) => JSON.stringify(openQuestions(session));
 
-  // questionsOf returns the open questions as the server sent them, or only their texts if it was not asked about these.
+  // questionsOf returns the open questions with the recommendations that the session has. The others are as the server sent
+  // them last, or only their texts if it was not asked about these.
   function questionsOf(session) {
+    const stored = session.recommendations ?? {};
+    const entry = (id, { question, answer, reason }) => ({ id, question, answer, reason });
     const { list } = stateOf(session.id);
-    if (list?.signature === signatureOf(session)) return list.questions;
-    return openQuestions(session).map(({ text, tickets }) => ({ id: "", question: text, answer: "", reason: "", tickets }));
+    if (list?.signature === signatureOf(session)) return list.questions.map((one) => entry(one.id, stored[one.id] ?? one));
+    const byWords = new Map(Object.entries(stored).map(([id, one]) => [wordsOf(one.text), entry(id, one)]));
+    return openQuestions(session).map(({ text }) => byWords.get(wordsOf(text)) ?? entry("", { question: text, answer: "", reason: "" }));
   }
 
-  // remember keeps the recommendations. After an answer the server sends the questions that are left without theirs.
+  // remember keeps what the server sent. A question that comes without its recommendation keeps the one from before.
   function remember(state, session, questions) {
     const old = new Map((state.list?.questions ?? []).map((one) => [one.id, one]));
     state.list = { signature: signatureOf(session), questions: questions.map((one) => (one.answer ? one : old.get(one.id) ?? one)) };
   }
 
-  // send gives the answers to the server, or asks for the recommendations without any.
-  async function send(id, answers, words) {
+  // send gives the answers to the server. Without any it asks for the recommendations that are missing, or with again for all.
+  async function send(id, answers, words, again = false) {
     const state = stateOf(id);
     if (state.working || step.busy(id)) return;
     if (answers.length && unsaved(id)) {
@@ -122,10 +127,11 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
     let session = null;
     let failure = null;
     try {
-      const result = await settleQuestions(id, answers);
+      const result = await settleQuestions(id, answers, again);
       ({ session = null } = result);
       if (session) remember(state, session, result.questions ?? []);
       for (const one of answers) state.drafts.delete(one.id);
+      keepAnswers(id, state.drafts);
       if (answers.some((one) => one.id === state.correcting)) state.correcting = "";
       state.problem = result.failed ?? "";
       state.done = session ? doneText(session, answers, result.settled ?? 0) : "";
@@ -151,8 +157,8 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
 
   const isOpen = (id) => shown?.id === id;
 
-  async function ask(session) {
-    if (openQuestions(session).length) await send(session.id, [], "Ideamill is looking for an answer to each open question. This can take a few minutes.");
+  async function ask(session, again = false) {
+    if (openQuestions(session).length) await send(session.id, [], "Ideamill is looking for an answer to each open question. This can take a few minutes.", again);
   }
 
   const answering = "Ideamill is writing the answers into the tickets. This can take a few minutes.";
@@ -183,13 +189,13 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
     if (text !== drawn) {
       drawn = text;
       const inside = $("settle").contains(document.activeElement);
-      senders = [$("settle-ask"), $("settle-all")];
+      senders = [$("settle-ask"), $("settle-all"), $("settle-again")];
       $("settle-questions").replaceChildren(...questions.map(drawQuestion));
       $("settle-alone").replaceChildren(...alone.map(drawAlone));
       $("settle-alone-part").hidden = alone.length === 0;
       // Without an id the server was not asked yet.
       $("settle-ask").hidden = !questions.some(({ answer }) => answer === "");
-      $("settle-all").hidden = $("settle-all-help").hidden = !questions.some(({ answer }) => answer !== "");
+      $("settle-all").hidden = $("settle-all-help").hidden = $("settle-again").hidden = !questions.some(({ answer }) => answer !== "");
       // The control that was used may be gone, and the focus with it.
       if (inside && !$("settle").contains(document.activeElement)) $($("settle").hidden ? "plan-title" : "settle-title").focus({ preventScroll: true });
     }
@@ -209,14 +215,18 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
     }
   }
 
-  // drawField makes a field that keeps what is typed in drafts.
+  // drawField makes a field that keeps what is typed in drafts and in the storage of the tab.
   function drawField(id, title, value = "") {
-    const { drafts } = stateOf(shown.id);
+    const session = shown.id;
+    const { drafts } = stateOf(session);
     const label = make("label", title);
     const input = make("input");
     for (const [name, text] of [["type", "text"], ["autocomplete", "off"], ["maxlength", "500"]]) input.setAttribute(name, text);
     input.value = drafts.get(id) ?? value;
-    input.addEventListener("input", () => drafts.set(id, input.value));
+    input.addEventListener("input", () => {
+      drafts.set(id, input.value);
+      keepAnswers(session, drafts);
+    });
     label.append(input);
     return { label, input };
   }
@@ -264,6 +274,7 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
     const buttons = make("div", "", "buttons");
     buttons.append(button, makeButton("Cancel", name, "button", () => {
       state.drafts.delete(id);
+      keepAnswers(shown.id, state.drafts);
       state.correcting = "";
       draw();
     }));
@@ -282,6 +293,7 @@ export function startSettle(changed, step = noStep, unsaved = () => false) {
   step.listen((id) => { if (isOpen(id)) drawState(); });
   $("settle-ask").addEventListener("click", () => ask(shown));
   $("settle-all").addEventListener("click", takeAll);
+  $("settle-again").addEventListener("click", () => ask(shown, true));
 
   return { show, ask };
 }

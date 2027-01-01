@@ -55,9 +55,11 @@ export const sendNotes = (id, name, content) =>
 // makePlan makes the plan from the brief, which can take many minutes, and returns the session.
 export const makePlan = (id) => call("POST", `${path(id)}/plan`, {});
 // settleQuestions lets the model recommend an answer for each open question of the plan, which can take minutes. With answers, a
-// list of {id, question, answer, reason}, it stores exactly these, also in place of one that Ideamill gave by itself. It returns
+// list of {id, question, answer, reason}, it stores exactly these, also in place of one that Ideamill gave by itself. Without
+// answers only questions without a stored recommendation go to the model, and with again all of them. It returns
 // {session, questions, settled, failed}: questions are those that are left.
-export const settleQuestions = (id, answers = []) => call("POST", `${path(id)}/settle`, answers.length ? { answers } : {});
+export const settleQuestions = (id, answers = [], again = false) =>
+  call("POST", `${path(id)}/settle`, answers.length ? { answers } : again ? { again } : {});
 // readCode lets the model choose files of the repo for the plan and collect evidence from them, which can take many
 // minutes, and returns the session. allow is the tick for a private repo; without it the stored one counts.
 export const readCode = (id, repo, allow) => call("POST", `${path(id)}/evidence`, { repo, allow });
