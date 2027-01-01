@@ -52,7 +52,8 @@ type Result struct {
 	OpenPoints []string           // new ones, without the mark; only in the mode autonomous
 
 	Revision session.Revision
-	Problem  error // why the last round gave nothing, or nil
+	Reports  []session.Report // of the revision that the run started from, and of the best one if Changed
+	Problem  error            // why the last round gave nothing, or nil
 }
 
 // revision is one state of the plan and its specification.
@@ -93,6 +94,7 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 	if settings.Writer == nil || settings.Reviewer == nil {
 		return fail(ErrNoModel)
 	}
+	began := time.Now().UTC().Round(0)
 	own, err := clone(sess)
 	if err != nil {
 		return fail(err)
@@ -126,11 +128,13 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 			}
 		}
 	}
+	start.review = r.best.review
 	if stop == "" {
 		r.askReview()
 		stop, problem = r.improve(ctx)
 	}
 	result := r.result(start, stop, problem)
+	result.Reports = r.reports(start, began, result)
 	result.Revision.Answered = answered && r.best.review == nil && stop == session.StopPerson && r.round == 0
 	return result, nil
 }
@@ -310,6 +314,36 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 			Stop:   stop, Rounds: r.round, Calls: r.calls, Asked: append([]session.Asked{}, r.asked...), Open: open,
 		},
 	}
+}
+
+// reports says how good the first and the best revision are. Both are judged now, so with the same open questions.
+func (r *runner) reports(start revision, began time.Time, result *Result) []session.Report {
+	end := result.Revision.Time
+	if !result.Changed {
+		return []session.Report{r.reportOf(r.best, end)}
+	}
+	if !began.Before(end) { // a coarse clock, or one that was set back
+		began = end.Add(-time.Nanosecond)
+	}
+	return []session.Report{r.reportOf(start, began), r.reportOf(r.best, end)}
+}
+
+func (r *runner) reportOf(rev revision, at time.Time) session.Report {
+	v := r.judge(rev)
+	report := session.Report{
+		Time: at, Plan: plan.Hash(rev.plan), SpecHash: plan.HashSpec(rev.spec), Spec: rev.spec,
+		Score: v.report.Score, Threshold: v.report.Threshold, Failed: v.failed(),
+		Categories: []session.CategoryPoints{}, Findings: []session.ReportFinding{}, Reviewed: rev.review != nil,
+	}
+	for _, c := range v.report.Categories {
+		report.Categories = append(report.Categories, session.CategoryPoints(c))
+	}
+	for _, f := range v.report.Findings {
+		report.Findings = append(report.Findings, session.ReportFinding{
+			Category: f.Category, Severity: f.Severity, Place: f.Place, Evidence: f.Evidence, Wrong: f.Wrong, Write: f.Write, Lost: f.Lost,
+		})
+	}
+	return report
 }
 
 // clone shares nothing with the session that it gets.

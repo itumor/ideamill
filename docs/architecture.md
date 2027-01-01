@@ -18,6 +18,7 @@ browser (web/) --HTTP, JSON--> internal/server
                                  |-- quality    score of the whole specification with reasons, mandatory checks for a release, no model
                                  |-- quality/review  finished specification -> gaps and contradictions with quotes --> llm
                                  |-- quality/loop    check, review, improve, check again; keeps the best specification --> llm
+                                 |-- quality/compare   two revisions -> points, findings and requirements that are different, no model
                                  |-- openspec   specification files
                                  |-- feedback   what a person says of the result -> what it means --> llm
                                  |-- speech     audio -> text                  --> whisper.cpp server
@@ -48,6 +49,7 @@ model and calls nothing outside. `plan/make` also imports `readiness`, because i
 they say. `quality/review` imports `quality`, whose findings it does not repeat, and `openspec`, which makes the files that it reviews.
 `quality/loop` imports both, and `trace` and `openspec`, to judge each revision, and `interview` for the number of questions that a mode allows. It is
 a package of its own because `quality/review` imports `quality`. The package `improve` is another thing: it makes proposals for the backlog.
+`quality/compare` imports only `session` and `plan`: it compares what was stored and judges nothing anew.
 
 ## Stages of a session
 
@@ -102,6 +104,7 @@ type Session struct {
 	TakenOut  map[string]TakenOut  `json:"taken_out"` // R1 -> why a person took that requirement out; never nil
 	Reviews   map[string]Review    `json:"reviews"`  // spec_sha256 -> what the independent reviewer found in that specification; never nil
 	Revisions map[string]Revision  `json:"revisions"` // spec_sha256 -> the best specification of one run of improving, the newest 20; never nil
+	Reports   map[string]Report    `json:"reports"`  // hash over plan_sha256 and spec_sha256 -> how good that revision was, the newest 40; never nil
 	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
 }
 
@@ -928,7 +931,7 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 
 The last step behind "Write the specification", and alone behind the button "Improve the specification". It checks and reviews, stops or improves,
 and checks again, on a copy of the session. At the end the server stores the best revision in one write: plan, specification, design code, review,
-questions, and an entry in `revisions`. A plan or a specification that a person saved meanwhile wins, and then nothing is stored.
+questions, an entry in `revisions`, and one or two in `reports`, see [below](#comparing-revisions). A plan or a specification that a person saved meanwhile wins, and then nothing is stored.
 
 | `stop` | Improving ended because |
 |---|---|
@@ -967,6 +970,25 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
 - **Code of a private repo** that is closed is left out, with the design that rests on it and the requirements that change what the repo has.
 - **The page** asks every 2 seconds for the round and the number of calls, and has a button that stops. It shows why the last run ended as long as the
   specification is the same.
+
+### Comparing revisions
+
+`reports` has how good a revision was: the time, both hashes, the specification, score, threshold, failed checks, the points of each category and the
+findings. Each run of improving stores one of the revision that it started from, with its first review, and one of the best revision if the plan or the
+specification is another one then. Both are judged at the end with the same open questions. The key is a SHA-256 over `plan_sha256` and
+`spec_sha256`, because an improvement can change only a ticket. A report with a review (`reviewed`) is not replaced by one without. The newest 40 stay.
+`revisions` is something else: it has one entry for each run, with the questions that were asked, and no points of the categories. Runs of older versions
+left no reports, so the page does not list them.
+
+`compare.Reports(a, b)` in `internal/quality/compare` computes the difference from a to b without a model:
+
+- **Points**: the score and each category, before, after and the change.
+- **Findings** belong together if they have the same category and place, because a model words the same gap in another way each time. Of several at one
+  place, equal ones are paired first; only the surplus is gone or new.
+- **Requirements** belong together by their number. One with the same number and anything else different is changed, and never removed and added; `parts` names what is different.
+
+Below the quality `web/revisions.mjs` shows the points of all revisions as a table, the newest first. Opening one shows the difference to the one before.
+With one revision it says that there is nothing to compare, and a session without reports has no such section and asks for nothing.
 
 ## New repo
 
@@ -1409,6 +1431,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |
 | `POST /api/sessions/{id}/improve/stop` | ends that call, which then stores the best revision so far and answers. Returns the same as `GET`, also if nothing runs |
+| `GET /api/sessions/{id}/revisions` | `{revisions}`: the [reports](#comparing-revisions) of the session, the newest first, each with its `hash`; an empty list if there is none. With `?a=HASH&b=HASH` the difference from a to b: `{before, after, change, categories, findings, requirements}`, where `findings` has `gone`, `new` and `still`, and `requirements` has `added`, `changed` and `removed`. It changes nothing. 400 if one of the two is missing, 404 if the session has no revision with that hash |
 | `GET /api/sessions/{id}/readiness` | `{plan, plan_sha256, spec_sha256, approved, problems, scores, waves}`, all about the same plan; without `spec_sha256` if the plan has no specification; see below. 404 without a plan |
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. `proposal.md` of a specification that is not ready says DRAFT and the failed checks. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
