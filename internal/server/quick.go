@@ -351,6 +351,7 @@ func (s *Server) stopQuick(w http.ResponseWriter, r *http.Request) {
 // quickSteps connects the steps of a run with those of the server. None of them approves or publishes anything, and none
 // allows the model to have the code of a private repo.
 func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
+	left := map[string]bool{} // questions that the plan left to the person, so that improving does not ask the model again
 	steps := quickstart.Steps{
 		Interview: func(ctx context.Context) (string, error) {
 			sess, result, err := s.interviewRound(ctx, id, text)
@@ -368,8 +369,13 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 			if err != nil {
 				return "", noAnswer(err)
 			}
+			// Before the note: a run that is cut off while it settles finds the plan then and does not make it again.
+			sess, settled, err := s.quickSettle(ctx, sess, left)
+			if err != nil {
+				return "", err
+			}
 			s.noteQuickPlan(id, sess)
-			return fmt.Sprintf("The plan has %s in %s.", count(len(sess.Plan.Tickets), "ticket"), count(len(sess.Plan.Epics), "epic")), nil
+			return fmt.Sprintf("The plan has %s in %s.", count(len(sess.Plan.Tickets), "ticket"), count(len(sess.Plan.Epics), "epic")) + settled.says(), nil
 		},
 		Code: func(ctx context.Context) (string, error) {
 			_, sess, err := s.openSession(id)
@@ -436,11 +442,31 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 			if out.Stop == session.StopPerson {
 				return "", context.Canceled // the best revision is stored, and improving goes on from it
 			}
+			improved := planHash(sess)
+			sess, settled, err := s.quickSettle(ctx, sess, left)
+			if err != nil {
+				return "", err
+			}
+			says := settled.says()
+			if planHash(sess) != improved {
+				s.noteQuickPlan(id, sess)
+				var failure error
+				if sess, failure, err = s.updateSpec(ctx, id, planHash(sess)); err != nil {
+					return "", err
+				}
+				if failure != nil {
+					says += " " + writeSpecFailure(failure)
+				}
+			}
 			report, err := s.qualityOf(sess)
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("The specification has %d of 100 points after %s: %s.", report.Score, count(out.Rounds, "improvement"), whyImprovingEnded(out.Stop)), nil
+			why := whyImprovingEnded(out.Stop)
+			if out.Stop == session.StopQuestions && settled.Settled > 0 && len(settled.Questions) == 0 {
+				why = "only open questions were left"
+			}
+			return fmt.Sprintf("The specification has %d of 100 points after %s: %s.", report.Score, count(out.Rounds, "improvement"), why) + says, nil
 		}),
 	}
 	if repo != "" {
@@ -464,6 +490,49 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 		}
 	}
 	return steps
+}
+
+// quickSettle settles the open questions of sess as a part of another step. Its problem is no error of that step: the
+// questions stay open then, and the report says why. Only the end of ctx is an error. It notes in leave what is for the person.
+func (s *Server) quickSettle(ctx context.Context, sess *session.Session, leave map[string]bool) (*session.Session, settledReport, error) {
+	next, report, err := s.settleStep(ctx, sess.ID, nil, leave)
+	if ctx.Err() != nil {
+		return nil, settledReport{}, ctx.Err()
+	}
+	if err != nil {
+		return sess, settledReport{Failed: quickSentence(err)}, nil
+	}
+	for _, one := range report.Questions {
+		if one.For == forPerson {
+			leave[one.ID] = true
+		}
+	}
+	return next, report, nil
+}
+
+// says returns what a step of a run adds to its sentence, or "" if nothing was open.
+func (r settledReport) says() string {
+	says := ""
+	if r.Settled > 0 {
+		says += fmt.Sprintf(" Ideamill settled %s with its recommendation.", count(r.Settled, "small question"))
+	}
+	if n := len(r.Questions); n > 0 {
+		says += fmt.Sprintf(" You have to answer %s.", count(n, "question"))
+	}
+	if r.Failed != "" {
+		says += " " + r.Failed
+	}
+	return says
+}
+
+// updateSpec words what is new in the plan with that hash after its specification was moved to it, and reviews the result.
+// failure is that of specStep.
+func (s *Server) updateSpec(ctx context.Context, id, hash string) (sess *session.Session, failure, err error) {
+	if _, failure, err = s.specStep(ctx, id, hash); err != nil {
+		return nil, nil, err
+	}
+	sess, err = s.reviewStep(ctx, id, hash)
+	return sess, failure, err
 }
 
 // quickOnPlan gives a step the hash of the plan that is stored when it begins.

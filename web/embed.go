@@ -32,6 +32,7 @@ import "embed"
 //go:embed quality.mjs
 //go:embed quick.mjs
 //go:embed quickpage.mjs
+//go:embed quickvoice.mjs
 //go:embed recorder.mjs
 //go:embed release.mjs
 //go:embed repo.mjs

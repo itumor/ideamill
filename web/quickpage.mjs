@@ -1,6 +1,7 @@
 // The chat "Quick start": one field for the idea, the course of the run, and the earlier chats beside it. The rules are
 // in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
 import { askEvery, canGoOn, chatsOf, endingOf, isAtEnd, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
+import { startQuickVoice } from "./quickvoice.mjs";
 import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,7 @@ export function startQuick(refresh) {
       media.addEventListener("change", () => { if (media.matches) showSide(false); });
     }
     if (id !== shown) {
+      voice.close(); // what was said belongs to the chat in which it was said
       if (shown !== null) drafts.set(shown, { text: $("quick-text").value, repo: $("quick-repo").value });
       const draft = drafts.get(id);
       $("quick-text").value = draft?.text ?? "";
@@ -43,6 +45,7 @@ export function startQuick(refresh) {
     grow();
     draw();
     drawChats();
+    voice.open();
     if (id) watch(id);
     else $("quick-text").focus();
   }
@@ -51,6 +54,12 @@ export function startQuick(refresh) {
   function close() {
     turn++;
     clearTimeout(timer);
+  }
+
+  // leave is called when the address changes, which can lead to another chat or to the same one.
+  function leave() {
+    close();
+    if (quickID(location.hash) === null) voice.close();
   }
 
   function reset(id) {
@@ -88,6 +97,8 @@ export function startQuick(refresh) {
       run = now;
       say(now.state ? "" : "Type an idea: no Quick start ran in this session yet.");
       draw();
+      // Only an end that came while the person watched is news. Nobody wants to hear the old one after a reload.
+      if (before === "running" && now.state !== "running") voice.read(endingOf(run, session.plan));
       if (before && before !== now.state) refresh();
     } catch (error) {
       if (mine !== turn) return;
@@ -108,6 +119,7 @@ export function startQuick(refresh) {
       return;
     }
     const from = shown;
+    voice.hush(); // the old ending does not matter any more
     close();
     const mine = turn;
     busy = true;
@@ -153,6 +165,7 @@ export function startQuick(refresh) {
 
   async function goOn() {
     if (busy) return;
+    voice.hush();
     busy = true;
     say("");
     draw();
@@ -276,6 +289,13 @@ export function startQuick(refresh) {
     field.style.height = `${field.scrollHeight}px`;
   }
 
+  const voice = startQuickVoice({
+    chat: () => shown,
+    changed: grow,
+    canSend: () => !busy && run?.state !== "running",
+    send,
+  });
+
   $("quick-form").addEventListener("submit", (event) => {
     event.preventDefault();
     send();
@@ -298,7 +318,7 @@ export function startQuick(refresh) {
 
   return {
     open,
-    close,
+    close: leave,
     focus: () => $("quick-text").focus(),
     // list takes the sessions as the server lists them.
     list(all) {

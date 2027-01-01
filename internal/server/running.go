@@ -15,6 +15,7 @@ const (
 	workQuick    = "quick"    // a run through all steps
 	workFeedback = "feedback" // a round about what the person said of the result
 	workChanges  = "changes"  // proposals for changes of the plan, or taking them over
+	workSettle   = "settle"   // answers to the open questions
 )
 
 // untilOver says for each name what has to happen before something else can begin. It follows the word "until".
@@ -30,6 +31,7 @@ var untilOver = map[string]string{
 	workQuick:                   "the run through all steps has ended",
 	workFeedback:                "the feedback is worked through",
 	workChanges:                 "the changes of the plan are ready",
+	workSettle:                  "the open questions are settled",
 }
 
 // sendAgain is what a person does with a message that was refused.
