@@ -44,8 +44,21 @@ decision that stands in `no_requirement` for a good reason. Do not report matter
   understood in another way, `quote` has the wish and `against` the words that miss it. Otherwise empty.
 - `wrong`: in one or two sentences, what is wrong.
 - `write`: what to write instead, in words that can be taken over.
-- `asks`: a question to the person if nobody else can decide it. Otherwise empty.
+- `asks`: a question to the person if nobody else can decide it, in plain words. Otherwise empty.
+- `plain_title` and `plain_answer`: how the finding is put to the person. Fill both if `asks` is filled, and also if the
+  `place` is `Brief`, `proposal.md` or an assumption, because only the person can change those. Otherwise leave them out.
+  `plain_title` says in a few words what the question is about. `plain_answer` is the answer that you recommend.
+
+# Words for the person
+
+`asks`, `plain_title` and `plain_answer` are read by somebody who does not write programs and has not seen the specification.
+Use plain words of the language in which the person wrote their idea. Write no numbers of entries such as R14 or S45, no keys
+of tickets, no names of files or of code, no SHALL, and no order such as "Add a requirement" or "Add a scenario". Say what
+happens for the people who use it. `plain_answer` is a sentence that the person could say, and it answers `asks`, such as
+"Count it as 7 days, and show a note at the plant." It decides the same as `write`, which stays worded for the specification.
+
+# The answer
 
 Return at most 20 findings, the worst first. Report each fault once. A finding whose quote cannot be found is thrown away, so
-copy with care. Give no grade. If you find nothing, return an empty list; that is a good result. Write `wrong`, `write` and
-`asks` in the language of the specification.
+copy with care. Give no grade. If you find nothing, return an empty list; that is a good result. Write `wrong` and
+`write` in the language of the specification.

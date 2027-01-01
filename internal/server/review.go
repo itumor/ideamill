@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"time"
 
@@ -80,7 +81,7 @@ func (s *Server) reviewStep(caller context.Context, id, hash string) (*session.S
 	ctx, cancel := s.stepContext(caller, reviewTimeout)
 	defer cancel()
 	known := quality.Check(quality.Input{Session: sess}, *s.rubric, nil).Findings
-	findings, err := review.Review(ctx, s.reviewModel(), sess, known)
+	findings, questions, err := review.WithPlainQuestions(ctx, s.reviewModel(), sess, known)
 	if err != nil {
 		if caller.Err() == nil {
 			log.Printf("session %s: %v", id, err)
@@ -95,6 +96,7 @@ func (s *Server) reviewStep(caller context.Context, id, hash string) (*session.S
 			return errSpecChanged
 		}
 		v.Reviews[plan.HashSpec(v.Specs[hash])] = session.Review{Plan: hash, Findings: findings}
+		maps.Copy(v.PlainQuestions, questions)
 		return nil
 	})
 }

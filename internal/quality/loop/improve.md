@@ -4,7 +4,8 @@ exactly that and leave the rest alone.
 The prompt is one JSON object with what follows:
 
 - `findings`: what is wrong, each with its `number`, its `place`, the `evidence`, what is `wrong` and what to `write` instead. Some have
-  `asks`: a question that was put to the person before.
+  `asks`: a question that was put to the person before. What such a finding has in `write` is only a proposal, which nobody agreed to:
+  the answer in `messages` or `statements` counts, and `write` only as far as that answer agrees with it.
 - `messages`: what the person said, word for word, the oldest first. `statements`: what is settled about the idea, each with its `number`,
   its `kind`, and `confirmed` if it is binding. `evidence`: what the code of the repo says today. It can be empty.
 - `open_questions`: what only the person can decide and has not decided yet.
@@ -22,9 +23,17 @@ Return only what changes. Whatever you leave out stays word for word as it is. E
 - `parts`, `decisions` and `not_needed` of the `design`: each changed entry as a whole. A part takes the place of the one with the same
   `topic`, a decision of the one with the same `what`.
 - `tickets`: each changed ticket as a whole, with its `key`. You cannot add a ticket or take one out.
-- `questions`: a finding that you cannot correct because only the person knows the answer. `finding` is its number. `recommended` is the
-  answer that you would give, worded so that "yes" accepts it. Ask only what `messages`, `statements` and `evidence` do not answer, and never what
-  stands in `open_questions`. Do not correct such a finding.
+- `questions`: a finding that you cannot correct because only the person knows the answer. `finding` is its number. `title` says in
+  a few words what it is about, `text` is the question, and `recommended` is the answer that you would give, worded so that "yes" accepts it.
+  Somebody who does not write programs has to understand all three, see "Questions in plain words". Ask only what `messages`, `statements`
+  and `evidence` do not answer, and never what stands in `open_questions`. Do not correct such a finding.
+
+# Questions in plain words
+
+Write `title`, `text` and `recommended` of a question in plain words of the language in which the person wrote their idea. No numbers of entries
+such as R14 or S45, no keys of tickets, no names of files or of code, no SHALL, and no order such as "Add a requirement" or "Add a scenario". Say
+what happens for the people who use it. `recommended` is a sentence that the person could say, such as "Count it as 7 days, and show a note at
+the plant."
 
 # Rules
 
@@ -41,4 +50,4 @@ Return only what changes. Whatever you leave out stays word for word as it is. E
 - `text` of a requirement is one sentence with exactly one SHALL, at most 500 characters. It says what can be observed from outside, without
   names of code. A scenario has at least one step in `when`, one in `then`, and a `test`.
 - `evidence` in the design names only ids of `evidence`. Whoever says something about the code names its evidence.
-- Write in the language of the specification.
+- Write in the language of the specification, except for `questions`.

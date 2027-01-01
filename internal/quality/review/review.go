@@ -36,7 +36,9 @@ const schema = `{"type": "object", "additionalProperties": false, "required": ["
 "against": {"type": "string", "description": "The second quote of a contradiction, a double or a wish that was understood in another way, word for word; otherwise empty"},
 "wrong": {"type": "string"},
 "write": {"type": "string"},
-"asks": {"type": "string", "description": "Only if the person has to decide; otherwise empty"}}}}}}`
+"asks": {"type": "string", "description": "Only if the person has to decide; otherwise empty"},
+"plain_title": {"type": "string", "description": "Only for a question to the person: what it is about, short and in plain words"},
+"plain_answer": {"type": "string", "description": "Only for a question to the person: the recommended answer in plain words, as they could say it"}}}}}}`
 
 var (
 	// ErrNoModel means that there is no model that could review the specification.
@@ -84,13 +86,27 @@ type file struct {
 	Text string `json:"text"`
 }
 
-// Review asks the model once about the specification of the present plan of the session. known has what Go finds without a
+// given is a finding as the model returns it. The plain words stay out of session.ReviewFinding.
+type given struct {
+	session.ReviewFinding
+	PlainTitle  string `json:"plain_title"`
+	PlainAnswer string `json:"plain_answer"`
+}
+
+// Review is WithPlainQuestions without the plain words.
+func Review(ctx context.Context, provider llm.Provider, sess *session.Session, known []quality.Finding) ([]session.ReviewFinding, error) {
+	findings, _, err := WithPlainQuestions(ctx, provider, sess, known)
+	return findings, err
+}
+
+// WithPlainQuestions asks the model once about the specification of the present plan of the session. known has what Go finds without a
 // model; a finding that repeats one of those is dropped, and so is one without proof. It returns at most 20 findings, the
 // worst first, and does not change the session. A specification that cannot become files is an *openspec.SpecError or
-// openspec.ErrNoRequirement.
-func Review(ctx context.Context, provider llm.Provider, sess *session.Session, known []quality.Finding) ([]session.ReviewFinding, error) {
-	fail := func(err error) ([]session.ReviewFinding, error) {
-		return nil, fmt.Errorf("review the specification: %w", err)
+// openspec.ErrNoRequirement. The map has the words for the person, for Session.PlainQuestions: only of findings that have
+// both a title and an answer.
+func WithPlainQuestions(ctx context.Context, provider llm.Provider, sess *session.Session, known []quality.Finding) ([]session.ReviewFinding, map[string]session.PlainQuestion, error) {
+	fail := func(err error) ([]session.ReviewFinding, map[string]session.PlainQuestion, error) {
+		return nil, nil, fmt.Errorf("review the specification: %w", err)
 	}
 	if sess.Plan == nil {
 		return fail(ErrNoSpec)
@@ -115,7 +131,7 @@ func Review(ctx context.Context, provider llm.Provider, sess *session.Session, k
 
 	// Whatever else the model writes, such as a score, has no field here.
 	type reply struct {
-		Findings []session.ReviewFinding `json:"findings"`
+		Findings []given `json:"findings"`
 	}
 	request := llm.Request{System: rules, Prompt: prompt.String(), Schema: json.RawMessage(schema)}
 	answer, err := llm.Ask(ctx, provider, request, func(r reply) error {
@@ -127,7 +143,14 @@ func Review(ctx context.Context, provider llm.Provider, sess *session.Session, k
 	if err != nil {
 		return fail(err)
 	}
-	return filter(answer.Findings, q, spec, known), nil
+	findings, questions := []session.ReviewFinding{}, map[string]session.PlainQuestion{}
+	for _, f := range filter(answer.Findings, q, spec, known) {
+		findings = append(findings, f.ReviewFinding)
+		if f.PlainTitle != "" && f.PlainAnswer != "" {
+			questions[f.Key()] = session.PlainQuestion{Title: f.PlainTitle, Recommended: f.PlainAnswer}
+		}
+	}
+	return findings, questions, nil
 }
 
 // questionAbout collects what the reviewer gets. What rests on the code of a private repo is left out while nobody allows
@@ -254,7 +277,7 @@ func placesOf(q question, p plan.Plan, spec plan.Spec) []string {
 
 // filter keeps the findings that are proved, at a place that exists, and new. The worst come first, so that the limit
 // takes the small ones.
-func filter(given []session.ReviewFinding, q question, spec plan.Spec, known []quality.Finding) []session.ReviewFinding {
+func filter(all []given, q question, spec plan.Spec, known []quality.Finding) []given {
 	texts := slices.Clone(q.Messages)
 	for _, st := range q.Statements {
 		texts = append(texts, st.Text)
@@ -277,9 +300,9 @@ func filter(given []session.ReviewFinding, q question, spec plan.Spec, known []q
 	}
 
 	severities := []string{quality.Blocker, quality.Major, quality.Minor}
-	found := []session.ReviewFinding{}
-	for _, f := range given {
-		for _, text := range []*string{&f.Category, &f.Severity, &f.Place, &f.Quote, &f.Against, &f.Wrong, &f.Write, &f.Asks} {
+	found := []given{}
+	for _, f := range all {
+		for _, text := range []*string{&f.Category, &f.Severity, &f.Place, &f.Quote, &f.Against, &f.Wrong, &f.Write, &f.Asks, &f.PlainTitle, &f.PlainAnswer} {
 			*text = strings.TrimSpace(*text)
 		}
 		if !slices.Contains(quality.Categories(), f.Category) || !slices.Contains(severities, f.Severity) ||
@@ -289,7 +312,7 @@ func filter(given []session.ReviewFinding, q question, spec plan.Spec, known []q
 		if !stands(f.Quote, texts) || f.Against != "" && !stands(f.Against, texts) {
 			continue
 		}
-		if repeats(f, known, spec) || slices.ContainsFunc(found, func(other session.ReviewFinding) bool { return same(f, other) }) {
+		if repeats(f.ReviewFinding, known, spec) || slices.ContainsFunc(found, func(other given) bool { return same(f.ReviewFinding, other.ReviewFinding) }) {
 			continue
 		}
 		if f.Severity == quality.Blocker && !stands(f.Quote, weighty) && !stands(f.Against, weighty) {
@@ -297,7 +320,7 @@ func filter(given []session.ReviewFinding, q question, spec plan.Spec, known []q
 		}
 		found = append(found, f)
 	}
-	slices.SortStableFunc(found, func(a, b session.ReviewFinding) int {
+	slices.SortStableFunc(found, func(a, b given) int {
 		return slices.Index(severities, a.Severity) - slices.Index(severities, b.Severity)
 	})
 	return found[:min(len(found), maxFindings)]
