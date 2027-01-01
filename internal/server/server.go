@@ -59,6 +59,8 @@ type Config struct {
 	JiraURL string // address of the Jira server, empty for none
 	JiraCA  string // PEM file with a private certificate of that server, empty for none
 
+	ReviewModel string // name of the model that reviews a specification, or its file of answers for fake; empty for Model
+
 	Rubric string // JSON file with the points of a specification, empty for the embedded one
 }
 
@@ -73,6 +75,7 @@ type Server struct {
 	speech *speech.Client // nil without a whisper server
 
 	provider llm.Provider // nil without a usable model
+	reviewer llm.Provider // the one of --review-model; use reviewModel() to get it
 
 	rubric *quality.Rubric // nil if the file of it cannot be used
 
@@ -137,6 +140,9 @@ func Run(ctx context.Context, cfg Config, out io.Writer) error {
 		return err
 	}
 	if _, err := newProvider(cfg); err != nil {
+		return err
+	}
+	if _, err := reviewerFrom(cfg, os.Getenv); err != nil {
 		return err
 	}
 	if err := gitlab.Check(cfg.GitLabURL, cfg.GitLabCA); err != nil {

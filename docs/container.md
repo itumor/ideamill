@@ -17,6 +17,8 @@ export IDEAMILL_JIRA_URL=...            # only to publish to Jira: its address, 
 docker compose up
 ```
 
+`IDEAMILL_REVIEW_MODEL` can name another model of the same provider that reviews each specification. Without it the same model does that.
+
 With a local model such as Ollama, and without `OPENAI_API_KEY`, because a key is not sent over plain `http` to another host:
 
 ```bash
