@@ -1,0 +1,219 @@
+package loop
+
+import (
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/itumor/ideamill/internal/interview"
+	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/quality"
+	"github.com/itumor/ideamill/internal/session"
+	"github.com/itumor/ideamill/internal/trace"
+)
+
+// task is one thing that the model can correct.
+type task struct {
+	Number   int    `json:"number"`
+	Place    string `json:"place"`
+	Evidence string `json:"evidence,omitempty"`
+	Wrong    string `json:"wrong"`
+	Write    string `json:"write,omitempty"`
+	Asks     string `json:"asks,omitempty"` // it was put to the person, who said more since
+}
+
+// checksOfText are the mandatory checks whose reasons the model can correct. The others need a person, or repeat findings.
+var checksOfText = []string{quality.MustRequirements, quality.MustScenarios, quality.MustTrace, quality.MustPlan, quality.MustFiles}
+
+// work returns what is wrong with the best revision and can be corrected without the person.
+func (r *runner) work() []task {
+	sess := r.at(r.best)
+	tasks := []task{}
+	add := func(t task) {
+		if !r.canChange(t.Place) {
+			return
+		}
+		if one, ok := r.wasAsked(t.Asks, t.Place, t.Evidence); ok {
+			if r.isOpen(one) {
+				return
+			}
+			t.Asks = one.Text
+		} else if t.Asks != "" {
+			return // there was no room for the question
+		}
+		t.Number = len(tasks) + 1
+		tasks = append(tasks, t)
+	}
+
+	if r.best.review != nil {
+		for _, f := range r.best.review.Findings {
+			if f.Asks == "" && ofBrief(sess, f.Place) {
+				continue // see askReview
+			}
+			t := task{Place: f.Place, Evidence: f.Quote, Wrong: f.Wrong, Write: f.Write, Asks: f.Asks}
+			if f.Asks != "" {
+				t.Write = "" // it is an answer that nobody gave
+			}
+			if f.Against != "" {
+				t.Wrong += fmt.Sprintf(" The other place says: %q", f.Against)
+			}
+			add(t)
+		}
+	}
+
+	left := map[string]bool{} // what to write for a gap that only publishing closes
+	for _, gap := range trace.Of(sess).Gaps {
+		if gap.Kind == trace.NotPublished {
+			left[gap.Text] = true
+		}
+	}
+	known := map[string]bool{}
+	for _, f := range quality.Check(quality.Input{Session: sess}, r.Rubric, nil).Findings {
+		known[f.Write] = true
+		if !left[f.Write] && !isOpenInTicket(r.best.plan, f) {
+			add(task{Place: f.Place, Evidence: f.Evidence, Wrong: f.Wrong, Write: f.Write})
+		}
+	}
+	for _, check := range quality.MandatoryChecks(sess, &r.Rubric) {
+		if !slices.Contains(checksOfText, check.Name) {
+			continue
+		}
+		for _, reason := range check.Reasons {
+			if !known[reason.Text] && !left[reason.Text] {
+				add(task{Place: reason.Place, Wrong: reason.Text})
+			}
+		}
+	}
+	return tasks
+}
+
+// isOpenInTicket reports whether the finding is a question in a ticket, which only a person can answer.
+func isOpenInTicket(p plan.Plan, f quality.Finding) bool {
+	return slices.ContainsFunc(p.Tickets, func(t plan.Ticket) bool { return t.Key == f.Place && slices.Contains(t.Open, f.Evidence) })
+}
+
+var requirementPlace = regexp.MustCompile(`^(R[0-9]+)(\.[0-9]+)?$`)
+
+// canChange reports whether an improvement may change something at one of the places.
+func (r *runner) canChange(places string) bool {
+	return slices.ContainsFunc(strings.Split(places, ", "), func(place string) bool {
+		if parts := requirementPlace.FindStringSubmatch(place); parts != nil {
+			return slices.ContainsFunc(r.best.spec.Requirements, func(one plan.Requirement) bool {
+				return one.ID == parts[1] && !one.Edited && !r.hidden(one)
+			})
+		}
+		if i := slices.IndexFunc(r.best.plan.Tickets, func(t plan.Ticket) bool { return t.Key == place }); i >= 0 {
+			return !r.sess.HandEdited[place]
+		}
+		switch {
+		case ofBrief(r.sess, place) || place == r.sess.Repo:
+			return false
+		case place == "Plan" || place == "Specification" || r.sess.Statements[place].ID != "":
+			return true
+		case slices.ContainsFunc(r.best.plan.Epics, func(e plan.Epic) bool { return e.Key == place }) ||
+			slices.ContainsFunc(r.best.plan.Milestones, func(m plan.Milestone) bool { return m.Key == place }):
+			return false // an improvement cannot return them
+		case path.Base(place) == "spec.md" || path.Base(place) == "tasks.md":
+			return true
+		}
+		return r.best.spec.Design != nil && !r.closed() // the design, design.md, or a file of the code that it is about
+	})
+}
+
+// ofBrief reports whether only a change of the brief could correct something at the place.
+func ofBrief(sess *session.Session, place string) bool {
+	return place == "Brief" || path.Base(place) == "proposal.md" || sess.Statements[place].Kind == session.KindAssumption
+}
+
+// askReview puts what only the person can decide into questions, according to the review of the best revision.
+func (r *runner) askReview() {
+	if r.best.review == nil {
+		return
+	}
+	for _, f := range r.best.review.Findings {
+		switch {
+		case f.Asks != "":
+			r.ask(session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, f.Place, f.Quote)
+		case ofBrief(r.sess, f.Place):
+			r.ask(session.Question{Title: "The brief, at " + f.Place, Text: f.Wrong + " What should count?", Recommended: f.Write}, f.Place, f.Quote)
+		}
+	}
+}
+
+// ask puts a question to the person, unless it was asked before or the mode allows no more. In the mode autonomous it
+// becomes an open point of the brief.
+func (r *runner) ask(q session.Question, place, quote string) {
+	q.Title, q.Text, q.Recommended = oneLine(q.Title), oneLine(q.Text), oneLine(q.Recommended)
+	if _, ok := r.wasAsked(q.Text, place, quote); ok {
+		return
+	}
+	// The interview may have asked the same by itself.
+	waits := slices.ContainsFunc(r.sess.Questions, func(other session.Question) bool { return words(other.Text) == words(q.Text) }) ||
+		slices.ContainsFunc(r.sess.Brief.OpenPoints(), func(point string) bool { return words(point) == words(q.Text) })
+	limit := interview.QuestionLimit(r.sess)
+	switch {
+	case waits:
+	case limit == 0:
+		r.points = append(r.points, q.Text)
+		r.sess.Brief.Risks = append(r.sess.Brief.Risks, session.OpenPointMark+q.Text)
+		r.sess.NumberStatements(session.NoMessage, nil)
+	case len(r.sess.Questions) >= limit:
+		return
+	default:
+		q.ID = fmt.Sprintf("improve-%d", len(r.asked)+1)
+		r.questions = append(r.questions, q)
+		r.sess.Questions = append(r.sess.Questions, q)
+	}
+	r.asked = append(r.asked, session.Asked{Text: q.Text, Place: place, Quote: quote})
+}
+
+// wasAsked returns the question that was put to the person about the same, see sameQuestion. Without a text it is about a
+// finding that asks nothing, which must be exactly the one for which the model asked.
+func (r *runner) wasAsked(text, place, quote string) (session.Asked, bool) {
+	for _, one := range r.asked {
+		switch {
+		case text == "":
+			if one.Place == place && words(one.Quote) == words(quote) {
+				return one, true
+			}
+		case words(one.Text) == words(text),
+			topPlace(one.Place) == topPlace(place) && sameQuestion(one, text, quote):
+			return one, true
+		}
+	}
+	return session.Asked{}, false
+}
+
+// isOpen reports whether the question still waits for the person.
+func (r *runner) isOpen(one session.Asked) bool {
+	return slices.ContainsFunc(r.sess.Questions, func(q session.Question) bool { return words(q.Text) == words(one.Text) }) ||
+		slices.ContainsFunc(r.sess.Brief.OpenPoints(), func(point string) bool { return words(point) == words(one.Text) })
+}
+
+// topPlace returns R1 for R1.2.
+func topPlace(place string) string {
+	if parts := requirementPlace.FindStringSubmatch(place); parts != nil {
+		return parts[1]
+	}
+	return place
+}
+
+func overlap(a, b string) bool {
+	a, b = words(a), words(b)
+	return a != "" && b != "" && (strings.Contains(a, b) || strings.Contains(b, a))
+}
+
+// words makes texts equal that differ only in case, spaces and signs around words.
+func words(s string) string {
+	out := []string{}
+	for _, word := range strings.Fields(strings.ToLower(s)) {
+		if word = strings.Trim(word, "\"'`.,;:!?()„“”‘’*"); word != "" {
+			out = append(out, word)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

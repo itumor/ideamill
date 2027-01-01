@@ -294,6 +294,10 @@ func modeOf(sess *session.Session) string {
 	return modeGuided
 }
 
+// QuestionLimit returns how many questions may be open at once in the mode of the session. With 0 nothing is asked, and
+// what only a person can decide becomes an open point.
+func QuestionLimit(sess *session.Session) int { return questionLimits[modeOf(sess)] }
+
 // check returns every broken rule at once, because the model gets only one more try.
 func check(sess *session.Session, text string, a answer) error {
 	var broken []error
