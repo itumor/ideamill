@@ -44,8 +44,10 @@ test imports `design`, `quality/loop`, `trace`, `tracker` and `demo` too.
 `interview` and never `server`: `cmd/ideamill/demo.go` connects them. The answers stand in the order of the buttons, and every quote in
 them is from `idea.txt`, the first message, so they fit whatever the person answers. A change of what a step asks the model needs new answers.
 
-`internal/e2e` has only that test. It starts `server.Run` with these answers, the GitHub in memory and a stand-in for whisper, and goes from a
+`internal/e2e` has that test and the one of Quick start. `e2e_test.go` starts `server.Run` with these answers, the GitHub in memory and a stand-in for whisper, and goes from a
 recording to released tickets. It checks the issues, links and labels, and that `factory` came last.
+`quickway_test.go` sends one sentence to `POST /quick`, with the answers of a case of the benchmark and the same GitHub, and then does the calls of one press of the
+button. It checks that nothing was written before, that each epic and ticket has one issue, and that none has the label `factory`.
 
 `internal/server` may import the other packages. Apart from `doctor`, `bench` and `demo`, the others import only `session`, `plan`, `llm` and `tracker`, and never `server`.
 `evidence` and `requirements` also import `openspec`, which reads the specifications of a repo and says what a change of them needs; it asks no
@@ -178,6 +180,9 @@ A `POST` with `text` in a session that has a plan makes no new one. `internal/se
 
 ### Quick start, the run as a chat
 
+An address without a hash opens `#/quick`. `web/frontdoor.mjs` replaces the empty hash, at the start and when it changes, without a new entry in the history.
+`index.html` loads it before `app.mjs`, which therefore never sees an empty hash there. `#/` stays the step by step page, and every other address is left alone.
+
 `#/quick` is a new chat and `#/quick/{id}` the one of a session. `web/quick.mjs` has the rules and `web/quickpage.mjs` the page. The page of
 the session stays as it is: "Details" leads there.
 
@@ -192,7 +197,8 @@ the session stays as it is: "Details" leads there.
   shows the sentence like any other. A step is shown as a problem only if the run ended at it as `dropped`, `failed` or `stopped`.
 - **"Go on"** after `failed` and `stopped` is the `POST` without `text`, so nothing that is done is paid for again.
 - **Looking:** the page asks every two seconds, only while the run works and this chat is open. A late answer for another chat is ignored.
-- **The side bar** lists the sessions that have a `quick_state` and are not archived, newest first. It is closed at first on a window of 40rem or less.
+- **The side bar** leads to the step by step page, the backlog and the rules, as that of the other pages leads here. Below it lists the sessions that have a `quick_state` and are not
+  archived, newest first. It is closed at first on a window of 40rem or less, so there "Step by step" stands beside the title too.
 - **Speaking:** `web/quickvoice.mjs` has the microphone button, with the recorder and the rules of the page of a session: tap or hold, 5 minutes at most, Escape
   cancels, and a recording that was not written down is kept for its chat. `web/voice.mjs` belongs to the page of a session and has no part in this. The words go
   into the field. With the switch "Send at once" they are sent like typed ones, except when the person typed meanwhile or a run works. Nothing that is said
@@ -1949,7 +1955,7 @@ recorded answers of its cases and of its good specifications and not `--model`. 
 `ideamill demo` takes only `--listen`, which must be `localhost` or a loopback IP, and reads no setting, key or token from the environment. It
 serves the page with a prepared idea, the recorded answers and the GitHub in memory. It stores its session in a new temporary folder (below
 `TMPDIR`, if that is set) and removes it at the end. There is no speech and no Jira, and a project on gitlab.com is refused. The answers fit
-only the prepared idea and are used up in the order of the steps; a new start brings them back. The terminal and the page say that it is a
+only the prepared idea, which is opened from the step by step page, and not a Quick start. They are used up in the order of the steps; a new start brings them back. The terminal and the page say that it is a
 demo, and the page opens no link to another host.
 For this `server.Config` has two fields without a flag. `Demo` is what `GET /api/health` returns. `GitHubURL` is the address of a stand-in for
 GitHub: `server.Run` refuses everything but plain `http` to a loopback IP, and the stand-in gets a made-up token, never the one in

@@ -1106,6 +1106,13 @@ body:has(#quick:not([hidden])) > main {
   padding: 0.5rem 1rem;
 }
 
+/* The side bar has this link too, but on a narrow window it is closed at first. */
+#quick-other {
+  display: none;
+  margin-left: auto;
+  color: inherit;
+}
+
 #quick-side {
   grid-area: side;
   width: 16rem;
@@ -1471,6 +1478,10 @@ body:has(#quick:not([hidden])) > main {
 
 /* On a narrow window the side bar stands above the chat and leaves room for it. */
 @media (max-width: 40rem) {
+  #quick-other {
+    display: inline;
+  }
+
   #quick {
     grid-template: "top" auto "side" auto "chat" minmax(0, 1fr) / minmax(0, 1fr);
   }

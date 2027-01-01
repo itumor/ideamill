@@ -21,6 +21,7 @@ import "embed"
 //go:embed doubles.mjs
 //go:embed draft.mjs
 //go:embed feedback.mjs
+//go:embed frontdoor.mjs
 //go:embed interview.mjs
 //go:embed lessons.mjs
 //go:embed newrepo.mjs
