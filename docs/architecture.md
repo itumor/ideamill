@@ -600,7 +600,8 @@ more epics than items of the scope are refused. A small idea has one milestone, 
 accepted rules too, see [Rules from results](#rules-from-results).
 
 `plan/make` also changes a plan by an instruction: `Instruct(ctx, provider, session, instruction)` asks the model once and returns
-`[]plan.Change`, which nobody stored yet.
+`[]plan.Change`, which nobody stored yet. `InstructFully` does the same and also returns `[]LeftOut`, the wishes that no change fulfils.
+`Instruct` uses it.
 
 Every step of both, also the repairs, gets what is known beside the brief:
 
@@ -632,6 +633,9 @@ type Change struct {
   taking that change over removes it from `brief.risks` too.
 - **What a person edited by hand stays.** Saving a plan notes the keys in `hand_edited`; making a new plan empties it. Such a ticket is
   changed only if `quote` stands word for word in the instruction and shares a word with its key or its title.
+- **What was not done is said.** The answer of the model can have `left_out`, a list of `{wish, why}`: the words of the instruction that no
+  change fulfils, such as a new epic, and one sentence why. An entry whose `wish` is empty or does not stand word for word in the
+  instruction is dropped. The changes stay usable, and the model is not asked again for it.
 
 ### Statements
 
@@ -1001,6 +1005,7 @@ is no switch to go around it. It asks no model and stores nothing.
 | `trace` | there is another critical gap. A scenario of a changed requirement that stays with its name and steps as it stands in the repo needs no criterion, a new or changed one does |
 | `plan` | `plan.Check` finds a problem, so the order of the tickets is not sure |
 | `files` | no OpenSpec files can be made that pass their check |
+| `review` | the specification was changed after its review, see [below](#another-look-at-the-specification). It is listed only while no other check fails; `quality.Ready` always names the reason |
 
 A requirement is critical as in the trace: it is called so, or rests on the outcome or a decision. A blocker of the score is not a mandatory
 check by itself: it stops a release through the score or through one of these checks.
@@ -1037,6 +1042,10 @@ that do not fit the evidence, and tickets that are too large. It corrects nothin
 - **A `blocker`** needs a quote of the person or of a critical requirement; otherwise it counts as `major`. At most 20 findings stay, the worst first.
 - **Findings lapse.** `reviews` has them by `spec_sha256`, each with its `plan_sha256`. `Session.PresentReview` returns them only if both are the
   present ones. If a person takes a change back, they count again.
+- **A change after the review** makes the score worth nothing, because the findings are not in it. `Session.ReviewOutdated` is true if `reviews` has an
+  entry, but none under the hash of the present specification. It is false if nothing was ever reviewed, or if the entry belongs to another plan.
+  `review_outdated` of `GET /quality` says it. The specification is not ready then: no factory gets a ticket, and an export is a draft. The plan can still be
+  approved. The page says so beside the score and beside the approval, and its button "Review again" runs the review alone, with `POST /review`.
 - **Code of a private repo** that is not allowed any more is left out, with the design that rests on it, its evidence, the places in `design.md` and
   the requirements that change what the repo has. Each proof of an assumption counts by its own repo, not by the present one. The reviewer is told so.
 - **Another model** of the same provider can review, see `--review-model` under [Settings](#settings).
@@ -1608,7 +1617,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/speech` | `{command, model, hint}`: how to start the speech server. `command` has the host and port of `--whisper`, `model` is the address of the file of the model, and `hint` is a sentence for the person. In `ideamill demo` the first two are empty. It does not look whether a server answers: `speech` of `GET /api/health` says that |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` in one line. 503 with the command that starts a server if none answers |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while the model works for this session, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
-| `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
+| `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes, left_out}`: proposals for the plan with that hash, and `{wish, why}` for each part of the instruction that was not done. `left_out` is never null. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
@@ -1618,7 +1627,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `GET /api/sessions/{id}/trace` | `{plan_sha256, spec_sha256, links, gaps, needed, covered}` for the saved plan and its specification: how each statement leads to a requirement, a ticket, a test and an issue, and what is missing. It changes nothing. 404 without a plan or if the plan has no specification. See above |
-| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. It changes nothing. 404 without a plan or if the plan has no specification. See above |
+| `GET /api/sessions/{id}/quality` | `{plan_sha256, spec_sha256, score, threshold, categories, findings, failed, review_outdated, checks}` for the saved plan and its specification, computed at each call, with the findings of its review if there is one: how good the whole is, and for each lost point why and what to write instead. `checks` has every mandatory check: `{name, text, ok, reasons}`, each reason with `place` and `text`. `review_outdated` is true if the last review was for an older text. It changes nothing. 404 without a plan or if the plan has no specification. See above |
 | `POST /api/sessions/{id}/review` | `{plan_sha256}`; lets the model of the review look for gaps in the saved specification, stores what it proved in `reviews` and returns the same as `GET /quality`. It keeps the approval. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session, 422 if the specification has a problem that makes valid files impossible, 502 if the model fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `POST /api/sessions/{id}/improve` | `{plan_sha256}`; improves the saved specification until it is good enough, stores the best revision and returns the same as `GET /quality` with `{stop, rounds, calls, asked, changed}`: why it ended, the improvements, the calls of the model, the number of new questions or open points, and whether the plan or the specification is another one now, which takes the approval back. If the model fails later than in the first review, the answer is still 200 with `stop` `failed`. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, if a statement was confirmed meanwhile that the result words in another way, or while the model works for this session, 502 if the first review fails, 503 without a model, 504 if it is too slow; all of them store nothing. See above |
 | `GET /api/sessions/{id}/improve` | `{running, round, limit, calls}`: how far that call is; `running` is false without one. 404 without the session |
@@ -1657,7 +1666,9 @@ draws and approves the plan of this answer. `approve` checks both hashes and the
 
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
-proposals that belong to another plan than the saved one.
+proposals that belong to another plan than the saved one. Above the changes it shows `left_out` under "Not done", each wish with its reason.
+Without changes "Not done" stands there alone, and only if `left_out` is empty too does the page say that nothing would change. `left_out`
+is not sent back.
 
 `publish` reads the repo anew each time: `public` is true if GitHub says `private: false` or GitLab `visibility: public`, or if Jira shows the project without a token, and an answer without
 that field is an error. The time

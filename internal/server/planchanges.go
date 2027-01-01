@@ -27,6 +27,12 @@ type proposal struct {
 	Changes []plan.Change `json:"changes"`
 }
 
+// instructionAnswer is the proposal with what the person asked for and does not get.
+type instructionAnswer struct {
+	proposal
+	LeftOut []makeplan.LeftOut `json:"left_out"` // never null
+}
+
 // proposeChanges asks the model what the instruction changes and answers with the proposals.
 func (s *Server) proposeChanges(w http.ResponseWriter, r *http.Request, instruction string) {
 	if strings.TrimSpace(instruction) == "" {
@@ -61,7 +67,7 @@ func (s *Server) proposeChanges(w http.ResponseWriter, r *http.Request, instruct
 	ctx, cancel := context.WithTimeout(r.Context(), roundTimeout)
 	defer cancel()
 	defer context.AfterFunc(s.life, cancel)()
-	changes, err := makeplan.Instruct(ctx, s.provider, sess, instruction)
+	changes, leftOut, err := makeplan.InstructFully(ctx, s.provider, sess, instruction)
 	if err != nil {
 		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
 		if ctx.Err() == nil || late {
@@ -74,7 +80,7 @@ func (s *Server) proposeChanges(w http.ResponseWriter, r *http.Request, instruct
 		writeError(w, http.StatusBadGateway, "Try again in other words, or look at the output of Ideamill: the model gave no usable changes.")
 		return
 	}
-	writeJSON(w, http.StatusOK, proposal{planHash(sess), changes})
+	writeJSON(w, http.StatusOK, instructionAnswer{proposal{planHash(sess), changes}, leftOut})
 }
 
 // takeOver applies the changes that the person took over, all or none. Like a plan that was

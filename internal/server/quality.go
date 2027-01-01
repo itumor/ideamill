@@ -27,6 +27,9 @@ type qualityReport struct {
 	Hash     string `json:"plan_sha256"`
 	SpecHash string `json:"spec_sha256"`
 	quality.Report
+	// ReviewOutdated says that the last review was for an older text, so nobody should trust the points.
+	ReviewOutdated bool `json:"review_outdated"`
+
 	Checks []quality.Mandatory `json:"checks"` // all of them, also those that pass
 }
 
@@ -66,8 +69,9 @@ func (s *Server) qualityOf(sess *session.Session) (qualityReport, error) {
 	present, _ := sess.PresentReview() // none has no findings
 	return qualityReport{
 		Hash: hash, SpecHash: plan.HashSpec(spec),
-		Report: quality.Check(quality.Input{Session: sess}, *s.rubric, review.ForQuality(present)),
-		Checks: quality.MandatoryChecks(sess, s.rubric),
+		Report:         quality.Check(quality.Input{Session: sess}, *s.rubric, review.ForQuality(present)),
+		ReviewOutdated: sess.ReviewOutdated(),
+		Checks:         quality.MandatoryChecks(sess, s.rubric),
 	}, nil
 }
 

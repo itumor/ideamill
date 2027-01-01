@@ -947,6 +947,8 @@ fieldset label {
 }
 
 #newrepo-question,
+#quality-outdated,
+#quality-approval,
 #publish-public,
 #publish-warning {
   font-weight: 600;

@@ -13,6 +13,16 @@ Return `changes`: one entry for each ticket that is different afterwards, never 
 entry stays word for word as it is. Milestones and epics cannot be changed, and every ticket belongs to an epic of
 `plan`. If nothing has to change, or if you cannot tell what is meant, return an empty list.
 
+Return `left_out` too: one entry for each wish of the instruction that no entry in `changes` fulfils, so that the person
+learns what was not done. This also holds if nothing can be changed or if you cannot tell what is meant. If everything
+was done, the list is empty.
+
+- `wish`: the words of `instruction` that ask for it, copied exactly.
+- `why`: one plain sentence for the person, in the language of the instruction, that says why it was not done. Use no
+  names of fields such as `changes` or `hand_edited`.
+
+Each entry in `changes` has these fields:
+
 - `kind`: what happens.
   - `add`: a new ticket. `key` is empty, and `tickets` holds the ticket with a new key.
   - `change`: another text for a ticket. `tickets` holds the ticket with all of its fields and the same key. Copy the

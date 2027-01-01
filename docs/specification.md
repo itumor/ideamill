@@ -12,7 +12,7 @@ What happens between the first sentence and the first ticket that a factory buil
 | Reading | Ideamill reads the code that the plan touches and keeps quotes as evidence. Assumptions are compared with the code | model, and Go checks each quote |
 | Requirements | Each criterion is worded as a scenario of a requirement: GIVEN, WHEN, THEN and a test | model, and Go checks that none is lost |
 | Design | How it will be built, short for a small plan and complete for a risky one | model |
-| Review | A look at the finished text by a model that does not know how it was made | model, and Go drops what it cannot prove |
+| Review | A look at the finished text by a model that does not know how it was made. After a change by hand it has to be reviewed again | model, and Go drops what it cannot prove |
 | Improvement | What was found is corrected, and the best version stays. What only you can decide becomes a question | model, and Go refuses a change that loses something |
 | Trace | Each statement is followed to its requirement, ticket, test and issue | Go |
 | Score and gate | The specification gets points, and the mandatory checks run | Go |
@@ -71,6 +71,9 @@ The gate decides whether a factory may get a ticket. It opens only if every mand
 - No question and no open point is left.
 - No critical assumption is refuted or unknown.
 - The trace has no critical gap, the plan has no errors, and the OpenSpec files are valid.
+- The specification was not changed after its review. If it was, its points say little, because the findings belong to the older text.
+  Press **Review again** beside the score. When the change is taken back, the old review counts again. A specification that was never
+  reviewed is not held back by this.
 
 **The score never outweighs a check.** With 96 points and one critical scenario without a test the gate stays closed. There is no switch to
 go around it. The page names each reason with its place. Publishing issues is still possible then, but no factory gets one.
