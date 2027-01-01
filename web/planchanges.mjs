@@ -116,6 +116,21 @@ function drawTicket({ name, fields }, withName) {
   return parts;
 }
 
+// drawLeftOut returns the elements for the wishes that no change fulfils: none if there are none.
+export function drawLeftOut(leftOut) {
+  if (!leftOut.length) return [];
+  const box = make("div", "", "change");
+  box.setAttribute("role", "status"); // without changes nothing else tells a screen reader the result
+  const list = make("ul");
+  list.append(...leftOut.map(({ wish, why }) => {
+    const item = make("li", "", "said");
+    item.append(make("q", wish), ` ${why}`);
+    return item;
+  }));
+  box.append(make("h5", "Not done"), list);
+  return [box];
+}
+
 // drawChanges returns the elements for all changes, and mark, which shows the choices again.
 // chosen maps the number of a change to true or false; choose gets a new choice.
 export function drawChanges(plan, changes, keys, chosen, choose) {

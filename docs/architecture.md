@@ -592,7 +592,8 @@ more epics than items of the scope are refused. A small idea has one milestone, 
 accepted rules too, see [Rules from results](#rules-from-results).
 
 `plan/make` also changes a plan by an instruction: `Instruct(ctx, provider, session, instruction)` asks the model once and returns
-`[]plan.Change`, which nobody stored yet.
+`[]plan.Change`, which nobody stored yet. `InstructFully` does the same and also returns `[]LeftOut`, the wishes that no change fulfils.
+`Instruct` uses it.
 
 Every step of both, also the repairs, gets what is known beside the brief:
 
@@ -624,6 +625,9 @@ type Change struct {
   taking that change over removes it from `brief.risks` too.
 - **What a person edited by hand stays.** Saving a plan notes the keys in `hand_edited`; making a new plan empties it. Such a ticket is
   changed only if `quote` stands word for word in the instruction and shares a word with its key or its title.
+- **What was not done is said.** The answer of the model can have `left_out`, a list of `{wish, why}`: the words of the instruction that no
+  change fulfils, such as a new epic, and one sentence why. An entry whose `wish` is empty or does not stand word for word in the
+  instruction is dropped. The changes stay usable, and the model is not asked again for it.
 
 ### Statements
 
@@ -1598,7 +1602,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/speech` | `{command, model, hint}`: how to start the speech server. `command` has the host and port of `--whisper`, `model` is the address of the file of the model, and `hint` is a sentence for the person. In `ideamill demo` the first two are empty. It does not look whether a server answers: `speech` of `GET /api/health` says that |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` in one line. 503 with the command that starts a server if none answers |
 | `POST /api/sessions/{id}/plan` | `{}`; makes the plan from the brief, replaces the present one and returns the session. 409 without a scope in the brief, while a round or another plan of this session is being made, or if the plan changed meanwhile; 502 if the model fails, 504 after 30 minutes; all of them change nothing. |
-| `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes}`: proposals for the plan with that hash. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
+| `POST /api/sessions/{id}/plan` | `{instruction}`; asks the model what the instruction changes and returns `{plan_sha256, changes, left_out}`: proposals for the plan with that hash, and `{wish, why}` for each part of the instruction that was not done. `left_out` is never null. It stores nothing. 400 without a plan or with an empty instruction, 409 while the model works for this session, 502 if the model fails, 504 if it is too slow |
 | `POST /api/sessions/{id}/evidence` | `{repo, allow}`, both optional: the repo that the page showed, and the tick for a private repo; reads the code that the plan touches, stores what it proves and the specifications of the repo in `code` and returns the session. `allow: false` takes the yes back. 403 if the repo is private and nobody allowed it: no code was read, and only `private` and `allowed` are stored. 404 without a plan; 409 for a project on GitLab or in Jira, if no names of files were read, if the session has another repo, while the model works for this session, or if the plan changed meanwhile; 404, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow; 502 if the model fails, 504 if it is too slow. These errors change nothing. See above |
 | `POST /api/sessions/{id}/assumptions` | `{plan_sha256}`, optional: the plan that the page showed; compares the technical assumptions of the brief with the code, stores the result in `checks` and returns the session. Without an assumption no model is asked. If no code may be read, all of them are `unknown` with status 200. 404 without a plan; 409 while the model works for this session, or if the plan or the repo is another one; the errors of GitHub and of the model are those of `evidence` and change nothing. See above |
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
@@ -1647,7 +1651,9 @@ draws and approves the plan of this answer. `approve` checks both hashes and the
 
 The page shows each proposed change with what is there now and what would be there, and the buttons "Take over" and "Leave it". After
 the last decision it sends the changes that were taken over in one call. It asks only when no edits are unsaved, and it drops
-proposals that belong to another plan than the saved one.
+proposals that belong to another plan than the saved one. Above the changes it shows `left_out` under "Not done", each wish with its reason.
+Without changes "Not done" stands there alone, and only if `left_out` is empty too does the page say that nothing would change. `left_out`
+is not sent back.
 
 `publish` reads the repo anew each time: `public` is true if GitHub says `private: false` or GitLab `visibility: public`, or if Jira shows the project without a token, and an answer without
 that field is an error. The time

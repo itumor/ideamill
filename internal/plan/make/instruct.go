@@ -27,7 +27,11 @@ var (
 "key": {"type": "string", "description": "Key of the ticket in the plan; empty for add"},
 "tickets": {"type": "array", "items": ` + ticketSchema + `},
 "drops": {"type": "array", "items": {"type": "string"}, "description": "Items of brief.in_scope that are not wanted any more, word for word"},
-"quote": {"type": "string", "description": "Words of the instruction that name the ticket, copied exactly; empty if there are none"}}}}}}`
+"quote": {"type": "string", "description": "Words of the instruction that name the ticket, copied exactly; empty if there are none"}}}},
+"left_out": {"type": "array", "description": "Wishes of the instruction that no change fulfils; empty if everything was done", "items": {
+"type": "object", "additionalProperties": false, "required": ["wish", "why"], "properties": {
+"wish": {"type": "string", "description": "Words of the instruction, copied exactly"},
+"why": {"type": "string", "description": "One plain sentence: why it was not done"}}}}}}`
 )
 
 // weakWords stand in many titles and instructions, so they name no ticket.
@@ -40,13 +44,34 @@ type instructed struct {
 	Changes []plan.Change `json:"changes"`
 }
 
-// Instruct asks the model which tickets the instruction changes. The model also gets what was read of the repo of the
+// LeftOut is a part of an instruction that no change fulfils.
+type LeftOut struct {
+	Wish string `json:"wish"` // words of the instruction
+	Why  string `json:"why"`  // one plain sentence
+}
+
+// instructedFully is the whole answer. An answer without left_out is good too.
+type instructedFully struct {
+	instructed
+	LeftOut []LeftOut `json:"left_out"`
+}
+
+// Instruct is InstructFully without the wishes that were left out.
+func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session, instruction string) ([]plan.Change, error) {
+	changes, _, err := InstructFully(ctx, provider, sess, instruction)
+	return changes, err
+}
+
+// InstructFully asks the model which tickets the instruction changes. The model also gets what was read of the repo of the
 // session and what the person said for each decision. It returns the proposals and stores nothing. An answer
 // that does not fit the plan, that brings new problems into it, or that touches a ticket which the person edited by
 // hand and did not name goes back once with the reason.
-func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session, instruction string) ([]plan.Change, error) {
+//
+// The second list holds the wishes that no change fulfils, and is never nil without an error. A wish that is no quote of
+// the instruction is not in it, and is no reason to ask again.
+func InstructFully(ctx context.Context, provider llm.Provider, sess *session.Session, instruction string) ([]plan.Change, []LeftOut, error) {
 	if sess.Plan == nil {
-		return nil, errors.New("change plan: the session has no plan")
+		return nil, nil, errors.New("change plan: the session has no plan")
 	}
 	used := slices.Sorted(maps.Keys(sess.Issues))
 	k := knownOf(sess, sess.Brief)
@@ -57,9 +82,9 @@ func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session,
 		UsedKeys    []string  `json:"used_keys"`
 		Instruction string    `json:"instruction"`
 	}{k, *sess.Plan, append([]string{}, slices.Sorted(maps.Keys(sess.HandEdited))...), append([]string{}, used...), instruction},
-		func(a instructed) error { return checkInstructed(sess, used, instruction, a.Changes) })
+		func(a instructedFully) error { return checkInstructed(sess, used, instruction, a.Changes) })
 	if err != nil {
-		return nil, fmt.Errorf("change plan: %w", err)
+		return nil, nil, fmt.Errorf("change plan: %w", err)
 	}
 
 	changes := []plan.Change{}
@@ -77,7 +102,19 @@ func Instruct(ctx context.Context, provider llm.Provider, sess *session.Session,
 			changes = append(changes, c)
 		}
 	}
-	return changes, nil
+	return changes, quoted(instruction, answer.LeftOut), nil
+}
+
+// quoted returns the entries whose wish stands word for word in the instruction.
+func quoted(instruction string, all []LeftOut) []LeftOut {
+	left := []LeftOut{}
+	for _, l := range all {
+		l.Wish, l.Why = strings.TrimSpace(l.Wish), strings.TrimSpace(l.Why)
+		if l.Wish != "" && strings.Contains(instruction, l.Wish) {
+			left = append(left, l)
+		}
+	}
+	return left
 }
 
 // checkInstructed returns every broken rule at once, because the model gets only one more try.

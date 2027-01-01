@@ -1,6 +1,6 @@
 // The plan in the page: milestones, epics and tickets with their scores, the order of the
 // work, and the approval. The person edits a draft; only the saved plan can be approved.
-import { count, drawChanges, listFields, make, makeList, nameOf } from "./planchanges.mjs";
+import { count, drawChanges, drawLeftOut, listFields, make, makeList, nameOf } from "./planchanges.mjs";
 import { approvePlan, instructPlan, makePlan, readOpenSpec, readReadiness, readSession, savePlan, takeOver } from "./sessions.mjs";
 
 // The changes of a plan. They work on the plan they get and need no page.
@@ -176,7 +176,7 @@ export function startPlan(changed) {
         working: "", problem: "", done: "",
         keyProblem: "", // why a typed key was not taken; saving does not hide it
         instruction: "", // what stands in the field while another session is open
-        proposal: null, // {hash, instruction, changes, chosen} until each change is decided
+        proposal: null, // {hash, instruction, changes, leftOut, chosen} until each change is decided
         said: "", // news about the proposal
         open: new Set(), editing: new Set(), // epics and tickets of the draft
       });
@@ -228,7 +228,7 @@ export function startPlan(changed) {
 
   // take puts a report into the state. Edits that nobody saved stay.
   function take(state, report) {
-    if (state.proposal && state.proposal.hash !== report.plan_sha256) Object.assign(state, { proposal: null, said: outdated });
+    if (state.proposal && state.proposal.hash !== report.plan_sha256) Object.assign(state, { proposal: null, said: state.proposal.changes.length ? outdated : "" });
     const text = JSON.stringify(report.plan);
     if (isDirty(state) && text !== state.base && text !== JSON.stringify(state.draft)) {
       state.conflict = true;
@@ -351,14 +351,14 @@ export function startPlan(changed) {
     }
     state.said = "";
     work("Ideamill is looking for what has to change. This can take minutes.", "", async (id) => {
-      const { plan_sha256: hash, changes } = await instructPlan(id, instruction);
+      const { plan_sha256: hash, changes, left_out: leftOut = [] } = await instructPlan(id, instruction);
       // The page can show an older plan than the one that the model saw.
       if (hash !== state.report?.plan_sha256) await arrived(id, await readSession(id));
       if (isOpen(id) && hash !== state.report?.plan_sha256) Object.assign(state, { proposal: null, said: outdated });
-      else if (!changes.length) Object.assign(state, { proposal: null, said: "Nothing would change. Say it in other words, or name the ticket." });
+      else if (!changes.length && !leftOut.length) Object.assign(state, { proposal: null, said: "Nothing would change. Say it in other words, or name the ticket." });
       else {
-        state.proposal = { hash, instruction, changes, chosen: new Map() };
-        state.said = `${count(changes.length, "change is", "changes are")} proposed. Decide about each one. The plan stays as it is until you have decided about all of them.`;
+        state.proposal = { hash, instruction, changes, leftOut, chosen: new Map() };
+        if (changes.length) state.said = `${count(changes.length, "change is", "changes are")} proposed. Decide about each one. The plan stays as it is until you have decided about all of them.`;
       }
       return null;
     });
@@ -400,7 +400,7 @@ export function startPlan(changed) {
       const keys = { issues: issueKeys(), hand: Object.keys(shown.hand_edited ?? {}) };
       const { nodes, mark } = proposal ? drawChanges(state.report.plan, proposal.changes, keys, proposal.chosen, choose) : { nodes: [], mark() {} };
       drawnChanges = { proposal, mark };
-      box.replaceChildren(...nodes);
+      box.replaceChildren(...drawLeftOut(proposal?.leftOut ?? []), ...nodes);
       box.hidden = !proposal;
       if (inside) $("plan-title").focus(); // the button is gone
     }
