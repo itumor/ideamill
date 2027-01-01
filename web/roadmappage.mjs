@@ -1,9 +1,10 @@
 // The card at the end of a Quick start: the roadmap, and one button that approves exactly this plan and creates its issues.
-// The rules are in roadmap.mjs. Nothing is approved or written before the button is pressed.
+// The rules are in roadmap.mjs. Nothing is approved or written before the button is pressed. What can follow is in quickbuild.mjs.
 import { doublesOf, drawDoubles } from "./doubles.mjs";
 import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } from "./newrepo.mjs";
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
+import { startQuickBuild } from "./quickbuild.mjs";
 import { repoIn } from "./repo.mjs";
 import { assumptionsOf, buttonText, canHaveNewRepo, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
 import { approvePlan, chooseDouble, createRepo, publishPlan, readNewRepo, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
@@ -40,6 +41,7 @@ export function startRoadmap({ reload, announce }) {
   let marks = new Map(); // key of an epic or a ticket -> {place, said}: where its issue stands
   let asked = null; // the question that stands in the card, and the choices that it shows
   let choices = []; // the buttons of the question
+  const build = startQuickBuild({ reload, announce });
 
   const isOpen = (id) => shown === id;
 
@@ -66,6 +68,7 @@ export function startRoadmap({ reload, announce }) {
   // card, it could not be read, or a later call took over.
   async function show(session, run) {
     if (!session?.plan || run?.state !== "ready") {
+      leave();
       shown = null;
       $("roadmap").hidden = true;
       return null;
@@ -89,9 +92,16 @@ export function startRoadmap({ reload, announce }) {
     }
     state.unread = problem;
     if (!isOpen(id)) return null;
+    if (report) build.open({ session, report, target: state.target });
     draw();
     if (report) proposeOwner(id);
     return report && { session, report };
+  }
+
+  // leave ends the looking when the person goes on to something else. A reading that still runs must not begin it again.
+  function leave() {
+    if (shown !== null) stateOf(shown).turn++;
+    build.leave();
   }
 
   // wantedIn returns the new repo that the button would create: the one that was begun, or what stands in the form. It is
@@ -294,6 +304,7 @@ export function startRoadmap({ reload, announce }) {
     const wanted = wantedIn(state);
     drawNew(state, wanted);
     drawQuestion(state);
+    build.update({ session, report, target });
     write("roadmap-state", report ? stateText(state) : "");
     write("roadmap-done", state.done);
 
@@ -434,5 +445,5 @@ export function startRoadmap({ reload, announce }) {
     pickRepo();
   });
 
-  return { show };
+  return { show, leave };
 }

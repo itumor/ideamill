@@ -116,8 +116,12 @@ Do you want a plan with tickets, and then the issues, without answering question
 7. Press the button, such as **Create 12 issues in owner/name**, or **Create the private repo owner/name and 12 issues in it**. That is your approval of exactly this plan and
    its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
    once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
+8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
+   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. If the specification is not good enough, none gets it and the card says why:
+   correct it under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
+9. Afterwards the card says what became of each ticket: it waits, is being built, is in review, merged or stuck. It looks when you open the chat and every 5 minutes while it is open.
 
-Before you press that button nothing is approved and nothing is written to GitHub, and a spoken word never does it. **Details** opens the page of the session, where you can
+Before you press the button in step 7 nothing is approved and nothing is written to GitHub, and before the one in step 8 no ticket is built. A spoken word never does either. **Details** opens the page of the session, where you can
 change the plan first. If the plan changed after the card was drawn, nothing is created and you see the new card.
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
@@ -178,7 +182,7 @@ The top of the page says who gets your words for the model. These are all the wa
 | The name of the repo | GitHub, or GitLab or Jira if you chose that | you read the repo or look at what will be created, in a run with a repo, and when you open a **Quick start** that is ready. Without a repo that only asks GitHub whose token it is |
 | Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub**, or in Quick start the button that names them, such as **Create 12 issues in owner/name** |
 | Brief and plan as files | GitHub | you press **Create the repo**, in Quick start **Create the private repo owner/name and 12 issues in it**, or **Bring the specification into the repo** |
-| Labels | GitHub | you press **Build with Proofmill** |
+| Labels | GitHub | you press **Build with Proofmill**, on the page of a session or in Quick start |
 
 - **The model** is Anthropic for Claude Code and for `--llm anthropic`, and the server in `--llm-url` for `--llm openai`; without an address that is OpenAI. With Ollama on this
   machine nothing leaves it, except for models whose name ends in "-cloud" or ":cloud".

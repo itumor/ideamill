@@ -61,6 +61,7 @@ export function startQuick(refresh) {
   // leave is called when the address changes, which can lead to another chat or to the same one.
   function leave() {
     close();
+    roadmap.leave();
     if (quickID(location.hash) === null) voice.close();
   }
 
@@ -296,7 +297,7 @@ export function startQuick(refresh) {
   }
 
   const roadmap = startRoadmap({
-    reload: (id) => (id === shown ? watch(id) : undefined),
+    reload: (id) => (id === shown && id === quickID(location.hash) ? watch(id) : undefined),
     announce: (news) => { if ($("quick-news").textContent !== news) $("quick-news").textContent = news; },
   });
 

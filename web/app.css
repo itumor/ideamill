@@ -1230,7 +1230,9 @@ body:has(#quick:not([hidden])) > main {
 }
 
 #roadmap-blocked,
-#roadmap-problem {
+#roadmap-problem,
+#quick-build-problem,
+#quick-build-look {
   color: var(--problem);
 }
 
@@ -1256,7 +1258,14 @@ body:has(#quick:not([hidden])) > main {
   margin: 0;
 }
 
-#roadmap-create {
+#quick-build {
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--edge);
+}
+
+#roadmap-create,
+#quick-build-send {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
