@@ -6,6 +6,7 @@ One Go program with the web page inside. It runs on the machine of the person wh
 browser (web/) --HTTP, JSON--> internal/server
                                  |-- session    one JSON file for each session
                                  |-- notes      file or pasted text -> plain text
+                                 |-- quickstart  order of the steps from one message to a specification, state of that run, no model
                                  |-- interview  one round of questions        --> llm
                                  |-- plan       types, check, order and requirements of a plan, no model
                                  |-- plan/make  brief -> epics and tickets     --> llm
@@ -99,6 +100,26 @@ func (s *Server) improveStep(ctx context.Context, id, hash string, progress func
 answers and the GitHub of `internal/demo`. What a case needs beyond the benchmark stands in `internal/bench/way/<case>.json`. A change of what a step asks
 the model can need new answers there.
 
+### One run for all steps
+
+`internal/quickstart` goes from one message to an improved specification without another input. It has the order of the steps and the state of a run, and
+gets the steps as functions, so its tests need no model and no server. `internal/server/quick.go` connects it with the steps above:
+
+`repo` (only if there is one) -> `interview` -> `plan` -> `code` -> `assumptions` -> `requirements` -> `design` -> `review` -> `improve`
+
+- **The context** is that of the program, not of the request, so the run goes on when the page is closed. Each step keeps its own time limit. The run holds the
+  lock of `startRound` from start to end: another step of the session gets 409.
+- **`interview`, `plan` and `requirements` are needed.** An error there ends the run as `failed`, and `reason` names the step and what the person can do. If the model
+  fails at the requirements but the plain ones were stored, that is no error: the sentence of the step says it.
+- **The other steps are a help.** Their problem stands in their sentence, and the run goes on.
+- **`drop`** of the interview ends the run as `dropped` with the reason of the model. No plan is made.
+- **A stop** ends the step that works, and no further one starts. What was stored stays, and improving still stores its best revision.
+- **After a restart** nothing goes on by itself. `GET` shows a run that was cut off as `stopped`.
+- **At most two runs** work at the same time in all sessions together.
+- **Nothing is approved or published**, and the run never allows the code of a private repo: only what the person allowed before counts.
+
+The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it.
+
 ## Stages of a session
 
 `interview` -> `planned` -> `approved` -> `published`. A change of the plan after `approved` or `published` goes back to `planned`: what
@@ -154,6 +175,23 @@ type Session struct {
 	Revisions map[string]Revision  `json:"revisions"` // spec_sha256 -> the best specification of one run of improving, the newest 20; never nil
 	Reports   map[string]Report    `json:"reports"`  // hash over plan_sha256 and spec_sha256 -> how good that revision was, the newest 40; never nil
 	DesignEdits map[string][]string `json:"design_edits"` // entry of the technical design -> the texts that a person gave it; never nil
+	Quick     map[string]Quick     `json:"quick"`    // latest -> the newest run from one message to a finished specification; never nil
+}
+
+// Quick is the newest run from one message to a finished specification, see "One run for all steps".
+type Quick struct {
+	State  string      `json:"state"`            // running, ready, dropped, failed, stopped
+	Reason string      `json:"reason,omitempty"` // why it ended; empty while it runs and when it is ready
+	Began  time.Time   `json:"began"`
+	Ended  *time.Time  `json:"ended,omitempty"`
+	Steps  []QuickStep `json:"steps"` // all steps of the run in their order, also those that did not begin
+}
+
+type QuickStep struct {
+	Name  string     `json:"name"` // repo, interview, plan, code, assumptions, requirements, design, review, improve
+	Began *time.Time `json:"began,omitempty"`
+	Ended *time.Time `json:"ended,omitempty"`
+	Says  string     `json:"says"` // one sentence with the result or the problem; empty until the step ended
 }
 
 // Review counts only for the present plan with its present specification, see "Another look at the specification".
@@ -1525,6 +1563,9 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions`, `POST /api/sessions` | list without messages, create `{title, mode, repo}` |
 | `GET /api/sessions/{id}`, `PATCH /api/sessions/{id}` | read, change title, mode, repo or archived |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while a round of this session runs, 502 if the model fails; both change nothing |
+| `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. 400 without text or for a wrong repo, 404 without the session, 409 while the model works for this session, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
+| `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. 404 without the session |
+| `POST /api/sessions/{id}/quick/stop` | ends that run; what was stored stays. Returns the same as `GET`, also if nothing runs, and can still say `running` until the step has ended |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab or in Jira is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url` or `--jira-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
 | `POST /api/transcribe` | WAV in the field `file`; returns `{text}` |

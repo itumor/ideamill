@@ -142,15 +142,21 @@ func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 	writeStep(w, sess, err)
 }
 
-// interviewStep runs one round of the interview with what the person said. The model works outside of the lock of the
-// Store, so that the session can be read and renamed meanwhile. The caller holds the lock of startRound.
+// interviewStep runs one round of the interview with what the person said and returns the stored session, see interviewRound.
 func (s *Server) interviewStep(caller context.Context, id, text string) (*session.Session, error) {
+	sess, _, err := s.interviewRound(caller, id, text)
+	return sess, err
+}
+
+// interviewRound is interviewStep for a caller that also needs the verdict, which the session does not keep. The model works
+// outside of the lock of the Store, so that the session can be read and renamed meanwhile. The caller holds the lock of startRound.
+func (s *Server) interviewRound(caller context.Context, id, text string) (*session.Session, *interview.Result, error) {
 	store, before, err := s.openSession(id) // before is what the model sees
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if s.provider == nil {
-		return nil, errNoProvider
+		return nil, nil, errNoProvider
 	}
 
 	ctx, cancel := s.stepContext(caller, roundTimeout)
@@ -160,9 +166,9 @@ func (s *Server) interviewStep(caller context.Context, id, text string) (*sessio
 		if !errors.Is(ctx.Err(), context.Canceled) {
 			log.Printf("session %s: %v", id, err)
 		}
-		return nil, &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable answer.", err}
+		return nil, nil, &stepError{http.StatusBadGateway, "Try again, or look at the output of Ideamill: the model gave no usable answer.", err}
 	}
-	return storeStep(caller, store, id, func(v *session.Session) error {
+	sess, err := storeStep(caller, store, id, func(v *session.Session) error {
 		message := len(v.Messages) // the index of what the person said
 		v.Messages = append(v.Messages, result.Messages...)
 		v.Questions = result.Questions
@@ -173,6 +179,10 @@ func (s *Server) interviewStep(caller context.Context, id, text string) (*sessio
 		storeFacts(v, before, result.Facts)
 		return nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return sess, result, nil
 }
 
 // startRound reports whether the session was free. Then endRound must follow.
