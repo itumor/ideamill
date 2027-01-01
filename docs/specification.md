@@ -60,6 +60,9 @@ minor one, and a blocker takes all points of its category.
 Without a repo the other categories share its 10 points. No model gives points: a model can only name a finding with a quote that proves
 it, and the rubric says what that costs. At least 90 points are needed.
 
+One gap costs points once. If improving asked you about a finding, the open question costs the points. The finding stays in the list and says that
+it waits for an answer. If the gap is still there after your answer, the finding costs its points again. A question that stands in the interview and in a ticket counts once.
+
 ## The gate
 
 The gate decides whether a factory may get a ticket. It opens only if every mandatory check passes:

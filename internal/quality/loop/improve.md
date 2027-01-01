@@ -35,6 +35,7 @@ Return only what changes. Whatever you leave out stays word for word as it is. E
 - Each number stays as it is. A new number needs a source in the object. Only an example in `given`, `when` or a test can have another one.
 - Every entry of `acceptance` of a ticket stays word for word; you can add one, and then a scenario carries it. Every criterion stays in `of` of a
   scenario, copied character by character. Entries of `build` that start with "Assumption: " stay.
+- A ticket stays small: at most 7 entries in `build` and at most 10 in `acceptance`. If it has as many or more already, add none there.
 - `from` keeps its numbers. A new number is one of `statements`.
 - `text` of a requirement is one sentence with exactly one SHALL, at most 500 characters. It says what can be observed from outside, without
   names of code. A scenario has at least one step in `when`, one in `then`, and a `test`.

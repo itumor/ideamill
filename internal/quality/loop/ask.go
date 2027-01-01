@@ -133,13 +133,51 @@ func (r *runner) askReview() {
 		return
 	}
 	for _, f := range r.best.review.Findings {
-		switch {
-		case f.Asks != "":
-			r.ask(session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, f.Place, f.Quote, f.Wrong)
-		case ofBrief(r.sess, f.Place):
-			r.ask(session.Question{Title: "The brief, at " + f.Place, Text: f.Wrong + " What should count?", Recommended: f.Write}, f.Place, f.Quote, f.Wrong)
+		if q, ok := r.questionOf(f); ok {
+			r.ask(q, f.Place, f.Quote, f.Wrong)
 		}
 	}
+}
+
+// questionOf returns the question that a finding of the review puts to the person, if it puts one.
+func (r *runner) questionOf(f session.ReviewFinding) (session.Question, bool) {
+	switch {
+	case f.Asks != "":
+		return session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, true
+	case ofBrief(r.sess, f.Place):
+		return session.Question{Title: "The brief, at " + f.Place, Text: f.Wrong + " What should count?", Recommended: f.Write}, true
+	}
+	return session.Question{}, false
+}
+
+// askedFor returns what was asked, as the score needs it for the revision: its review can prove a gap with another quote
+// than the one with which the question is stored, and the finding waits for the same answer then.
+func (r *runner) askedFor(rev revision) []session.Asked {
+	asked := slices.Clone(r.asked)
+	if rev.review == nil {
+		return asked
+	}
+	for _, f := range rev.review.Findings {
+		if q, ok := r.questionOf(f); ok {
+			if again, ok := r.askedAgain(session.Asked{Text: oneLine(q.Text), Place: f.Place, Quote: f.Quote, About: f.Wrong}); ok {
+				asked = append(asked, again)
+			}
+		}
+	}
+	return asked
+}
+
+// askedAgain returns the entry that is missing if an open question is asked again about another place or quote. It has the
+// text of the question that the person sees.
+func (r *runner) askedAgain(next session.Asked) (session.Asked, bool) {
+	one, ok := r.wasAsked(next)
+	if !ok || !r.isOpen(one) {
+		return session.Asked{}, false
+	}
+	next.Text = one.Text
+	return next, !slices.ContainsFunc(r.asked, func(old session.Asked) bool {
+		return words(old.Text) == words(next.Text) && old.Place == next.Place && sameFinding(old, next)
+	})
 }
 
 // ask puts a question about the finding to the person, unless it was asked before or the mode allows no more. In the mode autonomous it
@@ -148,6 +186,9 @@ func (r *runner) ask(q session.Question, place, quote, wrong string) {
 	q.Title, q.Text, q.Recommended = oneLine(q.Title), oneLine(q.Text), oneLine(q.Recommended)
 	next := session.Asked{Text: q.Text, Place: place, Quote: quote, About: wrong}
 	if _, ok := r.wasAsked(next); ok {
+		if again, ok := r.askedAgain(next); ok {
+			r.asked = append(r.asked, again)
+		}
 		return
 	}
 	// The interview may have asked the same by itself.
@@ -189,8 +230,7 @@ func (r *runner) wasAsked(next session.Asked) (session.Asked, bool) {
 
 // isOpen reports whether the question still waits for the person.
 func (r *runner) isOpen(one session.Asked) bool {
-	return slices.ContainsFunc(r.sess.Questions, func(q session.Question) bool { return words(q.Text) == words(one.Text) }) ||
-		slices.ContainsFunc(r.sess.Brief.OpenPoints(), func(point string) bool { return words(point) == words(one.Text) })
+	return quality.IsOpen(r.sess, one)
 }
 
 // topPlace returns R1 for R1.2.
@@ -207,14 +247,6 @@ func overlap(a, b string) bool {
 }
 
 // words makes texts equal that differ only in case, spaces and signs around words.
-func words(s string) string {
-	out := []string{}
-	for _, word := range strings.Fields(strings.ToLower(s)) {
-		if word = strings.Trim(word, "\"'`.,;:!?()„“”‘’*"); word != "" {
-			out = append(out, word)
-		}
-	}
-	return strings.Join(out, " ")
-}
+func words(s string) string { return quality.Words(s) }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

@@ -39,12 +39,13 @@ type finder struct {
 	hash  string
 	spec  plan.Spec
 	found []Finding
+	known map[string]bool // the words of the questions of the interview and of the open points
 }
 
 // find returns what Go can tell without a model, always in the same order. What is missing altogether is a finding too, so
 // that an empty part gets no points.
 func find(sess *session.Session) []Finding {
-	f := &finder{sess: sess}
+	f := &finder{sess: sess, known: map[string]bool{}}
 	if sess.Plan != nil {
 		f.plan, f.hash = *sess.Plan, plan.Hash(*sess.Plan)
 		f.spec = sess.Specs[f.hash]
@@ -117,31 +118,41 @@ func categoryOfPart(part string) string {
 	return Scope
 }
 
-// checkOpen finds what nobody answered. An open point also stands in tickets, and is one finding all the same.
+// checkOpen finds what nobody answered. A question of the interview or an open point can also stand in tickets, and is one
+// finding all the same. Case, spaces and signs do not count.
 func (f *finder) checkOpen() {
 	refuted := func(id string) bool { return f.sess.Checks[id].State == session.CheckRefuted }
 	for _, q := range f.sess.Questions {
+		f.known[Words(q.Text)] = true
 		if id, ours := strings.CutPrefix(q.ID, refutedQuestion); !ours || !refuted(id) {
 			f.add(Intent, Major, placeBrief, q.Title+": "+q.Text, "Nobody answered this question of the interview.", "Answer it in the interview.")
+			f.found[len(f.found)-1].open = true
 		}
 	}
-	known := map[string]bool{}
 	for _, point := range f.sess.Brief.OpenPoints() {
-		known[strings.TrimSpace(point)] = true
+		f.known[Words(point)] = true
 		rest, ours := strings.CutPrefix(point, refutedPoint)
 		if id, _, _ := strings.Cut(rest, ","); ours && refuted(id) {
 			continue
 		}
 		f.add(Scope, Major, placeBrief, point, "Only a person can decide this open point, and nobody has.", "Decide it in the interview.")
+		f.found[len(f.found)-1].open = true
 	}
+	seen := map[string]bool{}
 	for _, t := range f.plan.Tickets {
 		for _, question := range t.Open {
-			if text := strings.TrimSpace(question); text != "" && !known[text] {
-				known[text] = true
+			if text := Words(question); strings.TrimSpace(question) != "" && !seen[text] && !f.repeated(question) {
+				seen[text] = true
 				f.add(Tasks, Major, t.Key, question, "Nobody answered this question of the ticket.", "Write the answer into the ticket and take the question out.")
 			}
 		}
 	}
+}
+
+// repeated reports whether a question of a ticket stands in the interview or among the open points too.
+func (f *finder) repeated(question string) bool {
+	text := Words(question)
+	return text != "" && f.known[text]
 }
 
 // checkAssumptions lets each one cost points that nobody confirmed, in the category where it is used.
@@ -330,11 +341,13 @@ func (f *finder) checkCriteria() {
 	}
 }
 
+// checkTickets does not count a question again that the interview or an open point has.
 func (f *finder) checkTickets() {
 	if len(f.plan.Tickets) == 0 {
 		f.add(Tasks, Blocker, placePlan, "The plan has no ticket.", "There is nothing to build.", "Make a plan with tickets.")
 	}
 	for _, t := range f.plan.Tickets {
+		t.Open = slices.DeleteFunc(slices.Clone(t.Open), f.repeated)
 		result := readiness.Check(t, f.plan.Tickets)
 		if result.Score >= minTicket {
 			continue

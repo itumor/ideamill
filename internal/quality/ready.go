@@ -139,13 +139,13 @@ func (g *gate) checkScore() {
 	}
 }
 
-// reviewed returns the findings of the present review with what the score needs, so that it is the score that the page
-// shows. review.ForQuality makes the whole findings, but its package imports this one.
+// reviewed returns the findings of the present review with what the score needs, such as the quote by which an open question
+// about them is found, so that it is the score that the page shows. review.ForQuality makes the whole findings, but its package imports this one.
 func reviewed(sess *session.Session) []Finding {
 	present, _ := sess.PresentReview() // none has no findings
 	var findings []Finding
 	for _, f := range present.Findings {
-		findings = append(findings, Finding{Category: f.Category, Severity: f.Severity, Place: f.Place, Wrong: f.Wrong, Write: f.Write})
+		findings = append(findings, Finding{Category: f.Category, Severity: f.Severity, Place: f.Place, Evidence: `"` + f.Quote + `"`, Wrong: f.Wrong, Write: f.Write})
 	}
 	return findings
 }
