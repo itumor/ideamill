@@ -232,12 +232,12 @@ func recommendationOf(p settle.Proposal) session.Recommendation {
 }
 
 // entryOf returns the question with its stored recommendation, or only its text. What is small can have become a matter of
-// the person since, because the interview wrote it too.
+// the person since, because the interview wrote it too. An older version may have called a question about access small.
 func entryOf(sess *session.Session, one settle.Open) questionEntry {
 	entry := questionEntry{ID: one.ID, Question: one.Text, For: forPerson, Tickets: one.Tickets}
 	if r, ok := sess.Recommendations[one.ID]; ok {
 		entry.Question, entry.Answer, entry.Reason = r.Question, r.Answer, r.Reason
-		if r.For == forSmall && !one.Person {
+		if r.For == forSmall && !one.Person && !slices.ContainsFunc([]string{one.Text, r.Question, r.Answer}, settle.ForPerson) {
 			entry.For = forSmall
 		}
 	}

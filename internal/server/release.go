@@ -119,6 +119,8 @@ func writeReleaseError(w http.ResponseWriter, repo string, err error) {
 	status, sentence := http.StatusBadGateway, "Try again, or look at the output of Ideamill: it stopped before all tickets were released. No ticket is started twice."
 	switch {
 	case errors.As(err, &notReady):
+		// The body of a refusal has only its sentence. The chat makes a shorter one of the numbers.
+		w.Header().Set(lackingHeader, notReady.lacking.String())
 		status, sentence = http.StatusConflict, "Correct the specification first, and approve and publish the plan again if it changes: no ticket was released, because the specification is not ready. "+textOf(notReady.reasons)
 	case errors.As(err, &refused):
 		status, sentence = http.StatusUnprocessableEntity, fmt.Sprintf("Choose only tickets that are ready: %q cannot be released, because %s.", refused.Key, refused.Reason)

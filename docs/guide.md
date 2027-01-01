@@ -28,11 +28,14 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
 1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
 2. Press **Send** and watch the steps: **Repo** if you named one, **Brief**, **Plan**, **Code**, **Assumptions**, **Requirements**, **Design**, **Review** and **Improvement**. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
 3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and with the reason in the brief and
-   on the card under **Small things that Ideamill chose. Say so if one is wrong.** You need not confirm these, and they cost no points. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
+   on the card under **Small things that Ideamill chose. Say so if one is wrong.** You need not confirm these, and they cost no points. What only you can decide, such as money or access, stays open for **Your decisions** on the card. On the page of the session both stand under **Still to decide**.
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
 5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. While the specification as a whole is not
-   ready, it says "No ticket can be built yet" instead, with what is missing first and how many more things are. Below stand what Ideamill assumed and why, and
-   apart from that what only you can decide. A point that came from the improvement begins with what it is about, such as "Note on the currency: ...". A ticket with such a point is not ready until you have decided: write the answer as a message in the chat.
+   ready, it says "No ticket can be built yet" instead, with how many decisions are open. Below stand what Ideamill assumed and why, and then
+   **Your decisions**: each open question once, with the recommended answer and the reason, and the assumptions that need your yes. Questions about money, law, personal data and access come first, under **Only you can decide this**.
+   **Accept all recommendations** settles all of them with one press, and the run goes on: it writes your answers into the tickets and improves the specification. The number on the button says how many decisions it settles.
+   Do you want something else? Answer one or all in a message, in your own words. A question without a recommendation always needs a message. If something changed after the card was drawn, nothing is stored and you see the new card.
+   If no decision is open but the specification still has too few points, **Improve again** is there instead.
 6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
    **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
    If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
@@ -40,15 +43,15 @@ Say in one sentence what you want. Ideamill makes a plan with tickets of it with
    its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
    once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
 8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
-   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. While the specification is not ready, the button gives nothing and says why:
-   answer open questions in the chat, and correct the rest under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
+   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. While the specification is not ready, the button gives nothing and says in one
+   sentence how many decisions are open, with a link to them, or how many points are missing, with **Improve again**. What costs the points stands under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
 9. Afterwards the card says what became of each ticket: it waits, is being built, is in review, merged or stuck. It looks when you open the chat and every 5 minutes while it is open.
 
 **Details** opens the same idea [step by step](#step-by-step), where you can change the plan before you press the button. If the plan changed after the card was drawn, nothing is created and you see the new card.
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
 typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
-epics and tickets there are, how many tickets are ready to be built, or that none can be built yet and why, and how many open points only you can decide, with what they are about. **Stop reading**, Escape or speaking ends that.
+epics and tickets there are, how many tickets are ready to be built, or that none can be built yet and why, and how you can settle the open decisions. **Stop reading**, Escape or speaking ends that.
 
 The side bar has your earlier Quick starts, and you can go on in each of them. It also leads to the other pages: **Step by step**, **Backlog** and **Rules**.
 

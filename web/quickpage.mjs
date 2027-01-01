@@ -5,7 +5,7 @@ import { askEvery, canGoOn, chatsOf, earlierLines, endingOf, hasNews, isAtEnd, n
 import { startQuickVoice } from "./quickvoice.mjs";
 import { summaryText } from "./roadmap.mjs";
 import { drawEarlier, startRoadmap } from "./roadmappage.mjs";
-import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
+import { acceptDecisions, changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
 const marks = { working: "…", done: "✓", problem: "!" };
@@ -153,6 +153,33 @@ export function startQuick(refresh) {
     } catch (error) {
       if (!from && error.status === 404) prepared = null; // the next try makes a new one
       if (mine === turn) say(error.message);
+    } finally {
+      busy = false;
+      if (shown !== null) draw();
+    }
+  }
+
+  // accept sends the decisions of the card and goes on with the run that they start. An error comes back to the card.
+  async function accept(id, view, words) {
+    if (busy || run?.state === "running") return;
+    voice.hush();
+    close();
+    const mine = turn;
+    busy = true;
+    say("");
+    draw();
+    try {
+      const started = await acceptDecisions(id, view);
+      refresh();
+      if (mine !== turn) return; // the person went on to something else
+      reset(id);
+      run = started;
+      text = words;
+      fresh = false; // the first step is news
+      busy = false;
+      draw();
+      $("quick-text").focus(); // the button is gone
+      watch(id);
     } finally {
       busy = false;
       if (shown !== null) draw();
@@ -308,6 +335,7 @@ export function startQuick(refresh) {
   }
 
   const roadmap = startRoadmap({
+    accept,
     reload: (id) => (id === shown && id === quickID(location.hash) ? watch(id) : undefined),
     announce: (news) => { if ($("quick-news").textContent !== news) $("quick-news").textContent = news; },
   });

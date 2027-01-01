@@ -16,10 +16,11 @@ import (
 // targetTimeout is for asking who can read the repo, so that a slow tracker does not hold up the chat.
 const targetTimeout = 10 * time.Second
 
-// quickAnswer is the state of a run, and with one that is ready where its issues would go.
+// quickAnswer is the state of a run, and with one that is ready where its issues would go and what the person has to decide.
 type quickAnswer struct {
 	session.Quick
-	Target *quickTarget `json:"target,omitempty"`
+	Target    *quickTarget    `json:"target,omitempty"`
+	Decisions *quickDecisions `json:"decisions,omitempty"`
 }
 
 // quickTarget is what a person has to know of the repo before they decide about the issues.
@@ -29,12 +30,13 @@ type quickTarget struct {
 	Problem string `json:"problem,omitempty"` // what to do first, such as setting the token: without it no issue can be created
 }
 
-// withTarget adds the target to a run that is ready.
+// withTarget adds the target and the decisions to a run that is ready.
 func (s *Server) withTarget(ctx context.Context, sess *session.Session, run session.Quick) quickAnswer {
 	answer := quickAnswer{Quick: run}
 	if run.State == session.QuickReady {
 		target := s.targetOf(ctx, sess.Repo)
 		answer.Target = &target
+		answer.Decisions = s.quickDecisionsOf(sess)
 	}
 	return answer
 }

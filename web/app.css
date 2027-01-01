@@ -1343,12 +1343,31 @@ body:has(#quick:not([hidden])) > main {
   border-left: 3px solid var(--problem);
 }
 
+#decisions {
+  margin: 0.75rem 0;
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  border-left: 3px solid var(--problem);
+}
+
+#decisions h4 {
+  margin: 0;
+}
+
+#decisions li {
+  margin-bottom: 0.5rem;
+}
+
+#decisions li p {
+  margin: 0.25rem 0 0;
+}
+
 #roadmap-target {
   font-weight: 600;
 }
 
 #roadmap-blocked,
 #roadmap-problem,
+#decisions-problem,
 #quick-build-problem,
 #quick-build-look {
   color: var(--problem);
@@ -1382,6 +1401,7 @@ body:has(#quick:not([hidden])) > main {
   border-top: 1px solid var(--edge);
 }
 
+#decisions-accept,
 #roadmap-create,
 #quick-build-send {
   border-color: var(--accent);

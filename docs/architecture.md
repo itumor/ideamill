@@ -154,6 +154,7 @@ gets the steps as functions, so its tests need no model and no server. `internal
 - **Open questions** have no step of their own in the run: `plan` and `improve` settle them, see [Settling the open questions](#settling-the-open-questions). If that
   fails, the questions stay open and the sentence of the step says it; the run goes on. What `plan` left to the person is not put to the model again by `improve`.
   If an answer changes a ticket in `improve`, `specStep` words what is new and `reviewStep` reviews the result.
+- **The button "Accept all recommendations"** of the card starts a run in which `repo` and `interview` are done already, see [Your decisions](#your-decisions).
 - **Nothing is approved or published** by the run: that is the one decision of the person, see "The roadmap and one yes". The run also never allows the code of a private repo: only what the person allowed before counts.
 
 The state is stored in `quick` of the session after each change. It has one entry, `latest`; the next run replaces it. `quick_inputs` has under the same key what
@@ -208,7 +209,7 @@ the session stays as it is: "Details" leads there.
   and again when the button is pressed.
 - **Reading aloud:** with the switch "Read answers aloud" the voice of the browser reads the sentence of the ending and, after `ready`, a summary of the card, but
   only if the run ended while the page watched it, and never into a recording. `summaryText` in `web/roadmap.mjs` makes the summary from what the card has just
-  drawn: at most three sentences with numbers, the titles of the open points and no names of tickets, and what is missing first while the specification is not ready. Both are one call of `read`, after the card is there. If the card cannot be read, only the
+  drawn: at most three sentences with numbers, how to settle the open decisions and no names of tickets (without `decisions` the titles of the open points), and what is missing first while the specification is not ready. Both are one call of `read`, after the card is there. If the card cannot be read, only the
   sentence of the ending is read, and without `scores` nothing is said about ready tickets. "Stop reading", Escape, speaking and a new run end it. Both switches are off at first and stay in the browser, as
   `ideamill.quick.send` and `ideamill.quick.read`.
 - **Screen readers** get only the new lines, in a polite status beside the chat. The view follows the newest line only if the person had not scrolled up.
@@ -219,12 +220,12 @@ When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs
 the page of a session has too, and beside them only `GET /newrepo`. It stores nothing of its own: `new_repos`, `issues`, `doubles` and the stage tell how far it is.
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
-  their reasons. What holds in `small_choices` stands under a heading of its own, "Small things that Ideamill chose. Say so if one is wrong.", also on an earlier card. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets. Each says "Answer it here in the chat."
-  Questions of one group in `same_questions` stand there once. A point with an entry in `point_notes` has its title before its text, here, in the brief of the page and, without the text, in the summary that is
+  their reasons. Open questions and assumptions that need a yes stand apart from them, see [Your decisions](#your-decisions). What holds in `small_choices` stands under a heading of its own, "Small things that Ideamill chose. Say so if one is wrong.", also on an earlier card. An earlier card shows the points that only a person decides as it always did: the open points of the brief and `open` of the tickets.
+  So does the present one if `GET /quick` has no `decisions`; each then says "Answer it here in the chat.", and questions of one group in `same_questions` stand there once. A point with an entry in `point_notes` has its title before its text, here, in the brief of the page and, without the text, in the summary that is
   read aloud. The card of an earlier message has neither the groups nor the titles and shows each question.
 - **No ticket is ready before the specification is.** The card reads `GET /api/sessions/{id}/quality` together with `readiness`, also after each reload and after publishing. `readMissing`
   in `web/release.mjs` makes of it what is missing first and how many things more, or nothing. While something is missing, the card and the summary that is read aloud say "No ticket can be
-  built yet" with it, and every ticket is marked "not ready yet". An answer that cannot be read counts as missing, and so does a 404, because then the plan has no specification. Only a session
+  built yet" with it, and every ticket is marked "not ready yet". With `lacking` of `decisions` the sentence has only the numbers: "No ticket can be built yet: 5 decisions are open." An answer that cannot be read counts as missing, and so does a 404, because then the plan has no specification. Only a session
   without the field `specs`, which a server always sends, is counted by its tickets alone. The issues can be created all the same.
 - **The repo** comes from `target` of `GET /quick`, with who can read it and what is missing, such as the token. `internal/server/quicktarget.go` asks with
   `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card offers two ways: a field for one that exists, which sends `POST /repo`, and a form for a new one.
@@ -246,6 +247,27 @@ the page of a session has too, and beside them only `GET /newrepo`. It stores no
   After a break the button names how many are missing and goes on, as `tracker.Publish` does. Closing the page while it publishes is such a break.
 - **With errors in the plan, without a repo and a usable name for a new one, or with a `problem` of the target** there is no button. The OpenSpec files can be downloaded all the same.
 
+### Your decisions
+
+Below the roadmap the card shows what the person has to decide before a ticket can be built, and one button settles all of it. `internal/server/decisions.go` makes
+the list and takes the press, and `web/decisions.mjs` draws it. It comes with `GET /quick` in `decisions`, only for a run that is `ready`, and no model is asked for it.
+
+- **The questions** are those of `settle.CollectAll`, each group once: what `Collect` returns, and the questions and open points of the interview that it leaves out. So they are
+  exactly what the gate calls open. Each has the question in plain words, the answer and the reason of `recommendations`. Without an entry there, the answer that came with the question counts if it has no number
+  such as R2. A question without any recommendation is shown too, but the button does not count or settle it: it needs a message.
+- **"Only you can decide this"** has the questions about money, law, personal data and who may see or do something, and everything else that is for the person. They come first. `settle.ForPerson` has the words that
+  make a question one of these, whatever the model says. Ideamill settles none of them by itself, in no mode and after no time.
+- **The assumptions** are those of `quality.CriticalAssumptions`, against which the gate has a reason. One that the code refutes is not among them, because nobody can say yes to it: it stands among the questions, and the
+  answer of the person takes its place in the brief.
+- **`settle.Plain`** takes out numbers such as S24 and R2 and keys of tickets. A number gives way to the words of what it stands for.
+- **The press** sends the list back as it is, with the hashes of the plan and the specification, to `POST .../quick/decisions`. If one entry or a hash is different from what the list is now, or if the run is not `ready`, the answer is
+  409, nothing is stored, and the page reads the card again.
+- **Then** the list is stored in `accepted` together with a new run, in which `repo` and `interview` are done. Its step `plan` writes the answers into the tickets with `settle.Write`, with `by` `person` in
+  `settled`, and confirms the assumptions as `POST .../assumptions/confirm` does, all in one write that also sets `applied`. So "Go on" after a break neither loses nor repeats it. All later steps run as after a message. Issues
+  stay as they are until the button of the card for them is pressed. A new message in place of "Go on" drops what was not applied, and its questions are open again.
+- **"Improve again"** is there if no decision is open and the specification is not ready. It is the same call with empty lists.
+- **A message** can answer one or all of them too, as before.
+
 ### The second decision of a Quick start
 
 When the plan of the card is `published` on GitHub, the card offers "Build with Proofmill". `web/quickbuild.mjs` has the rules and the page of this part, and
@@ -255,12 +277,13 @@ When the plan of the card is `published` on GitHub, the card offers "Build with 
 - **The offer** says how many tickets are `ready` and names each other one with its reasons. Tickets that were left out for an old issue are not in it, nor those that
   Proofmill has by their progress. One that was given and waits for another looks in its progress as if nobody gave it, so after a reload it can be offered again;
   `release` then names it in `already` and starts nothing twice.
-- **While the quality says that the specification is not ready**, the part says "No ticket can be built yet" with the reason, as the card does. The button stays visible with `aria-disabled`. A press
-  gives nothing and shows the reason; if the quality could not be read, it reads the card again.
-- **The reasons** are those of `readiness` without the advice how to change a ticket by hand, which nobody can do in the chat. Behind the open questions
-  of a ticket stands once "Answer it here in the chat.", or "Answer them here in the chat." for more than one.
-- **The press** sends the keys that are ready, with the hash and the repo of the card, to `POST /release`. A refusal, such as of a specification that became worse meanwhile, is shown with
-  the sentence of the route. `not_released` is shown with its blockers or its reason: a ready ticket can wait for one that is not.
+- **While the quality says that the specification is not ready**, the part says "No ticket can be built yet" as the card does. The button stays visible with `aria-disabled`. A press
+  gives nothing and says one sentence with a number, never the reasons of the gate: "Nothing was given to Proofmill yet: 5 decisions are open.", with a link that puts the focus on "Your decisions", or
+  "... no decision is open, but 7 points are missing." with "Improve again". If the quality could not be read, the press reads the card again.
+- **The reasons** are those of `readiness` without the advice how to change a ticket by hand, which nobody can do in the chat. A ticket with open questions "waits for your decisions". Without `decisions` the questions stand there, and behind them
+  once "Answer it here in the chat.", or "Answer them here in the chat." for more than one.
+- **The press** sends the keys that are ready, with the hash and the repo of the card, to `POST /release`. If it refuses because the specification became worse meanwhile, the chat says
+  the same sentence with the numbers of the header `Ideamill-Lacking`. Any other refusal is shown with the sentence of the route. `not_released` is shown with its blockers or its reason: a ready ticket can wait for one that is not.
 - **What became of them** comes from `POST /progress`, which writes nothing to GitHub. The page asks when a published chat is opened, after a release, and every 5 minutes while it
   is open, but not right after publishing. A look that fails keeps the last known states and says why below them. Leaving the chat ends the looking.
 
@@ -334,6 +357,7 @@ type Session struct {
 	Details   map[string]Detail    `json:"details"`  // R5 -> why that requirement needs no source; never nil
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
 	Followed  map[string]string    `json:"followed"` // S40 -> S72, the decision that an assumption became; never nil
+	Accepted  map[string]Accepted  `json:"accepted"` // latest -> what the person accepted on the card for the newest run; never nil, and empty after a message
 	SmallChoices map[string]string `json:"small_choices"` // id of a question, as in settled -> the text of the assumption that the small answer of Ideamill became; never nil
 }
 
@@ -993,7 +1017,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   open questions, and its answers replace the entries; if it fails, the old ones stay. If the plan or the mode changed while the model worked, the entries whose
   questions are still open are stored, nothing is settled, and the answer is 409.
 - **For the person** is what the model calls so or does not sort, what the interview asked or left open, and what has a word about money, law, personal data
-  or access in the question or the answer. `interview.ForPerson` has these words.
+  or access in the question or the answer. `settle.ForPerson` has these words: those of `interview.ForPerson`, and words about who may do something.
 - **In `autonomous`** the small ones are settled with the recommended answer. The others stay open. **In `guided` and `assisted`** nothing is settled by itself.
 - **Writing.** `makeplan.InstructFully` changes the tickets, and `plan.Apply` applies the changes. In each ticket that has the question the entry leaves `open`, and the
   answer stands word for word in `build` or `acceptance`. The answer to a question that no ticket has stands in at least one ticket. Go refuses a lost
@@ -1003,7 +1027,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 - **What is stored.** The question leaves the interview and the brief too, and `settled` has the answer and who gave it. One of Ideamill also becomes an assumption of the
   brief with " Why: " and the reason. The specification moves with the plan, and the approval goes back.
 - **A small choice** is an answer that Ideamill gave by itself to a question that the model called small. `Close` notes the text of its assumption in `small_choices`, unless a word of
-  `interview.ForPerson` stands in the question, the answer or the reason, or the interview had assumed the same in the same words. It can be changed, but it is not true or false, so the gate does not name it and it costs
+  `settle.ForPerson` stands in the question, the answer or the reason, or the interview had assumed the same in the same words. It can be changed, but it is not true or false, so the gate does not name it and it costs
   no points. `Session.SmallChoice` has the rule: the assumption still has that text, `settled` still has the answer with `by` `ideamill`, and `checks` has no entry for it. Any entry there means
   that it is about the code that exists, so it counts like every other assumption. `smallChoices` in `web/interview.mjs` is the same rule for the page: the brief shows a choice
   with "Correct" and without "Confirm". The prompt says that a question about what the code that exists does is for the person.
@@ -1982,7 +2006,8 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/step/stop` | ends the step of the page that runs. Nothing of it is stored, except for improving, which stores its best revision so far; the call that started the step answers 409 then, and that of improving as always. `quick` has a route of its own, and `feedback` and `changes` end with their request: this one leaves them alone. Returns the same as `GET` but no `problem`, also if nothing runs, and can still say `running` until the step has ended. 404 without the session |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while the model works for this session, 502 if the model fails; both change nothing |
 | `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. In a session with a plan the text changes that plan, see "Changing the plan in the chat". Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
-| `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. Only if it is `ready` there is also `target`, `{repo, public, problem}`: where the issues would go, with an empty `repo` without one. `public` says whether everybody can read it and is missing if nobody knows; `problem` is the sentence about a missing token or another reason why no issue can be created. 404 without the session |
+| `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. Only if it is `ready` there are also `decisions`, see [Your decisions](#your-decisions), and `target`, `{repo, public, problem}`: where the issues would go, with an empty `repo` without one. `public` says whether everybody can read it and is missing if nobody knows; `problem` is the sentence about a missing token or another reason why no issue can be created. 404 without the session |
+| `POST /api/sessions/{id}/quick/decisions` | `{plan_sha256, spec_sha256, questions, assumptions}`, all of it as `decisions` of `GET .../quick` has it; stores what is accepted, starts a run that writes it into the plan and improves the specification, and answers as `POST .../quick`. 409 if anything is different now or the run is not `ready`: then nothing is stored |
 | `POST /api/sessions/{id}/quick/stop` | ends that run; what was stored stays. Returns the same as `GET`, also if nothing runs, and can still say `running` until the step has ended |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |
 | `POST /api/sessions/{id}/repo` | `{repo}`; reads that repo, makes it the repo of the session and returns the session. A project on GitLab or in Jira is only made the repo of the session, without a call; 400 if it is not on the server of `--gitlab-url` or `--jira-url`. 404 if GitHub shows no such repo, also for a private one without a token; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing |
@@ -2015,7 +2040,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`, and with `warning` if the specification is not ready for a release. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
 | `GET /api/sessions/{id}/newrepo` | `{owner}`: the login of the owner of the token, to whom a new repo would belong if the person names nobody else. It only reads, with the client that cannot write. 404 without the session, 503 without a token, 502 if GitHub does not say it |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 for the same reasons as `openspec.zip`; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
-| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, 409 with all reasons if a mandatory check fails, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
+| `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, 409 with all reasons if a mandatory check fails, then with the header `Ideamill-Lacking: decisions=5, points=0, others=2`, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 for the same reasons as `openspec.zip`; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/progress` | `{}`; reads from GitHub what became of the published issues, stores it and returns `{progress}` of the session. It writes nothing to GitHub, and calls it only if the plan has published issues. 409 for a project on GitLab or in Jira, if the issues are in another repo than the session names, or if repo or issues changed meanwhile; 404 if GitHub shows no such repo; 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. An error changes nothing. See above |
 | `POST /api/sessions/{id}/feedback` | `{text, ticket}`, with an empty `ticket` for the whole, or `{text, answers}` with the number of the feedback whose question the text answers; runs one round, stores the words with what the model made of them and returns the session. 400 without text or with both `ticket` and `answers`; 404 if the plan has no such ticket or the session no such feedback; 409 before the session is published, if that feedback has no open question, or while the model works for this session; 502 if the model fails. An error changes nothing. See above |

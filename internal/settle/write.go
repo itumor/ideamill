@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/llm"
 	"github.com/itumor/ideamill/internal/plan"
 	makeplan "github.com/itumor/ideamill/internal/plan/make"
@@ -111,7 +110,7 @@ func isChoice(noted map[string]string, text string) bool {
 // isForPerson reports whether a word of the question, of one that asks the same, of the answer or of its reason shows that
 // it is about something that only a person can decide.
 func isForPerson(a Answer) bool {
-	return a.Person || slices.ContainsFunc(append([]string{a.Text, a.Question, a.Answer, a.Reason}, a.same...), interview.ForPerson)
+	return a.Person || slices.ContainsFunc(append([]string{a.Text, a.Question, a.Answer, a.Reason}, a.same...), ForPerson)
 }
 
 // assumption has the form in which the interview stores one with its reason.

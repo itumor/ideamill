@@ -3,7 +3,6 @@ package quality
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -134,9 +133,14 @@ func (g *gate) checkScore() {
 		g.add(placeSpec, "Correct the file that --rubric names and start Ideamill again: without it there is no score.")
 		return
 	}
-	if report := Check(Input{Session: g.sess}, *g.rubric, reviewed(g.sess)); report.Score < report.Threshold {
+	if report := scoreOf(g.sess, *g.rubric); report.Score < report.Threshold {
 		g.add(placeSpec, "Correct what costs points: the score is %d of 100, and at least %d are needed.", report.Score, report.Threshold)
 	}
+}
+
+// scoreOf returns the points that the page shows.
+func scoreOf(sess *session.Session, rubric Rubric) Report {
+	return Check(Input{Session: sess}, rubric, reviewed(sess))
 }
 
 // reviewed returns the findings of the present review with what the score needs, such as the quote by which an open question
@@ -255,31 +259,13 @@ func (g *gate) checkOpen() {
 	}
 }
 
-// checkAssumptions takes one that was not compared with the code as unknown. It is critical by the same rule as a check:
-// if a critical requirement or a ticket of high risk rests on it. A small choice of Ideamill is nothing to confirm.
+// checkAssumptions names what CriticalAssumptions returns.
 func (g *gate) checkAssumptions() {
-	assumptions := g.sess.Assumptions()
-	judged := session.Session{Checks: maps.Clone(g.sess.Checks)}
-	if judged.Checks == nil {
-		judged.Checks = map[string]session.Check{}
-	}
-	for _, st := range assumptions {
-		if _, ok := judged.Checks[st.ID]; !ok {
-			judged.Checks[st.ID] = session.Check{State: session.CheckUnknown}
-		}
-	}
-	judged.RaiseCritical(g.plan, g.spec)
-	for _, st := range assumptions {
-		if g.sess.SmallChoice(st) {
-			continue
-		}
-		check := judged.Checks[st.ID]
-		switch {
-		case !check.Critical || check.State == session.CheckConfirmed:
-		case check.State == session.CheckRefuted:
-			g.add(st.ID, "Correct the critical assumption %s, because the code refutes it: %q.", st.ID, oneLine(st.Text))
-		default:
-			g.add(st.ID, "Confirm or correct the critical assumption %s, because nobody knows whether it is true: %q.", st.ID, oneLine(st.Text))
+	for _, one := range CriticalAssumptions(g.sess) {
+		if one.Refuted {
+			g.add(one.ID, "Correct the critical assumption %s, because the code refutes it: %q.", one.ID, oneLine(one.Text))
+		} else {
+			g.add(one.ID, "Confirm or correct the critical assumption %s, because nobody knows whether it is true: %q.", one.ID, oneLine(one.Text))
 		}
 	}
 }
