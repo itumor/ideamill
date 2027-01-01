@@ -22,7 +22,7 @@ What happens between the first sentence and the first ticket that a factory buil
 The steps up to the improvement can also run by themselves from one message: in the chat **Quick start** at `#/quick`, or without a page with `POST /api/sessions/{id}/quick`. Such a run asks nothing,
 settles small open questions with its own recommendation, leaves open what only you can decide, such as money or who may see something, and says for each step in one sentence what came out. It ends early if Ideamill advises against the idea, or if the
 interview, the plan or the requirements fail. **Go on** in the chat, or the same call without a text, goes on where such a run ended, also after a stop or a restart, and does
-not repeat what is done. See [One run for all steps](architecture.md#one-run-for-all-steps).
+not repeat what is done. Another message in the same chat changes the plan that is there, and the steps after it run again. See [One run for all steps](architecture.md#one-run-for-all-steps).
 
 An idea without a repo skips reading the code. You approve the plan with its specification before any issue is written. In **Quick start** one button under the
 roadmap does both: it approves exactly what the card shows and creates the issues, and before them a new repo if you have none and confirmed its name and who can read it. Giving tickets to a factory is a second approval.

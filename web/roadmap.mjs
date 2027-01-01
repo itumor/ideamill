@@ -105,6 +105,32 @@ export function stateText({ session, report, working }) {
   return done ? `${there}. The button goes on, and nothing is created twice.` : "";
 }
 
+// issuesText says what the button does with the issues that exist, by the rules of publishing, or "" without one.
+export function issuesText({ session, report }) {
+  const there = Object.entries(session?.issues ?? {}).filter(([, { number }]) => number > 0);
+  if (!report?.plan || !there.length || session.stage === "published") return "";
+  const { epics, tickets } = listsOf(report.plan);
+  const keys = new Set([...epics, ...tickets].map(({ key }) => key));
+  const { done, total } = progress(session, report.plan);
+  const gone = there.filter(([key]) => !keys.has(key)).map(([, issue]) => issueName(issue));
+  return [
+    total > done ? `${count(total - done, "issue is", "issues are")} missing and will be created.` : "No issue is missing.",
+    done ? `${count(done, "issue exists and gets", "issues exist and get")} the new text. One that a person edited, closed or deleted is left alone.` : "",
+    gone.length ? `${count(gone.length, "issue belongs", "issues belong")} to what is no longer in the plan: ${gone.join(", ")}. Ideamill closes none, so ${gone.length === 1 ? "it stays" : "they stay"} open until you close ${gone.length === 1 ? "it" : "them"}.` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// earlierCardOf returns what an earlier card shows again, from what was stored of it. Its button does nothing any more.
+export function earlierCardOf(card) {
+  const { plan, repo, stage, assumptions, risks, waves, results, issues, doubles } = card;
+  const scores = Object.entries(results ?? {}).map(([key, result]) => ({ key, result }));
+  const session = { stage, issues, doubles };
+  return {
+    session, brief: { assumptions, risks }, report: { plan, waves, scores },
+    button: buttonText({ session, report: { plan, plan_sha256: "earlier" }, target: { repo } }) || "Create the issues",
+  };
+}
+
 // canHaveNewRepo: neither a repo nor issues belong to the session, so the card offers to create one.
 export const canHaveNewRepo = ({ session, report, target }) =>
   Boolean(report) && !target?.repo && Object.keys(session?.issues ?? {}).length === 0;

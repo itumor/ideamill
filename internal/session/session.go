@@ -149,6 +149,10 @@ type Session struct {
 	// Settled has the answers to open questions of the plan and of improving, by the ID that package settle gives a question.
 	// Like Quotes the map is never nil once a session was created, written or read.
 	Settled map[string]Settled `json:"settled"`
+
+	// QuickChanges has the messages with which a person went on in the chat, by their number: 1, 2 and so on, see QuickChange.
+	// Like Quotes the map is never nil once a session was created, written or read.
+	QuickChanges map[string]QuickChange `json:"quick_changes"`
 }
 
 // TakenOut is why a person took a requirement out, and the criteria that it carried then.
@@ -365,7 +369,7 @@ func (s *Session) Double(t plan.Ticket) (Double, bool) {
 
 // MarshalJSON drops the choices that do not hold any more, in the session too. So one that has
 // lapsed does not come back, and the page needs no rule of its own. It turns missing quotes,
-// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement and settled questions into empty maps, in the session too.
+// specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions and messages that went on with a chat into empty maps, in the session too.
 func (s *Session) MarshalJSON() ([]byte, error) {
 	holding := map[string]Double{}
 	if s.Plan != nil {
@@ -442,11 +446,14 @@ func (s *Session) MarshalJSON() ([]byte, error) {
 	if s.Settled == nil {
 		s.Settled = map[string]Settled{}
 	}
+	if s.QuickChanges == nil {
+		s.QuickChanges = map[string]QuickChange{}
+	}
 	type plain Session // without this method
 	return json.Marshal((*plain)(s))
 }
 
-// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement and settled questions into empty maps, as MarshalJSON does.
+// UnmarshalJSON turns missing choices, quotes, specifications, new repos, progress, code, specs, feedback, proposal, start, design code, checks, requirements that were taken out, reviews, revisions, reports, edits of the design, runs, their inputs, their texts, decisions without a requirement, settled questions and messages that went on with a chat into empty maps, as MarshalJSON does.
 func (s *Session) UnmarshalJSON(data []byte) error {
 	type plain Session
 	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
@@ -520,6 +527,9 @@ func (s *Session) UnmarshalJSON(data []byte) error {
 	}
 	if s.Settled == nil {
 		s.Settled = map[string]Settled{}
+	}
+	if s.QuickChanges == nil {
+		s.QuickChanges = map[string]QuickChange{}
 	}
 	return nil
 }

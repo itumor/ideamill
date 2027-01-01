@@ -1,9 +1,9 @@
 // The chat "Quick start": one field for the idea, the course of the run, and the earlier chats beside it. The rules are
 // in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
-import { askEvery, canGoOn, chatsOf, endingOf, isAtEnd, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
+import { askEvery, canGoOn, chatsOf, earlierLines, endingOf, hasNews, isAtEnd, newestChanges, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
 import { startQuickVoice } from "./quickvoice.mjs";
 import { summaryText } from "./roadmap.mjs";
-import { startRoadmap } from "./roadmappage.mjs";
+import { drawEarlier, startRoadmap } from "./roadmappage.mjs";
 import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -88,8 +88,8 @@ export function startQuick(refresh) {
     try {
       const now = await call(id);
       if (mine !== turn) return;
-      // The session is read after the run, so a run that is ready has its plan there.
-      const read = !session || now.state === "ready" ? await readSession(id) : session;
+      // The session is read after the run, so a run that is ready has its plan there, and a changed plan what changed.
+      const read = !session || now.state === "ready" || hasNews(session, run, now) ? await readSession(id) : session;
       if (mine !== turn) return;
       if (!session) {
         text = textOf(read);
@@ -196,6 +196,8 @@ export function startQuick(refresh) {
 
     const wanted = stepLines(run);
     if (text) wanted.unshift({ key: "person", state: "person", name: "", text });
+    wanted.unshift(...earlierLines(session));
+    wanted.push(...newestChanges(session).map((line) => ({ ...line, key: `change-${line.key}`, name: "" })));
     const ending = endingOf(run, session?.plan);
     if (ending) wanted.push({ key: "ending", state: "ending", name: "", text: ending });
 
@@ -207,15 +209,18 @@ export function startQuick(refresh) {
     }
     const news = [];
     for (const line of wanted) {
-      const said = `${spoken[line.state] ?? ""}${line.name ? `${line.name}: ` : ""}${line.text}`;
+      const said = line.card ? JSON.stringify(line.card) : `${spoken[line.state] ?? ""}${line.name ? `${line.name}: ` : ""}${line.text}`;
       const old = lines.get(line.key);
       if (old?.said === said && old.state === line.state) continue;
       const item = old?.item ?? document.createElement("li");
       fill(item, line);
       if (!old) $("quick-lines").append(item);
       lines.set(line.key, { item, said, state: line.state });
-      if (line.state !== "person") news.push(said);
+      if (line.state !== "person" && !line.quiet) news.push(said);
     }
+    // A new line stands at the end. The order is only wrong when what came before is read later, or a step begins after the changes.
+    const items = wanted.map(({ key }) => lines.get(key).item);
+    if (items.some((item, i) => $("quick-lines").children[i] !== item)) $("quick-lines").replaceChildren(...items);
     if (news.length && !fresh) $("quick-news").textContent = news.join(" ");
     if (wanted.length) fresh = false;
 
@@ -234,8 +239,12 @@ export function startQuick(refresh) {
     if (follow) box.scrollTop = box.scrollHeight;
   }
 
-  function fill(item, { state, name, text: content }) {
+  function fill(item, { state, name, text: content, card }) {
     item.className = `quick-${state}`;
+    if (card) {
+      item.replaceChildren(drawEarlier(card));
+      return;
+    }
     if (!(state in marks)) {
       item.textContent = content;
       return;

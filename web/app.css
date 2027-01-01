@@ -1185,7 +1185,8 @@ body:has(#quick:not([hidden])) > main {
   list-style: none;
 }
 
-#roadmap {
+#roadmap,
+.earlier-card {
   max-width: 48rem;
   margin: 0.5rem auto;
   padding: 1rem;
@@ -1193,30 +1194,37 @@ body:has(#quick:not([hidden])) > main {
   border-radius: 0.75rem;
 }
 
-#roadmap p {
+#roadmap p,
+.earlier-card p {
   margin: 0.5rem 0;
 }
 
-#roadmap p:empty {
+#roadmap p:empty,
+.earlier-card p:empty {
   margin: 0;
 }
 
-#roadmap h5 {
+#roadmap h5,
+.earlier-card h5 {
   margin: 0.75rem 0 0;
   font-size: 1rem;
 }
 
 #roadmap ol,
-#roadmap ul {
+#roadmap ul,
+.earlier-card ol,
+.earlier-card ul {
   margin: 0.25rem 0;
   padding-left: 1.5rem;
 }
 
-#roadmap small {
+#roadmap small,
+.earlier-card small {
   color: var(--quiet);
 }
 
-#roadmap-view > section {
+#roadmap-view > section,
+.earlier-card > section {
   padding-bottom: 0.5rem;
 }
 
@@ -1273,6 +1281,26 @@ body:has(#quick:not([hidden])) > main {
   padding: 0.5rem 1rem;
   border-radius: 1.25rem;
   background: var(--side);
+  white-space: pre-wrap;
+}
+
+/* An earlier card is quiet, because nothing can be done with it. */
+.earlier-card {
+  color: var(--quiet);
+}
+
+.earlier-card h3 {
+  margin: 0;
+}
+
+.earlier-card button {
+  border-style: dashed;
+  color: var(--quiet);
+  cursor: not-allowed;
+}
+
+#quick-lines .quick-change {
+  padding-left: 1.25rem;
   white-space: pre-wrap;
 }
 

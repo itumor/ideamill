@@ -35,12 +35,17 @@ Each entry in `changes` has these fields:
 - `key`: the key of the ticket in `plan` that the entry is about. Each ticket has at most one entry.
 - `drops`: items of `brief.in_scope`, word for word, that the person does not want any more. "We do not need export
   now" drops the item about export: name it in the entry that takes the ticket out, and see that no other ticket covers
-  it. Otherwise the list is empty. Every item that is not dropped stays covered by a ticket.
+  it. Otherwise the list is empty. Every item that is not dropped stays covered by a ticket. An item that does not stand in
+  `brief.in_scope` any more has left the scope already: do not drop it again.
 - `quote`: the words of `instruction`, copied exactly, that name this ticket. Empty if it is not named.
 
 A ticket in `hand_edited` stays as it is, unless the instruction names it. Then `quote` must hold those words, and at
 least one of them must be a word of its key or its title. Without such words, return no entry for this ticket, not even
 if it would fit the rest better.
+
+`brief` can know the instruction already, and then `plan` is behind it. Bring the tickets that the instruction concerns to what
+`brief` says now: take out what left the scope, and cover an item of `brief.in_scope` that no ticket covers yet by a new or a
+changed ticket.
 
 If the person wants something that no item of `brief.in_scope` names, leave `covers` of that ticket empty: never invent
 an item. Keep the entries in `open` and the items of `build` that start with "Assumption: ", unless the instruction

@@ -5,7 +5,7 @@ import { begunText, contentsOf, nameFrom, nameProblem, unfinishedOf, wantedOf } 
 import { make } from "./planchanges.mjs";
 import { isAtEnd } from "./quick.mjs";
 import { repoIn } from "./repo.mjs";
-import { assumptionsOf, buttonText, canHaveNewRepo, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
+import { assumptionsOf, buttonText, canHaveNewRepo, earlierCardOf, issuesText, leftAlone, markOf, openPointsOf, readyText, roadmapOf, stateText, surpriseOf, targetText } from "./roadmap.mjs";
 import { approvePlan, chooseDouble, createRepo, publishPlan, readNewRepo, readOpenSpec, readReadiness, readRepo, readSession } from "./sessions.mjs";
 
 const lookEvery = 2000; // milliseconds between two looks at how many issues exist
@@ -29,6 +29,83 @@ function setLink(link, address) {
   link.setAttribute("href", address);
   link.setAttribute("target", "_blank");
   link.setAttribute("rel", "noopener noreferrer");
+}
+
+// viewOf returns the parts of a card that belong to the plan and the brief. withMark(element, {key, title}) names an epic or a
+// ticket in element. With ids only the present card gets them, because an id stands once in a page.
+function viewOf(brief, { plan, waves, scores }, withMark, ids) {
+  const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
+  const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
+    const part = make("section");
+    part.append(make("h4", title ? `Milestone: ${title}` : "Without a milestone"));
+    if (goal) part.append(make("p", goal));
+    for (const epic of epics) {
+      const list = make("ol");
+      list.append(...epic.tickets.map((ticket) => {
+        const item = withMark(make("li"), ticket);
+        if (ready.get(ticket.key) === false) item.append(make("small", " not ready yet"));
+        return item;
+      }));
+      part.append(withMark(make("h5", "Epic: "), epic), list);
+    }
+    return part;
+  });
+
+  const assumptions = assumptionsOf(brief);
+  if (assumptions.length) {
+    const part = make("section");
+    const list = make("ul");
+    list.append(...assumptions.map(({ text, why }) => {
+      const item = make("li", text);
+      if (why) item.append(make("small", ` Why: ${why}`));
+      return item;
+    }));
+    if (ids) part.setAttribute("id", "roadmap-assumptions");
+    part.append(make("h4", "What Ideamill assumed"), list);
+    parts.push(part);
+  }
+  const points = openPointsOf(brief, plan);
+  if (points.length) {
+    const part = make("section");
+    const list = make("ul");
+    list.append(...points.map(({ text, tickets }) => {
+      const item = make("li", text);
+      if (tickets.length) item.append(make("small", ` In: ${tickets.join("; ")}`));
+      return item;
+    }));
+    if (ids) part.setAttribute("id", "roadmap-open");
+    part.append(
+      make("h4", "What only you can decide"),
+      make("p", "Such as money, law, personal data and access. A ticket with such a point is not ready to be built until you have decided. Its issue can be created all the same."),
+      list,
+    );
+    parts.push(part);
+  }
+  return parts;
+}
+
+// drawEarlier returns an earlier card as it was. Its button is off for good.
+export function drawEarlier(stored) {
+  const { session, brief, report, button: name } = earlierCardOf(stored);
+  const card = make("section", "", "earlier-card");
+  const withMark = (element, { key, title }) => {
+    element.append(title?.trim() || key);
+    const found = markOf(key, session);
+    if (!found) return element;
+    const link = make(found.address ? "a" : "span", found.text);
+    if (found.address) setLink(link, found.address);
+    element.append(" – ", link);
+    return element;
+  };
+  const button = make("button", name);
+  button.setAttribute("type", "button");
+  button.setAttribute("disabled", "");
+  card.setAttribute("aria-label", "Earlier card");
+  card.append(
+    make("h3", "Earlier roadmap"), make("p", readyText(report)), ...viewOf(brief, report, withMark, false),
+    make("p", "You wrote a message after this card, so it can no longer create anything."), button,
+  );
+  return card;
 }
 
 // startRoadmap returns the card for quickpage.mjs. reload(id) reads the chat again and calls show; announce gives a sentence to
@@ -276,12 +353,13 @@ export function startRoadmap({ reload, announce }) {
     const follow = card.hidden && isAtEnd(box);
     const busy = working !== "";
     write("roadmap-problem", state.problem || state.unread);
-    for (const id of ["roadmap-ready", "roadmap-view", "roadmap-target", "roadmap-files"]) $(id).hidden = !report;
+    for (const id of ["roadmap-ready", "roadmap-view", "roadmap-target", "roadmap-issues", "roadmap-files"]) $(id).hidden = !report;
     if (report) {
       drawView(session, report);
       drawMarks(session);
       write("roadmap-ready", readyText(report));
       write("roadmap-target", targetText(target));
+      write("roadmap-issues", issuesText(state));
     }
     const errors = (report?.problems ?? []).map(({ text }) => text);
     write("roadmap-blocked", !report ? "" : errors.length ? `Correct the plan under Details first: ${errors.join("; ")}.` : target.problem ?? "");
@@ -326,59 +404,13 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // drawView draws what belongs to the plan and the brief. While they stay the same it is left alone, and with it the focus.
-  function drawView({ id, brief }, { plan, waves, scores }) {
+  function drawView({ id, brief }, report) {
+    const { plan, waves, scores } = report;
     const now = JSON.stringify([id, brief, plan, waves, scores]);
     if (now === drawn) return;
     drawn = now;
     marks = new Map();
-    const ready = new Map((scores ?? []).map(({ key, result }) => [key, result === "ready"]));
-    const parts = roadmapOf(plan, waves).map(({ title, goal, epics }) => {
-      const part = make("section");
-      part.append(make("h4", title ? `Milestone: ${title}` : "Without a milestone"));
-      if (goal) part.append(make("p", goal));
-      for (const epic of epics) {
-        const list = make("ol");
-        list.append(...epic.tickets.map((ticket) => {
-          const item = withMark(make("li"), ticket);
-          if (ready.get(ticket.key) === false) item.append(make("small", " not ready yet"));
-          return item;
-        }));
-        part.append(withMark(make("h5", "Epic: "), epic), list);
-      }
-      return part;
-    });
-
-    const assumptions = assumptionsOf(brief);
-    if (assumptions.length) {
-      const part = make("section");
-      const list = make("ul");
-      list.append(...assumptions.map(({ text, why }) => {
-        const item = make("li", text);
-        if (why) item.append(make("small", ` Why: ${why}`));
-        return item;
-      }));
-      part.setAttribute("id", "roadmap-assumptions");
-      part.append(make("h4", "What Ideamill assumed"), list);
-      parts.push(part);
-    }
-    const points = openPointsOf(brief, plan);
-    if (points.length) {
-      const part = make("section");
-      const list = make("ul");
-      list.append(...points.map(({ text, tickets }) => {
-        const item = make("li", text);
-        if (tickets.length) item.append(make("small", ` In: ${tickets.join("; ")}`));
-        return item;
-      }));
-      part.setAttribute("id", "roadmap-open");
-      part.append(
-        make("h4", "What only you can decide"),
-        make("p", "Such as money, law, personal data and access. A ticket with such a point is not ready to be built until you have decided. Its issue can be created all the same."),
-        list,
-      );
-      parts.push(part);
-    }
-    $("roadmap-view").replaceChildren(...parts);
+    $("roadmap-view").replaceChildren(...viewOf(brief, report, withMark, true));
   }
 
   function withMark(element, { key, title }) {
