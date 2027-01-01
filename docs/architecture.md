@@ -70,7 +70,7 @@ the order in which they run:
 |---|---|---|
 | Interview | `interview` | `brief`, `statements`, `proposal`, `questions` |
 | Plan | `plan/make`, checked by `plan` and `readiness` | `plan` |
-| Open questions | `settle`, again after the improvement | `settled`, `small_choices`, changed tickets in `plan`, assumptions in `brief` |
+| Open questions | `settle`, again after the improvement | `settled`, `small_choices`, `answer_decisions`, changed tickets in `plan`, assumptions and decisions in `brief` |
 | Reading | `evidence` | `code`, `checks` |
 | Requirements | `requirements` | `specs` |
 | Design | `design` | `design` in `specs`, `design_code` |
@@ -258,8 +258,10 @@ the list and takes the press, and `web/decisions.mjs` draws it. It comes with `G
 - **"Only you can decide this"** has the questions about money, law, personal data and who may see or do something, and everything else that is for the person. They come first. `settle.ForPerson` has the words that
   make a question one of these, whatever the model says. Ideamill settles none of them by itself, in no mode and after no time.
 - **The assumptions** are those of `quality.CriticalAssumptions`, against which the gate has a reason. One that the code refutes is not among them, because nobody can say yes to it: it stands among the questions, and the
-  answer of the person takes its place in the brief.
-- **`settle.Plain`** takes out numbers such as S24 and R2 and keys of tickets. A number gives way to the words of what it stands for.
+  answer of the person takes its place in the brief as one decision, the one that `answer_decisions` tracks.
+- **`settle.Plain`** takes out numbers such as S24 and R2 and keys of tickets. A number gives way to the words of what it stands for. Only a number that the session gave counts, so F1 can be a key and E10 a fuel,
+  and a key that is also a word, such as `store`, counts behind "ticket" only in quotes. `settle.PlainAnswer` is for the texts of `recommendations`: these are plain already and stay word for word, except for
+  a key that can be nothing else, because the answer goes into the tickets as the person accepted it.
 - **The press** sends the list back as it is, with the hashes of the plan and the specification, to `POST .../quick/decisions`. If one entry or a hash is different from what the list is now, or if the run is not `ready`, the answer is
   409, nothing is stored, and the page reads the card again.
 - **Then** the list is stored in `accepted` together with a new run, in which `repo` and `interview` are done. Its step `plan` writes the answers into the tickets with `settle.Write`, with `by` `person` in
@@ -358,6 +360,7 @@ type Session struct {
 	CreatedRepos map[string]CreatedRepo `json:"created_repos"` // owner/name -> what Ideamill wrote into a repo that it created; never nil
 	Followed  map[string]string    `json:"followed"` // S40 -> S72, the decision that an assumption became; never nil
 	Accepted  map[string]Accepted  `json:"accepted"` // latest -> what the person accepted on the card for the newest run; never nil, and empty after a message
+	AnswerDecisions map[string]AnswerDecision `json:"answer_decisions"` // id of a question, as in settled -> the decision of the brief that the answer of a person became; never nil
 	SmallChoices map[string]string `json:"small_choices"` // id of a question, as in settled -> the text of the assumption that the small answer of Ideamill became; never nil
 }
 
@@ -391,6 +394,12 @@ type Settled struct {
 	Answer   string `json:"answer"`
 	By       string `json:"by"`     // person, ideamill
 	Reason   string `json:"reason"` // can be empty if a person answered
+}
+
+// AnswerDecision is the decision of the brief that an answer of a person became, see "Statements".
+type AnswerDecision struct {
+	Statement string `json:"statement"` // S7, its number
+	Used      string `json:"used"`      // the text with which the requirements were written last; empty before that
 }
 
 // Recommendation is the answer that the model recommends for an open question. It goes away when the question is not open any more.
@@ -901,6 +910,11 @@ Each entry of the brief has a number in `statements` that is never given to anyt
   missing or changed, unless `replaced` has an entry for it: `old`, `new` and `quote`. `quote` stands word for word in the new message
   of the person, and `new` is a text of the new brief, or empty for something that goes away. A statement that is reworded
   this way keeps its number and its `message`. Everything else may change freely; open points have their own rule, see "Modes".
+- **An answer under "Still to decide" counts like one in the interview.** `Session.DecideAnswer` makes a decision of an answer that a person gave, with an entry in
+  `quotes`, so every step that gets the statements gets it too. It has the answer word for word. The question stands before it if the answer alone says too little, such as
+  "Yes.", or if another decision has the same text. `answer_decisions` has its number by the id of the question. When the question is answered again, the decision keeps its
+  number and gets the new text. The interview can reword it or take it back like every other decision; the entry stays, so it does not come back. An answer of Ideamill
+  stays an assumption. Files without these entries get them when they are read, in the order of the ids and without a model, so reading twice gives the same.
 - **Older files** have no `statements`. They get them from the brief when they are read, with `message` -1.
 
 ## Models
@@ -1002,7 +1016,8 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
 
 - **What is collected.** The questions in `open` of the tickets, those that improving added to `questions`, and the open points that improving added to the
   brief. Improving is known by `asked` of the revisions. It also notes there what the interview had left open before, so an open point whose statement has a
-  message of the person is one of the interview. Texts that differ only in case, spaces and signs around words are one question with one `id`.
+  message of the person is one of the interview. A run collects with `CollectAll`, which also has what only the interview asked or left open, so that each question of the card gets
+  a recommendation; these are always for the person. Texts that differ only in case, spaces and signs around words are one question with one `id`.
 - **The model is asked once** for all of them that have no entry in `recommendations`, and only if there is one. It gets the brief, the plan, the messages of the person and the earlier answers, and of an open point that improving added also
   the title and the first recommendation from `point_notes`. It returns
   for each question whether it is `small` or for the `person`, the question in plain words, a recommended answer and the reason. A number such as R14 or a name such
@@ -1025,7 +1040,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   The reasons go back once.
 - **All or nothing.** If the answers cannot be written, the plan and the brief stay, no answer is stored, and the questions stay open.
 - **What is stored.** The question leaves the interview and the brief too, and `settled` has the answer and who gave it. One of Ideamill also becomes an assumption of the
-  brief with " Why: " and the reason. The specification moves with the plan, and the approval goes back.
+  brief with " Why: " and the reason. One of a person becomes a decision of the brief with a number, see [Statements](#statements). The specification moves with the plan, and the approval goes back.
 - **A small choice** is an answer that Ideamill gave by itself to a question that the model called small. `Close` notes the text of its assumption in `small_choices`, unless a word of
   `settle.ForPerson` stands in the question, the answer or the reason, or the interview had assumed the same in the same words. It can be changed, but it is not true or false, so the gate does not name it and it costs
   no points. `Session.SmallChoice` has the rule: the assumption still has that text, `settled` still has the answer with `by` `ideamill`, and `checks` has no entry for it. Any entry there means
@@ -1033,7 +1048,7 @@ One open question closes the gate for all tickets, so `settleStep` puts each one
   with "Correct" and without "Confirm". The prompt says that a question about what the code that exists does is for the person.
 - **Correcting.** An answer of the person to a question that Ideamill settled by itself replaces that answer. In each ticket that has the old answer word for word in `build` or
   `acceptance` the new one takes its place, and the words around it stay. Go refuses a rest of the old one and fewer tests; the wording of the tests in these tickets may change. If no
-  ticket has the old answer any more, the new one stands in at least one. `settled` then has the answer with `by` `person`, and the assumption leaves the brief and `small_choices`, because what the person decided is none.
+  ticket has the old answer any more, the new one stands in at least one. `settled` then has the answer with `by` `person`, and the assumption leaves the brief and `small_choices`, because what the person decided is a decision there.
   The same in the interview: when the person corrects a small choice there, its entries in `small_choices` and in `settled` go too, and the words of the person count. `Session.DropCorrectedChoices` takes as
   a correction only that the text left the brief, and that either `replaced` names it with a quote of the message, or the message has the whole answer, as "Correct" writes it, and the brief has a new confirmed entry.
   When the model only rewords the choice, leaves it out or makes a decision of it, `settled` keeps the answer, because the tickets still have it and the person can correct it there.
@@ -1128,7 +1143,7 @@ func WriteWithDetails(ctx context.Context, provider llm.Provider, sess *session.
 ```
 
 A step of its own after the plan. The model words the acceptance criteria as requirements with scenarios. It is asked once for each epic
-that has a criterion without a scenario or with only a plain one, and gets the tickets of the epic, these criteria, the statements with
+that has a criterion without a scenario or with only a plain one, or a requirement that a new answer can change, and gets the tickets of the epic, these criteria, the statements with
 their numbers, the evidence and the names and texts of the requirements that exist in the plan, all as data. If the repo has specifications, it also gets
 their requirements in `existing`, and says in `change` what happens to one of them.
 
@@ -1138,13 +1153,19 @@ their requirements in `existing`, and says in `change` what happens to one of th
 - **After the second answer** each requirement without a problem is used, and `plan.Complete` makes a plain one for every criterion that is
   left. `Write` returns a complete specification also with an error. The server stores it after an error of the model or at the time limit, and not if the call was
   cancelled.
-- **A second run** changes only criteria that are missing or plain. A requirement with the mark `edited` stays as it is, also with a plain
+- **A second run** changes only criteria that are missing or plain, and what a new answer changes, see below. A requirement with the mark `edited` stays as it is, also with a plain
   scenario, and the model is not asked for its criteria. All others keep their words and their number. The new requirement gets a
   new number from `plan.ReplaceSpec`, and the one of the plain requirement that it replaces is never given again.
+- **A new answer corrects requirements.** `Session.NewAnswers` returns the decisions in `answer_decisions` whose text is not `used` yet. While there is one, the model is
+  also asked about each epic with a requirement that no person edited, even if no criterion is open. These statements have `new_answer`, and the requirements that may change
+  have `correctable` and their scenarios. The list `corrected` of the answer has requirements by `id` that say something else than the answer, or that say the same
+  and do not name it. Go keeps the number, the epic and the kind, and checks the rest as for a new one. It also refuses one that a person edited, one of another epic, one that does not name a
+  new answer in `from`, and a lost or added criterion. An answer without the list is accepted. `specStep` notes the texts as `used` only if the model answered without an
+  error, so after a failure the next run asks again.
 - **Critical** is what the model calls so, and in any case a requirement of the kind `security` or `privacy`, or one that names the outcome or a
   confirmed decision in `from`.
 - **Sizes** of all tickets of the epic come with the same answer and stand in `sizes`. A size that is missing or unknown refuses nothing, and
-  the ticket keeps the one that it had. An epic without an open criterion is not asked, so its sizes stay.
+  the ticket keeps the one that it had. An epic without an open criterion keeps its sizes.
 - **Decisions without a requirement.** The same answer can have `no_requirement`: the number of a decision that is not about what the program does,
   and one sentence why. `WriteAll` returns these entries, and the server stores them in `no_requirement` of the session, also beside an equal specification.
   Go leaves out an entry for a statement of another kind, without a reason, or for a statement that a requirement names. An answer without the list is
@@ -2022,7 +2043,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/plan/changes` | `{plan_sha256, changes}`; applies the changes that the person took over, all or none, and returns the session. Like `PUT` it saves a plan with errors too. 404 without a plan, 409 if the plan has another hash or while the model works for this session, 422 if a change does not fit the plan |
 | `PUT /api/sessions/{id}/plan?plan_sha256=HASH` | the body is the whole plan as the person edited it; saves it, also with errors, and returns the session. 409 if the saved plan does not have that hash; without a hash it replaces every plan |
 | `GET /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, problems}`: the requirements of the present plan. `problems` is what `plan.CheckSpec` and `plan.CheckDesignEvidence` find; they do not block the approval. 404 without a plan or if the plan has no specification |
-| `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. If the person stops the step or the program ends, nothing is stored; closing the page does not end it. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
+| `POST /api/sessions/{id}/spec` | `{plan_sha256}`; lets the model word the criteria that have no requirement or only a plain one, and correct requirements that a new answer of the person contradicts, stores the specification and returns the same as `GET`. If the model fails or there is none, plain requirements are stored for the rest, and the answer is still 200, with a sentence in `failed`. If the person stops the step or the program ends, nothing is stored; closing the page does not end it. A changed specification takes the approval back. 400 without a plan hash, 404 without a plan, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `POST /api/sessions/{id}/design` | `{plan_sha256}`; lets the model write the technical design of the plan, stores it in the specification and returns the same as `GET /spec`. If the model fails twice or there is none, nothing is stored, and the answer is still 200, with a sentence in `failed`. A new design takes the approval back. 400 without a plan hash, 404 without a plan or without requirements, 409 if the plan has another hash, if the plan or the specification changed meanwhile, or while the model works for this session; these errors change nothing. See above |
 | `PUT /api/sessions/{id}/spec` | `{plan_sha256, spec_sha256, spec, taken_out}`; `spec_sha256` is the one that the page showed, empty if there was none. `taken_out` is optional: the number of a requirement that `spec` leaves out -> the reason. Completes the specification, sets the depth of its design, stores it, also with problems, and returns the same as `GET`. 400 without a plan hash or `spec`, if a number is too high, if a reason is blank, or if `taken_out` names a requirement that is not stored or that `spec` still has, 404 without a plan, 409 if the plan or the stored specification is another one |
 | `DELETE /api/sessions/{id}/no_requirement/{statement}` | no body; `statement` is a number such as `S4`. Says that this decision needs a requirement, although the model said that it is not about the program, and returns the session. The gap counts again, and the model cannot put the decision back into the list. The approval stays. 404 without the session or without an entry for that statement |

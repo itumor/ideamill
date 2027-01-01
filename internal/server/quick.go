@@ -15,6 +15,7 @@ import (
 	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
+	"github.com/itumor/ideamill/internal/settle"
 	"github.com/itumor/ideamill/internal/tracker/issue"
 )
 
@@ -531,7 +532,7 @@ func (s *Server) quickPlanOrAccepted(ctx context.Context, id string) (*session.S
 // quickSettle settles the open questions of sess as a part of another step. Its problem is no error of that step: the
 // questions stay open then, and the report says why. Only the end of ctx is an error. It notes in leave what is for the person.
 func (s *Server) quickSettle(ctx context.Context, sess *session.Session, leave map[string]bool) (*session.Session, settledReport, error) {
-	next, report, err := s.settleStep(ctx, sess.ID, nil, leave)
+	next, report, err := s.settleOpen(ctx, sess.ID, nil, leave, false, settle.CollectAll)
 	if ctx.Err() != nil {
 		return nil, settledReport{}, ctx.Err()
 	}

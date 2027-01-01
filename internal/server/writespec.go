@@ -66,6 +66,7 @@ func (s *Server) writeRequirements(w http.ResponseWriter, r *http.Request) {
 // specStep lets the model word the criteria that have no requirement or only a plain one, for the plan with that hash. If
 // the model fails or is too slow, what it did not word is stored as plain requirements, and failure says why; err is nil
 // then. The decisions that need no requirement and the careful details are stored in the same write.
+// The same write notes which answers of the person the model got, if it did not fail.
 // If caller is over, nothing is stored. The model works outside of the lock of the Store, so a plan or a
 // specification that a person saved meanwhile wins. The caller holds the lock of startRound.
 func (s *Server) specStep(caller context.Context, id, hash string) (sess *session.Session, failure, err error) {
@@ -82,7 +83,7 @@ func (s *Server) specStep(caller context.Context, id, hash string) (sess *sessio
 
 	ctx, cancel := s.stepContext(caller, writeSpecTimeout)
 	defer cancel()
-	before := specHash(sess)
+	before, answers := specHash(sess), sess.NewAnswers()
 	spec, without, details, failure := requirements.WriteWithDetails(ctx, s.provider, sess) // spec is complete also after a failure
 	if err := s.life.Err(); err != nil {                                                    // caller ends with the program too, but it can be a moment later
 		return nil, nil, err
@@ -102,6 +103,9 @@ func (s *Server) specStep(caller context.Context, id, hash string) (sess *sessio
 		}
 		v.NoteNoRequirement(without) // also beside an equal specification
 		v.NoteDetails(details)
+		if failure == nil { // otherwise the next writing asks about them again
+			v.UseAnswers(answers)
+		}
 		return nil
 	})
 	if err != nil {

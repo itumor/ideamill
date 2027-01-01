@@ -67,7 +67,8 @@ func Write(ctx context.Context, provider llm.Provider, sess *session.Session, an
 
 // Close takes the answered questions, with all that ask the same, out of the interview and the brief of v, and notes the answers in settled. One of
 // Ideamill also becomes an assumption of the brief, and leaves it when the person corrects it. SmallChoices notes the small
-// ones. The plan is not touched.
+// ones. One of the person becomes a decision of the brief with a number, which it keeps when the question is answered again.
+// The plan is not touched.
 func Close(v *session.Session, answers []Answer) {
 	// The interview can have assumed the same in the same words, and then it stays an assumption. That shows only before the
 	// old answer to the same question leaves the brief.
@@ -84,16 +85,21 @@ func Close(v *session.Session, answers []Answer) {
 	for _, a := range answers {
 		v.Settled[a.ID] = a.Settled
 		delete(v.SmallChoices, a.ID)
-		if a.By != session.ByIdeamill {
+		if a.By == session.ByIdeamill {
+			text := assumption(a.Settled)
+			if !v.Brief.States(session.KindAssumption, text) {
+				v.Brief.Assumptions = append(v.Brief.Assumptions, text)
+			}
+			if a.Choice && !assumed(text) && !isForPerson(a) {
+				v.SmallChoices[a.ID] = text
+			}
 			continue
 		}
-		text := assumption(a.Settled)
-		if !v.Brief.States(session.KindAssumption, text) {
-			v.Brief.Assumptions = append(v.Brief.Assumptions, text)
+		same := []string{}
+		for _, text := range a.same {
+			same = append(same, idOf(text))
 		}
-		if a.Choice && !assumed(text) && !isForPerson(a) {
-			v.SmallChoices[a.ID] = text
-		}
+		v.DecideAnswer(a.ID, same...)
 	}
 }
 

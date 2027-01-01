@@ -91,16 +91,16 @@ func decisionsOf(v *session.Session) decisionsView {
 			asked[id] = true
 		}
 		r, known := v.Recommendations[one.ID]
-		next := decision{ID: one.ID, Title: settle.Plain(v, one.Title()), Question: one.Text, OnlyYou: one.Person || settle.ForPerson(one.Text)}
+		next := decision{ID: one.ID, Title: settle.Plain(v, one.Title()), Question: settle.Plain(v, one.Text), OnlyYou: one.Person || settle.ForPerson(one.Text)}
 		switch {
 		case known:
 			next.Title = "" // the question in plain words names what it is about
-			next.Question, next.Answer, next.Reason = r.Question, r.Answer, r.Reason
+			// The model said them in plain words already.
+			next.Question, next.Answer, next.Reason = settle.PlainAnswer(v, r.Question), settle.PlainAnswer(v, r.Answer), settle.PlainAnswer(v, r.Reason)
 			next.OnlyYou = entryOf(v, one).For == forPerson
 		case len(about) == 0: // what came with such a question is no answer that can stand in a ticket
-			next.Answer = one.Recommended()
+			next.Answer = settle.PlainAnswer(v, one.Recommended())
 		}
-		next.Question, next.Answer, next.Reason = settle.Plain(v, next.Question), settle.Plain(v, next.Answer), settle.Plain(v, next.Reason)
 		view.Questions = append(view.Questions, next)
 	}
 	for _, one := range quality.CriticalAssumptions(v) {
@@ -263,7 +263,7 @@ func (s *Server) acceptStep(caller context.Context, id string) (*session.Session
 		}
 		if len(answers) > 0 {
 			for _, one := range answers {
-				replaceRefuted(v, refutedIn(v, one.Open), one.Settled)
+				dropRefuted(v, refutedIn(v, one.Open))
 			}
 			setPlan(v, next)
 			settle.Close(v, answers)
@@ -290,21 +290,15 @@ func (s *Server) acceptStep(caller context.Context, id string) (*session.Session
 	})
 }
 
-// replaceRefuted puts the answer of the person among the decisions in place of the assumptions that the code refutes. Otherwise
-// these would stay in the brief, and with them the reason against the specification.
-func replaceRefuted(v *session.Session, ids []string, answer session.Settled) {
+// dropRefuted takes the assumptions that the code refutes out of the brief, because the person answered what counts in their place.
+// Otherwise these would stay there, and with them the reason against the specification. settle.Close makes the decision of the
+// answer, so that there is one, which changes when the person corrects the answer.
+func dropRefuted(v *session.Session, ids []string) {
 	for _, id := range ids {
 		st := v.Statements[id]
 		if st.Kind != session.KindAssumption || st.Gone {
 			continue
 		}
 		v.Brief.Assumptions = slices.DeleteFunc(v.Brief.Assumptions, func(text string) bool { return session.SameText(text, st.Text) })
-		if !v.Brief.States(session.KindDecision, answer.Answer) {
-			v.Brief.Decisions = append(v.Brief.Decisions, session.Decision{What: answer.Answer, Why: answer.Reason})
-			if v.Quotes == nil {
-				v.Quotes = map[string]session.Quote{}
-			}
-			v.Quotes[answer.Answer] = session.Quote{Said: answer.Answer}
-		}
 	}
 }

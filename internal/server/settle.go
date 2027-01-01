@@ -72,7 +72,7 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer step.end()
 	extendDeadlines(w, settleTimeout+10*time.Second)
-	sess, report, err := s.settleOpen(step.ctx, id, in.Answers, nil, in.Again)
+	sess, report, err := s.settleOpen(step.ctx, id, in.Answers, nil, in.Again, settle.Collect)
 	if err != nil {
 		step.fail(w, err)
 		return
@@ -92,11 +92,12 @@ func (s *Server) settleQuestions(w http.ResponseWriter, r *http.Request) {
 // leave has the ids of questions that the model left to the person before: they stay open and it is not asked again. The model
 // works outside of the lock of the Store, so a plan that a person saved meanwhile wins. The caller holds the lock of startRound.
 func (s *Server) settleStep(caller context.Context, id string, given []questionEntry, leave map[string]bool) (*session.Session, settledReport, error) {
-	return s.settleOpen(caller, id, given, leave, false)
+	return s.settleOpen(caller, id, given, leave, false, settle.Collect)
 }
 
 // settleOpen is settleStep. With again the model is asked for all open questions, and its answers replace the stored ones.
-func (s *Server) settleOpen(caller context.Context, id string, given []questionEntry, leave map[string]bool, again bool) (*session.Session, settledReport, error) {
+// collect says which questions it is about: settle.Collect, or settle.CollectAll for a run, whose card shows all of them.
+func (s *Server) settleOpen(caller context.Context, id string, given []questionEntry, leave map[string]bool, again bool, collect func(*session.Session) []settle.Open) (*session.Session, settledReport, error) {
 	fail := func(err error) (*session.Session, settledReport, error) { return nil, settledReport{}, err }
 	store, sess, err := s.openSession(id)
 	if err != nil {
@@ -105,7 +106,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 	if sess.Plan == nil {
 		return fail(errNoPlan)
 	}
-	open := settle.Collect(sess)
+	open := collect(sess)
 	answers := []settle.Answer{}
 	ask := []settle.Open{}
 	if len(given) > 0 {
@@ -154,7 +155,7 @@ func (s *Server) settleOpen(caller context.Context, id string, given []questionE
 		if changed != nil {
 			return fail(changed)
 		}
-		open = settle.Collect(sess)
+		open = collect(sess)
 	}
 
 	// From here on questions that ask the same are one.

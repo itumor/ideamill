@@ -358,6 +358,70 @@ func TestDecisionsRefutedAssumption(t *testing.T) {
 	}
 }
 
+// The answer in place of a refuted assumption is one decision, which changes when the person corrects the answer.
+func TestDecisionsRefutedAssumptionBecomesOneDecision(t *testing.T) {
+	hushLog(t)
+	s := gatedServer(t, "")
+	id := toDecide(t, s)
+	const onePage = "The list shows all plants on one page."
+	asked, old := "", ""
+	change(t, s, id, func(v *session.Session) {
+		old = statementOf(t, *v, session.KindAssumption, likesPages).ID
+		proof := []session.Proof{{File: "list.go", Line: 7, Says: "The list has one page"}}
+		storeChecks(v, map[string]session.Check{old: {State: session.CheckRefuted, Evidence: proof}})
+		for _, risk := range v.Brief.Risks {
+			if strings.HasPrefix(risk, checkPoint) {
+				text := strings.TrimPrefix(risk, session.OpenPointMark)
+				asked = session.QuestionID(text)
+				v.Recommendations[asked] = session.Recommendation{Text: text, Question: "How many pages has the list?", Answer: onePage, Reason: "The code has one page.", For: forPerson}
+			}
+		}
+	})
+	if asked == "" {
+		t.Fatal("nothing asks about the refuted assumption")
+	}
+	shown := card(t, s, id)
+	if !slices.ContainsFunc(shown.Questions, func(one decision) bool { return one.ID == asked && one.Answer == onePage }) {
+		t.Fatalf("the card shows %+v", shown.Questions)
+	}
+	p := *read(t, s, id).Plan
+	first, second := writesInto(p, p.Tickets[0].Key, sortName, onlyTeam, onePage), writesInto(p, p.Tickets[1].Key, onlyTeam)
+	scripted(s, changesAnswer(t, first, second)) // the run breaks after the plan, which is enough here
+	answer[session.Quick](t, accept(t, s, id, shown), http.StatusAccepted)
+	ended(t, s, id)
+
+	about := func(v session.Session) []string {
+		found := []string{}
+		for _, d := range v.Brief.Decisions {
+			if strings.Contains(d.What, "page.") && !strings.Contains(d.What, onlyTeam) {
+				found = append(found, d.What)
+			}
+		}
+		return found
+	}
+	v := read(t, s, id)
+	if got := about(v); !slices.Equal(got, []string{onePage}) {
+		t.Errorf("the decisions are %q", got)
+	}
+	if st := v.Statements[v.AnswerDecisions[asked].Statement]; st.Text != onePage || v.Quotes[onePage].Said != onePage {
+		t.Errorf("the decision of the answer is %+v, quotes %+v", st, v.Quotes)
+	}
+	if len(v.Brief.Assumptions) != 0 || !v.Statements[old].Gone || len(v.Brief.OpenPoints()) != 0 {
+		t.Errorf("the brief is %+v", v.Brief)
+	}
+
+	const tenPlants = "The list shows ten plants on each page."
+	change(t, s, id, func(v *session.Session) {
+		settled := v.Settled[asked]
+		settled.Answer = tenPlants
+		v.Settled[asked] = settled
+		v.DecideAnswer(asked)
+	})
+	if got := about(read(t, s, id)); !slices.Equal(got, []string{tenPlants}) {
+		t.Errorf("after the correction the decisions are %q", got)
+	}
+}
+
 // Without a decision the same route only improves the specification.
 func TestDecisionsImproveAgain(t *testing.T) {
 	hushLog(t)
@@ -375,6 +439,36 @@ func TestDecisionsImproveAgain(t *testing.T) {
 	}
 	if _, ok := v.PresentReview(); !ok || lastQuickText(&v) != improveText {
 		t.Errorf("no review, or the chat shows %q", lastQuickText(&v))
+	}
+}
+
+// What only the brief leaves open gets a recommendation in a run too, so that the button can settle it.
+func TestDecisionsRecommendOpenPointsOfTheBrief(t *testing.T) {
+	hushLog(t)
+	s := gatedServer(t, "")
+	id, _ := complete(t, s)
+	const legal, yes, why = "Is it legal?", "The page shows only plants that anybody may grow.", "Then no law is touched."
+	change(t, s, id, func(v *session.Session) {
+		v.Repo = ""
+		v.Brief.Risks = []string{session.OpenPointMark + legal}
+	})
+	runIs(t, s, id, session.QuickReady)
+	shown := card(t, s, id)
+	if len(shown.Questions) != 1 || shown.Questions[0].Answer != "" {
+		t.Fatalf("the card shows %+v", shown.Questions)
+	}
+	model := scripted(s, advise(t, advice{1, "small", legal, yes, why}), designWithoutCode(t), flaws(t, 0))
+	answer[session.Quick](t, accept(t, s, id, shown), http.StatusAccepted)
+	wantReady(t, ended(t, s, id))
+	if _, left := model.used(); left != 0 {
+		t.Errorf("%d answers left", left)
+	}
+	got := card(t, s, id).Questions
+	if len(got) != 1 || got[0].Answer != yes || got[0].Reason != why || !got[0].OnlyYou {
+		t.Errorf("the card shows %+v", got)
+	}
+	if v := read(t, s, id); len(v.Settled) != 0 || len(v.Brief.OpenPoints()) != 1 {
+		t.Errorf("Ideamill settled it by itself: %+v", v.Settled)
 	}
 }
 

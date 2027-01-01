@@ -69,6 +69,7 @@ type statement struct {
 	Text      string `json:"text"`
 	Confirmed bool   `json:"confirmed"`
 	Needs     bool   `json:"needs_requirement,omitempty"` // a person said that this decision needs a requirement
+	New       bool   `json:"new_answer,omitempty"`        // a person gave this answer after the requirements were written
 }
 
 // existing is what the model sees of a requirement that stays.
@@ -79,6 +80,12 @@ type existing struct {
 	Text     string `json:"text"`
 	NoSource bool   `json:"no_source,omitempty"` // it names no statement and is no careful detail yet
 	NoDetail bool   `json:"no_detail,omitempty"` // a person said that nobody needs it
+
+	// The rest is there only for a requirement that a new answer may change, see isCorrectable.
+	Correctable bool            `json:"correctable,omitempty"`
+	Critical    bool            `json:"critical,omitempty"`
+	From        []int           `json:"from,omitempty"`
+	Scenarios   []plan.Scenario `json:"scenarios,omitempty"`
 }
 
 // answer has requirements without numbers: a number in it does not count.
@@ -90,9 +97,10 @@ type answer struct {
 // stay raw, because none of them refuses an answer.
 type sizedAnswer struct {
 	answer
-	Sizes         json.RawMessage `json:"sizes"`
-	NoRequirement json.RawMessage `json:"no_requirement"`
-	Details       json.RawMessage `json:"details"`
+	Sizes         json.RawMessage    `json:"sizes"`
+	NoRequirement json.RawMessage    `json:"no_requirement"`
+	Details       json.RawMessage    `json:"details"`
+	Corrected     []plan.Requirement `json:"corrected"` // can be missing; unlike the others it refuses an answer
 }
 
 // sizesOf returns the sizes of these tickets, without what is no size and without other tickets.
@@ -120,6 +128,8 @@ func (r *refusal) Error() string { return strings.Join(r.reasons, "\n") }
 // Write returns the specification of the present plan of the session. It asks the model once for each epic that has a
 // criterion without a scenario or with only a plain one. All other requirements keep their words and their numbers, and
 // so does one that a person edited, also with a plain scenario.
+// A new answer of the person, see session.NewAnswers, can correct the others too, but not one that a person edited. The model is
+// then asked also for an epic without such a criterion.
 // What the model does not word in two answers gets a plain requirement. The same answers give the sizes of the tickets.
 //
 // The specification is complete also when there is an error, which says what the model failed to do. Write changes
@@ -144,7 +154,7 @@ func WriteWithDetails(ctx context.Context, provider llm.Provider, sess *session.
 	}
 	p, old := *sess.Plan, sess.Specs[plan.Hash(*sess.Plan)]
 	w := writer{
-		plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess), without: map[int]string{},
+		plan: p, old: old, spec: old, statements: statementsOf(sess), existing: specsOf(sess), without: map[int]string{}, answers: sess.NewAnswers(),
 		sess: sess, details: map[wording]session.Detail{}, detailsByID: map[string]session.Detail{},
 	}
 	evidence := evidenceOf(sess)
@@ -153,7 +163,7 @@ func WriteWithDetails(ctx context.Context, provider llm.Provider, sess *session.
 	seen := map[string]bool{}
 	for _, epic := range p.Epics {
 		open := w.open(epic.Key)
-		if seen[epic.Key] || len(open) == 0 {
+		if seen[epic.Key] || len(open) == 0 && !w.hasCorrectable(epic.Key) {
 			continue
 		}
 		seen[epic.Key] = true
@@ -188,6 +198,7 @@ type writer struct {
 	spec       plan.Spec // the same with the new requirements, which have no numbers yet
 	statements []statement
 	existing   []session.Capability // what the repo has already
+	answers    []session.Statement  // of the person, which the requirements were not written with yet
 	without    map[int]string       // number of a statement -> why it needs no requirement, as the model says
 
 	sess        *session.Session
@@ -218,7 +229,7 @@ func (w *writer) open(epic string) []plan.Criterion {
 	return open
 }
 
-// askFor adds the requirements for the open criteria of one epic. An answer with a problem goes back once. Of the last
+// askFor adds the requirements for the open criteria of one epic and corrects those that a new answer changes. An answer with a problem goes back once. Of the last
 // answer the requirements without a problem are used, so the others are missing and get a plain one later.
 func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Epic, open []plan.Criterion, evidence []session.Evidence) error {
 	base := without(w.spec, open)
@@ -234,10 +245,10 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	careful := w.sess.CarefulDetails(w.old)
 	for _, r := range base.Requirements {
 		_, isDetail := careful[r.ID]
-		q.Requirements = append(q.Requirements, existing{
+		q.Requirements = append(q.Requirements, w.show(existing{
 			ID: r.ID, Epic: r.Epic, Name: r.Name, Text: r.Text,
 			NoSource: len(r.From) == 0 && !isDetail && r.ID != "", NoDetail: w.sess.RefusedDetail(r),
-		})
+		}, r, epic.Key))
 	}
 	system, form := rules, schema
 	if q.Existing = w.offer(epic, q.Tickets, base); len(q.Existing) > 0 {
@@ -254,12 +265,25 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	var sizes map[string]string
 	var reasons map[int]string
 	var details []GivenDetail
-	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(askingForDetails(askingForNoRequirement(form)))}
+	var fixes []correction
+	form = askingForDetails(askingForNoRequirement(form))
+	if len(w.answers) > 0 {
+		form = askingForCorrections(form)
+	}
+	request := llm.Request{System: system, Prompt: prompt.String(), Schema: json.RawMessage(form)}
 	_, err := llm.Ask(ctx, provider, request, func(a sizedAnswer) error {
-		sizes, reasons, details = a.sizesOf(q.Tickets), a.reasons(), ReadDetails(a.Details)
+		reasons, details = a.reasons(), ReadDetails(a.Details)
+		if len(open) > 0 { // otherwise the epic is asked only because of an answer, and its sizes stay
+			sizes = a.sizesOf(q.Tickets)
+		}
 		last = w.tidy(a.Requirements, epic.Key)
-		return w.check(base, last, epic.Key, open)
+		var refused []string
+		fixes, refused = w.corrections(a.Corrected, base, epic.Key)
+		usable, more := w.usableCorrections(base, fixes)
+		return w.check(corrected(base, usable), last, open, append(refused, more...))
 	})
+	usable, _ := w.usableCorrections(base, fixes)
+	w.spec = corrected(w.spec, usable)
 	w.spec = w.withUsable(last, open)
 	maps.Copy(w.without, reasons)
 	w.note(details, last)
@@ -278,11 +302,10 @@ func (w *writer) askFor(ctx context.Context, provider llm.Provider, epic plan.Ep
 	return err
 }
 
-// check returns every reason at once, because the model gets only one more try. Problems of requirements that were
+// check returns every reason at once, after those that are known already, because the model gets only one more try. Problems of requirements that were
 // there before are no reason: the model cannot correct them.
-func (w *writer) check(base plan.Spec, added []plan.Requirement, epic string, open []plan.Criterion) error {
+func (w *writer) check(base plan.Spec, added []plan.Requirement, open []plan.Criterion, reasons []string) error {
 	found, others := w.problems(base, added, open)
-	reasons := []string{}
 	for i, r := range added {
 		for _, text := range found[i] {
 			reasons = append(reasons, fmt.Sprintf("requirement %d (%q): %s", i+1, r.Name, text))
@@ -463,10 +486,11 @@ func without(spec plan.Spec, criteria []plan.Criterion) plan.Spec {
 
 // statementsOf returns what is settled now, by number. What is gone counts no more.
 func statementsOf(sess *session.Session) []statement {
-	list := []statement{}
+	list, answers := []statement{}, sess.NewAnswers()
 	for id, s := range sess.Statements {
 		if n, err := strconv.Atoi(strings.TrimPrefix(id, "S")); err == nil && !s.Gone {
-			list = append(list, statement{n, s.Kind, s.Text, s.Confirmed, sess.NeedsRequirement(id)})
+			isNew := slices.ContainsFunc(answers, func(a session.Statement) bool { return a.ID == id })
+			list = append(list, statement{n, s.Kind, s.Text, s.Confirmed, sess.NeedsRequirement(id), isNew})
 		}
 	}
 	slices.SortFunc(list, func(a, b statement) int { return a.Number - b.Number })
