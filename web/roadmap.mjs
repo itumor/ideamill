@@ -2,7 +2,7 @@
 // Nothing here touches the page or the server.
 import { withoutStars } from "./bold.mjs";
 import { leftOutOf } from "./doubles.mjs";
-import { plainWords, pointTitle, wordsIn as same } from "./interview.mjs";
+import { plainWords, pointTitle, splitAssumptions, wordsIn as same } from "./interview.mjs";
 import { fullName, nameProblem } from "./newrepo.mjs";
 import { issueAddress, issueName, nameOf, trackerOf } from "./plan.mjs";
 import { progressOf, readersOf } from "./publish.mjs";
@@ -46,11 +46,17 @@ export function readyText({ plan, scores }, missing = null) {
   return `${ready} of ${count(listsOf(plan).tickets.length, "ticket is", "tickets are")} ready to be built.`;
 }
 
-// assumptionsOf returns {text, why} for each assumption of the brief. why is "" if none is known.
-export const assumptionsOf = (brief) => filled(brief?.assumptions).map((assumption) => {
+const withReason = (assumption) => {
   const [text, ...why] = assumption.split(whyMark);
   return { text: plainWords(text), why: why.join(whyMark) };
-});
+};
+
+// assumptionsOf returns {text, why} for each assumption of the brief that is no small choice. why is "" if none is known.
+// choices is what smallChoices of interview.mjs returns.
+export const assumptionsOf = (brief, choices = []) => filled(splitAssumptions(brief?.assumptions, choices).assumed).map(withReason);
+
+// choicesOf returns the same for what Ideamill chose for small questions.
+export const choicesOf = (brief, choices = []) => filled(splitAssumptions(brief?.assumptions, choices).chosen).map(withReason);
 
 // openPointsOf returns {text, title, tickets} for each point that only a person decides: those of the brief, and the questions that
 // stayed open in tickets. tickets has the names of the tickets with it. groups is same_questions of the session: the questions

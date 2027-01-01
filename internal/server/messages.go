@@ -173,8 +173,10 @@ func (s *Server) interviewRound(caller context.Context, id, text string) (*sessi
 		message := len(v.Messages) // the index of what the person said
 		v.Messages = append(v.Messages, result.Messages...)
 		v.Questions = result.Questions
+		old := v.Brief
 		v.Brief = result.Brief
 		v.NumberStatements(message, result.Replaced)
+		v.DropCorrectedChoices(old, text, result.Replaced)
 		v.Quotes = result.Quotes
 		v.Proposal = result.Proposal
 		storeFacts(v, before, result.Facts)
