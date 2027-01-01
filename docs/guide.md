@@ -3,7 +3,92 @@
 This page is for somebody who never saw Ideamill. It leads from the installation to tickets on GitHub, and on to
 [Proofmill](https://github.com/itumor/proofmill), which can build them.
 
-Only want to look? `go run ./cmd/ideamill demo` in a copy of the repo needs no model, no microphone and no GitHub. See [step 1](#1-install) for the copy.
+The fastest way is [Quick start](#quick-start): one sentence, one press of a button, and the issues are there. Do you want to decide more yourself? Then go [step by step](#step-by-step).
+
+Only want to look? `go run ./cmd/ideamill demo` in a copy of the repo needs no model, no microphone and no GitHub. Press **Step by step** there and open
+the prepared idea in the list. See [step 1](#1-install) for the copy.
+
+## Quick start
+
+Say in one sentence what you want. Ideamill makes a plan with tickets of it without asking anything, and with one press of a button the issues.
+
+### How to start it
+
+1. [Install](#1-install) Ideamill, choose a [model](#3-model), and set a [GitHub token](#4-github-token). Without the token you get the plan, but no issues.
+2. Start it, here with Claude Code as the model:
+
+   ```bash
+   ./ideamill serve
+   ```
+
+3. Open the address that it prints. Quick start is the first page, and you can type at once. Its own address is `#/quick`, and **Quick start** in the side bar of every other page leads to it.
+
+### From one sentence to the issues
+
+1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
+2. Press **Send** and watch the steps: **Repo** if you named one, **Brief**, **Plan**, **Code**, **Assumptions**, **Requirements**, **Design**, **Review** and **Improvement**. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
+3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
+   assumptions of the brief with the reason. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
+4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
+5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
+   apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
+6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
+   **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
+   If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
+7. Press the button, such as **Create 12 issues in owner/name**, or **Create the private repo owner/name and 12 issues in it**. That is your approval of exactly this plan and
+   its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
+   once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
+8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
+   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. If the specification is not good enough, none gets it and the card says why:
+   correct it under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
+9. Afterwards the card says what became of each ticket: it waits, is being built, is in review, merged or stuck. It looks when you open the chat and every 5 minutes while it is open.
+
+**Details** opens the same idea [step by step](#step-by-step), where you can change the plan before you press the button. If the plan changed after the card was drawn, nothing is created and you see the new card.
+
+Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
+typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
+epics and tickets there are, how many tickets are ready to be built, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
+
+The side bar has your earlier Quick starts, and you can go on in each of them. It also leads to the other pages: **Step by step**, **Backlog** and **Rules**.
+
+### What it decides itself
+
+- What your sentence leaves out, such as who uses it and what does not belong to it. Each assumption stands on the card with its reason.
+- The milestones, the epics, the tickets and their order.
+- Small questions that the plan leaves open, each with its reason.
+- The requirements, the technical design, and what it improves after its own review.
+
+### What it never does without you
+
+- It approves nothing and writes nothing to GitHub before you press the button in step 7.
+- It gives no ticket to Proofmill before you press the button in step 8.
+- It does not decide about money, law, personal data or access: such a point stays open and stands on the card.
+- It does not read the code of a private repo, unless you allowed that under **Details** before.
+- It merges nothing, closes no issue, and changes no issue that somebody edited.
+
+A spoken word never presses one of these buttons.
+
+### Where its limits are
+
+- It asks nothing, so it can understand you wrongly. Read the assumptions before you press the button. If much is unclear, go [step by step](#step-by-step): there it asks.
+- A plan is only as good as the model. A specification that is not good enough still gives issues, but none of them goes to Proofmill.
+- A run can take long, and at most two work at the same time.
+- After Ideamill was closed no run goes on by itself: press **Go on**. While the issues are created, leave the page open.
+- It creates a new repo only on GitHub, and only tickets on GitHub can go to Proofmill.
+- The demo has no answers for a new idea, so a Quick start fails there. Its prepared idea is under **Step by step**.
+
+### Change the plan in the chat
+
+Do you want something else? Write it in the same chat, such as "leave out the export". Ideamill brings the brief up to date, changes the plan and does the steps after it again.
+
+- The chat then names the tickets that are new, changed or removed, and what was not done with the reason. Below is a new card, which needs its own press of the button.
+- The earlier card stays above, but its button is off: it can no longer create anything.
+- A ticket that you edited by hand under **Details** changes only if your message names it. One thing leaves it all the same: an open point that your message settles.
+- If Ideamill advised against your idea, write why you want it all the same. Then it makes the plan.
+- If issues exist already, the card says before you press what happens to them. Missing ones are created. Those that exist get the new text, unless somebody edited, closed or deleted
+  them on GitHub. The issues of removed tickets stay open: close them yourself.
+
+## What you need
 
 | Step | You need | Without it |
 |---|---|---|
@@ -88,7 +173,7 @@ Set the variables in the same terminal, then start. This is the line for Claude 
 ./ideamill serve
 ```
 
-It prints `Ideamill is ready:` and an address, usually <http://127.0.0.1:8480>. Open that in the browser. Ctrl-C ends the program.
+It prints `Ideamill is ready:` and an address, usually <http://127.0.0.1:8480>. Open that in the browser: [Quick start](#quick-start) is the first page. Ctrl-C ends the program.
 
 What is missing says the doctor, in another terminal with the same variables and flags:
 
@@ -99,49 +184,9 @@ What is missing says the doctor, in another terminal with the same variables and
 It checks model, speech, GitHub and the data folder, and asks no paid question. Your sessions are in the folder `data` below the one in which you
 started; `--data` names another one. `./ideamill serve -h` shows all flags.
 
-## Quick start
+## Step by step
 
-Do you want a plan with tickets, and then the issues, without answering questions? Press **Quick start** in the navigation, or open `#/quick`.
-
-1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
-2. Watch the steps. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
-3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
-   assumptions of the brief with the reason. What only you can decide, such as money or access, stays open. On the page of the session both stand under **Still to decide**.
-4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
-5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
-   apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
-6. The card says to which repo the issues go and whether everybody can read it. Without a repo there are two ways: write one that exists into the field and press
-   **Use this repo**, or let Ideamill create a new one on GitHub. For a new one the card proposes a name and you as the owner. It is private and has no licence unless you choose otherwise.
-   If the token is missing, the card names the variable. **Download as OpenSpec files** works without one.
-7. Press the button, such as **Create 12 issues in owner/name**, or **Create the private repo owner/name and 12 issues in it**. That is your approval of exactly this plan and
-   its specification, and what the button names is created at once. If a repo with the new name exists already, nothing in it is changed: choose another name. Ideamill asks
-   once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
-8. Do you want the tickets built too? That is a second decision, and only for a repo on GitHub with [Proofmill](#proofmill). The card says how many tickets are ready and names each
-   other one with its reason. Press **Build with Proofmill**: only the ready tickets get the label `factory`. If the specification is not good enough, none gets it and the card says why:
-   correct it under **Details**. A ready ticket that needs one that is not ready is held back too, and the card says for which it waits.
-9. Afterwards the card says what became of each ticket: it waits, is being built, is in review, merged or stuck. It looks when you open the chat and every 5 minutes while it is open.
-
-Before you press the button in step 7 nothing is approved and nothing is written to GitHub, and before the one in step 8 no ticket is built. A spoken word never does either. **Details** opens the page of the session, where you can
-change the plan first. If the plan changed after the card was drawn, nothing is created and you see the new card.
-
-Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
-typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
-epics and tickets there are, how many tickets are ready to be built, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
-
-The side bar has your earlier Quick starts, and you can go on in each of them.
-
-### Change the plan in the chat
-
-Do you want something else? Write it in the same chat, such as "leave out the export". Ideamill brings the brief up to date, changes the plan and does the steps after it again.
-
-- The chat then names the tickets that are new, changed or removed, and what was not done with the reason. Below is a new card, which needs its own press of the button.
-- The earlier card stays above, but its button is off: it can no longer create anything.
-- A ticket that you edited by hand under **Details** changes only if your message names it. One thing leaves it all the same: an open point that your message settles.
-- If Ideamill advised against your idea, write why you want it all the same. Then it makes the plan.
-- If issues exist already, the card says before you press what happens to them. Missing ones are created. Those that exist get the new text, unless somebody edited, closed or deleted
-  them on GitHub. The issues of removed tickets stay open: close them yourself.
-
-## The first idea
+Here Ideamill asks, and you see and decide each step. From Quick start the side bar leads here, and **Details** opens the idea of a chat. The address is `#/`.
 
 1. Press **New idea**, give it a name, and choose how much Ideamill decides itself. "Guided" asks everything that matters.
 2. If there is a repo already, write `owner/name` under **Repo** and press **Read the repo**. Otherwise leave it empty.

@@ -6,6 +6,7 @@
   <title>Ideamill</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="app.css">
+  <script type="module" src="frontdoor.mjs"></script>
   <script type="module" src="app.mjs"></script>
   <script type="module" src="words.mjs"></script>
   <script type="module" src="voice.mjs"></script>
@@ -502,13 +503,16 @@
       <div id="quick-top">
         <button id="quick-toggle" type="button" aria-expanded="false" aria-controls="quick-side">Side bar</button>
         <h2 id="quick-title" tabindex="-1">Quick start</h2>
+        <a id="quick-other" href="#/">Step by step</a>
       </div>
       <aside id="quick-side" aria-label="Chats">
         <a id="quick-new" href="#/quick">New chat</a>
+        <a id="quick-all" href="#/">Step by step</a>
+        <a id="quick-backlog" href="#/backlog">Backlog</a>
+        <a id="quick-rules" href="#/rules">Rules</a>
         <h3 id="quick-chats-title">Earlier Quick starts</h3>
         <ul id="quick-chats" aria-labelledby="quick-chats-title"></ul>
         <p id="quick-none" class="empty">There is none yet.</p>
-        <a id="quick-all" href="#/">All sessions</a>
       </aside>
       <div id="quick-chat">
         <div id="quick-scroll" role="region" aria-label="Course of the chat" tabindex="0" hidden>
