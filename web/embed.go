@@ -18,6 +18,7 @@ import "embed"
 //go:embed code.mjs
 //go:embed conversation.mjs
 //go:embed design.mjs
+//go:embed details.mjs
 //go:embed doubles.mjs
 //go:embed draft.mjs
 //go:embed feedback.mjs

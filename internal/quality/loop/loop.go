@@ -49,6 +49,10 @@ type Result struct {
 	Plain   map[string]session.PlainQuestion // for Session.PlainQuestions, also of findings that Review does not have
 	Changed bool                             // the plan or the specification is another one than before
 
+	// Details has the careful details of Spec that count, by the number of the requirement, for Session.NoteDetails. They can be
+	// others than before also if Changed is false, because they are no part of the specification.
+	Details map[string]session.Detail
+
 	TakenOut []TakenOut // requirements that Spec does not have any more, in the order in which they went away
 
 	Questions  []session.Question // new ones
@@ -77,6 +81,7 @@ type revision struct {
 	code    session.DesignCode
 	hasCode bool
 	review  *session.Review
+	details map[string]session.Detail // as in the session
 
 	takenOut []TakenOut // since the start of the run
 }
@@ -122,6 +127,7 @@ func Run(ctx context.Context, sess *session.Session, settings Settings) (*Result
 	r.Writer, r.Reviewer = counted{settings.Writer, r}, counted{settings.Reviewer, r}
 	r.best = revision{plan: *own.Plan, spec: own.Specs[hash]}
 	r.best.code, r.best.hasCode = own.DesignCode[hash]
+	r.best.details = own.DetailsWith(r.best.spec, nil)
 	start := r.best
 	answered := false
 	if latest, ok := own.LatestRevision(); ok {
@@ -175,7 +181,7 @@ func (r *runner) improve(ctx context.Context) (stop string, problem error) {
 		if err != nil {
 			return stopOf(ctx, err), err
 		}
-		if same(next, r.best) {
+		if same(next, r.best) { // one that only adds careful details is another one
 			if len(r.work()) == 0 {
 				return session.StopQuestions, nil
 			}
@@ -268,6 +274,7 @@ func (r *runner) at(rev revision) *session.Session {
 	if rev.hasCode {
 		s.DesignCode[hash] = rev.code
 	}
+	s.Details = rev.details
 	s.Reviews = map[string]session.Review{}
 	if rev.review != nil {
 		s.Reviews[plan.HashSpec(rev.spec)] = *rev.review
@@ -325,7 +332,10 @@ func (v verdict) betterThan(old verdict) bool {
 	return v.report.Score > old.report.Score
 }
 
-func same(a, b revision) bool {
+func same(a, b revision) bool { return sameTexts(a, b) && maps.Equal(a.details, b.details) }
+
+// sameTexts compares what a person approves: the plan and the specification.
+func sameTexts(a, b revision) bool {
 	return plan.Hash(a.plan) == plan.Hash(b.plan) && plan.HashSpec(a.spec) == plan.HashSpec(b.spec)
 }
 
@@ -339,7 +349,7 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 	}
 	return &Result{
 		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review, Plain: r.sess.PlainQuestions,
-		Changed: !same(r.best, start), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, Problem: problem,
+		Changed: !sameTexts(r.best, start), Details: r.at(r.best).CarefulDetails(r.best.spec), TakenOut: r.best.takenOut, Questions: r.questions, OpenPoints: r.points, Problem: problem,
 		Refused: r.refused.sentence(stop),
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,

@@ -62,7 +62,7 @@ type remainder struct {
 }
 
 // leaveOut takes only what the reasons name out of the answer: a scenario without a criterion, or else the whole entry. It
-// puts the rest into the best revision by the same rules as every answer. ok is false if nothing is left, not even a question, or
+// puts the rest into the best revision by the same rules as every answer. A careful detail goes with its requirement. ok is false if nothing is left, not even a question, or
 // if the rest is refused too. second is nil if the answer could not be read.
 func (r *runner) leaveOut(second *answer, q question) (rest remainder, ok bool) {
 	if second == nil {

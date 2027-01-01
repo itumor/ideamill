@@ -3,6 +3,7 @@
 import { startBacklog } from "./backlog.mjs";
 import { startCode } from "./code.mjs";
 import { startDesign } from "./design.mjs";
+import { startDetails } from "./details.mjs";
 import { startFeedback } from "./feedback.mjs";
 import { startInterview } from "./interview.mjs";
 import { startLessons } from "./lessons.mjs";
@@ -44,6 +45,7 @@ const settle = startSettle(show, step, plan.unsaved);
 const code = startCode(show, step);
 const writeSpec = startWriteSpec(show, undefined, step, (session) => settle.ask(session));
 const requirements = startRequirements(show);
+const details = startDetails(show);
 const noRequirement = startNoRequirement(show);
 const design = startDesign(show);
 const publish = startPublish(show);
@@ -94,6 +96,7 @@ function show(session) {
   code.show(session);
   writeSpec.show(session);
   requirements.show(session);
+  details.show(session);
   noRequirement.show(session);
   design.show(session);
   publish.show(session);

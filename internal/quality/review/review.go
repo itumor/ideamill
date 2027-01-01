@@ -58,12 +58,20 @@ type question struct {
 	LeftOut    []string    `json:"left_out,omitempty"`
 
 	NoRequirement []unneeded `json:"no_requirement,omitempty"`
+	Details       []detail   `json:"details,omitempty"`
 }
 
 // unneeded is a decision that is no gap although no requirement carries it.
 type unneeded struct {
 	ID     string `json:"id"`
 	Reason string `json:"reason"`
+}
+
+// detail is a requirement that is no gap although it names no statement as its source.
+type detail struct {
+	ID        string `json:"id"`
+	Statement string `json:"statement"` // what it protects
+	Reason    string `json:"reason"`
 }
 
 type statement struct {
@@ -198,6 +206,13 @@ func questionAbout(sess *session.Session, spec plan.Spec) (question, error) {
 		code = session.Code{}
 	}
 
+	careful := sess.CarefulDetails(spec) // without the requirements that were left out
+	for _, r := range spec.Requirements {
+		if one, ok := careful[r.ID]; ok {
+			q.Details = append(q.Details, detail{r.ID, one.Statement, one.Reason})
+		}
+	}
+
 	files, err := openspec.SpecFilesWithDesignAndExisting(sess.ID, sess.Brief, *sess.Plan, spec, sess.Statements, sess.Proposal, checks, designCode, code.Specs)
 	if err != nil {
 		return question{}, err
@@ -283,6 +298,9 @@ func filter(all []given, q question, spec plan.Spec, known []quality.Finding) []
 		texts = append(texts, st.Text)
 	}
 	for _, one := range q.NoRequirement {
+		texts = append(texts, one.Reason)
+	}
+	for _, one := range q.Details {
 		texts = append(texts, one.Reason)
 	}
 	for _, e := range q.Evidence {
