@@ -2,6 +2,7 @@
 // in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
 import { askEvery, canGoOn, chatsOf, endingOf, isAtEnd, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
 import { startQuickVoice } from "./quickvoice.mjs";
+import { summaryText } from "./roadmap.mjs";
 import { startRoadmap } from "./roadmappage.mjs";
 import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
 
@@ -99,11 +100,12 @@ export function startQuick(refresh) {
       run = now;
       say(now.state ? "" : "Type an idea: no Quick start ran in this session yet.");
       draw();
-      // Only an end that came while the person watched is news. Nobody wants to hear the old one after a reload.
-      if (before === "running" && now.state !== "running") voice.read(endingOf(run, session.plan));
       if (before && before !== now.state) refresh();
-      await roadmap.show(session, run);
+      const card = await roadmap.show(session, run);
       if (mine !== turn) return;
+      // Only an end that came while the person watched is news. Nobody wants to hear the old one after a reload. The summary of
+      // the card is read in the same call, because a second one would cut off the first.
+      if (before === "running" && now.state !== "running") voice.read([endingOf(run, session.plan), summaryText(card ?? {})].filter(Boolean).join(" "));
     } catch (error) {
       if (mine !== turn) return;
       stopping = false;

@@ -119,7 +119,8 @@ Before you press that button nothing is approved and nothing is written to GitHu
 change the plan first. If the plan changed after the card was drawn, nothing is created and you see the new card.
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
-typed meanwhile. **Read answers aloud** reads how the run ended; **Stop reading**, Escape or speaking ends that.
+typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
+epics and tickets there are, how many tickets are ready to be built, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
 
 The side bar has your earlier Quick starts. Sending another text in one of them starts a new run in the same session.
 

@@ -56,12 +56,13 @@ export function startRoadmap({ reload, announce }) {
   }
 
   // show draws the card for a run that is ready, and hides it otherwise. The plan comes with its hash from one reading, and
-  // only what was drawn from it is ever approved.
+  // only what was drawn from it is ever approved. It returns {session, report} as they were drawn just now, or null if there is no
+  // card, it could not be read, or a later call took over.
   async function show(session, run) {
     if (!session?.plan || run?.state !== "ready") {
       shown = null;
       $("roadmap").hidden = true;
-      return;
+      return null;
     }
     const { id } = session;
     const state = stateOf(id);
@@ -74,14 +75,16 @@ export function startRoadmap({ reload, announce }) {
     } catch (error) {
       problem = error.message;
     }
-    if (turn !== state.turn) return;
+    if (turn !== state.turn) return null;
     if (report) {
       // A question belongs to the plan and the repo for which it was asked.
       if (state.report && (hashesOf(report) !== hashesOf(state.report) || run.target?.repo !== state.target.repo)) Object.assign(state, { asking: null, problem: "", done: "" });
       Object.assign(state, { session, report, target: run.target ?? { repo: session.repo ?? "" } });
     }
     state.unread = problem;
-    if (isOpen(id)) draw();
+    if (!isOpen(id)) return null;
+    draw();
+    return report && { session, report };
   }
 
   // work runs one call at a time. The person may open another chat meanwhile. After an error the card is read again, because
