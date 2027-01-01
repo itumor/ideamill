@@ -1,0 +1,40 @@
+{
+  "proposal": {
+    "needs": [{"text": "People who cook want the ingredients in their shopping list program"}],
+    "success": [{"text": "The soup opens in a spreadsheet with 1 row for each ingredient"}],
+    "depends": [{"text": "There is none"}],
+    "impact": [{"text": "The Markdown export stays as it is"}],
+    "alternatives": [{"text": "A list for one certain shopping program", "why_not": "Every program can read CSV"}]
+  },
+  "sources": {
+    "Ingredients as CSV": [3, 4, 7, 8],
+    "Markdown stays": [6]
+  },
+  "files": {
+    "docs/adding-a-format.md": "# Adding a format\n\nWrite a type with the method `Write(io.Writer, Recipe) error` and add it to `formats` in `export.go`.\nEvery format has a golden file in `testdata/`.\n",
+    "export.go": "package spoon\n\nimport \"io\"\n\n// formats has every format of the export by the end of its address.\nvar formats = map[string]Format{\n\t\"md\": Markdown{},\n}\n\n// Format writes a recipe. Amounts are in grams.\ntype Format interface {\n\tWrite(w io.Writer, r Recipe) error\n}\n"
+  },
+  "evidence": [
+    {"files": [
+      {"path": "docs/adding-a-format.md", "reason": "It has the rules for a new format."},
+      {"path": "export.go", "reason": "It has the list of formats."}
+    ]},
+    {"evidence": [
+      {"file": "export.go", "quote": "var formats = map[string]Format{", "says": "All formats stand in one map."},
+      {"file": "docs/adding-a-format.md", "quote": "Every format has a golden file in `testdata/`.", "says": "A new format needs a golden file."}
+    ]}
+  ],
+  "design": [
+    {
+      "parts": [
+        {"topic": "current_state", "text": "The formats of the export stand in one map, and each has a golden file.", "evidence": ["E1", "E2"]},
+        {"topic": "proposed_architecture", "text": "CSV becomes a second entry of the map. The CSV writer of the standard library puts commas and quotation marks into quotes.", "evidence": ["E1"]}
+      ],
+      "decisions": [
+        {"what": "The CSV writer of the standard library is used.", "why": "It knows the rules for commas and quotation marks.", "alternatives": ["Joining the texts with commas, which breaks names that have one"], "evidence": []}
+      ],
+      "not_needed": []
+    }
+  ],
+  "review": [{"findings": []}]
+}

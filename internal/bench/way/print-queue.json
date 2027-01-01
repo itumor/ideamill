@@ -1,0 +1,68 @@
+{
+  "proposal": {
+    "needs": [{"text": "People who order a large poster need an answer before the browser gives up"}],
+    "success": [{"text": "In 1 month 0 orders end with a timeout of the browser"}],
+    "depends": [{"text": "There is none"}],
+    "impact": [{"text": "The answer to an order no longer has the PDF, but a place in the list"}],
+    "alternatives": [{"text": "A longer limit in the browser", "why_not": "Nobody controls the browsers of the customers"}]
+  },
+  "sources": {
+    "Answer at once": [3, 4],
+    "One poster at a time": [10],
+    "Restart loses no poster": [9, 12],
+    "Way back": [6],
+    "State of an order": [5, 11]
+  },
+  "files": {
+    "render.go": "package press\n\n// Render makes the PDF of a poster. It needs up to 4 minutes for a large one.\nfunc Render(p Poster) ([]byte, error) {\n\treturn draw(p)\n}\n",
+    "store.go": "package press\n\nimport \"errors\"\n\n// Add stores an order and returns its number. A number is never given again.\nfunc (s *Store) Add(o Order) (int64, error) {\n\tif len(o.PDF) == 0 {\n\t\treturn 0, errors.New(\"an order needs its PDF\")\n\t}\n\to.Number = s.lastNumber() + 1\n\treturn o.Number, s.write(o)\n}\n",
+    "main.go": "package press\n\nimport \"net/http\"\n\nfunc order(w http.ResponseWriter, r *http.Request) {\n\tpdf, err := Render(posterOf(r))\n\tif err != nil {\n\t\thttp.Error(w, \"The poster could not be made.\", http.StatusInternalServerError)\n\t\treturn\n\t}\n\tw.Write(pdf)\n}\n"
+  },
+  "evidence": [
+    {"files": [
+      {"path": "main.go", "reason": "It answers an order."},
+      {"path": "render.go", "reason": "It makes the PDF."},
+      {"path": "store.go", "reason": "It stores the orders."}
+    ]},
+    {"evidence": [
+      {"file": "main.go", "quote": "pdf, err := Render(posterOf(r))", "says": "The PDF is made while the request waits."},
+      {"file": "store.go", "quote": "if len(o.PDF) == 0 {", "says": "An order cannot be stored without its PDF."}
+    ]}
+  ],
+  "assumptions": [
+    {
+      "assumptions": [
+        {
+          "id": "S11", "technical": true, "state": "confirmed",
+          "evidence": [{"file": "store.go", "quote": "o.Number = s.lastNumber() + 1", "says": "A new order gets the next number, and the numbers of the others stay."}],
+          "tickets": ["queue-of-orders"]
+        }
+      ],
+      "more": []
+    }
+  ],
+  "design": [
+    {
+      "parts": [
+        {"topic": "current_state", "text": "The PDF is made inside of the request, and an order is stored together with its PDF.", "evidence": ["E1", "E2"]},
+        {"topic": "proposed_architecture", "text": "A request stores the order and answers. One worker in the same process takes the oldest order without a PDF and makes it.", "evidence": []},
+        {"topic": "components", "text": "- Queue of stored orders\n- Worker\n- List with the states", "evidence": []},
+        {"topic": "contracts", "text": "With the worker, the answer to an order has its number and its place in the list. Without it, the answer has the PDF as before.", "evidence": []},
+        {"topic": "data_and_states", "text": "An order is waiting, being made, finished or failed. The number of tries is stored with it.", "evidence": []},
+        {"topic": "failures", "text": "At the start every order that was being made goes back to waiting. After 3 failed tries an order stays failed.", "evidence": []},
+        {"topic": "performance_and_reliability", "text": "The worker makes one poster at a time, so the memory holds at most one large poster.", "evidence": []},
+        {"topic": "compatibility", "text": "Numbers of orders stay. Finished orders keep their PDF.", "evidence": []},
+        {"topic": "migration", "text": "An order may be stored without its PDF from now on, and its state is stored with it. Old orders count as finished.", "evidence": ["E2"]},
+        {"topic": "rollback", "text": "POSTER_WORKER=off brings the old way back without a change of the data. Waiting orders are made before the switch.", "evidence": []},
+        {"topic": "observability", "text": "The log has the number of waiting orders and the time of each poster.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The queue is a state of the stored order.", "why": "No new service may stand beside the SQLite file, and the queue survives a restart.", "alternatives": ["A queue in memory, which is empty after a restart"], "evidence": ["E2"]}
+      ],
+      "not_needed": [
+        {"topic": "security_and_privacy", "why": "The same people see the same orders as before."}
+      ]
+    }
+  ],
+  "review": [{"findings": []}]
+}

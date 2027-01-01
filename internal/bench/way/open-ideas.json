@@ -1,0 +1,111 @@
+{
+  "proposal": {
+    "needs": [{"text": "The person wants to find an idea again that they stopped in the middle"}],
+    "success": [{"text": "After 1 month no open idea is older than 30 days without being finished or closed"}],
+    "depends": [{"text": "The list of sessions of the foundation"}],
+    "impact": [{"text": "The first page shows open ideas above the other sessions"}],
+    "alternatives": [{"text": "Reminders by mail", "why_not": "The person wants to see the ideas when they open Ideamill, and not before"}]
+  },
+  "sources": {
+    "Ideas in the list": [3, 4, 12, 14, 15],
+    "Oldest idea first": [5, 14, 16],
+    "Start date in each entry": [5],
+    "Closing an idea": [6, 17],
+    "Closed ideas stay archived": [6, 17],
+    "No control that deletes": [11]
+  },
+  "files": {
+    "AGENTS.md": "# Rules for changes in this repo\n\n- No dependencies. Go standard library only, and browser JavaScript without a build step.\n- Ideamill archives. It has no function that deletes a session.\n- Labels that start a factory are a second, separate approval.\n",
+    "internal/session/session.go": "package session\n\nimport \"time\"\n\n// Session is one idea.\ntype Session struct {\n\tID        string\n\tArchived  bool\n\tCreated   time.Time\n\tQuestions []Question // the open ones of the newest round\n}\n"
+  },
+  "evidence": [
+    {"files": [
+      {"path": "AGENTS.md", "reason": "It has the rules of the repo."},
+      {"path": "internal/session/session.go", "reason": "It says what is stored of an idea."}
+    ]},
+    {"evidence": [
+      {"file": "internal/session/session.go", "quote": "Questions []Question // the open ones of the newest round", "says": "A session has the open questions of its newest round."},
+      {"file": "internal/session/session.go", "quote": "Archived  bool", "says": "A session can be marked as archived."},
+      {"file": "AGENTS.md", "quote": "It has no function that deletes a session.", "says": "Nothing may delete an idea."}
+    ]}
+  ],
+  "design": [
+    {
+      "parts": [
+        {"topic": "current_state", "text": "A session has its start, the open questions of its newest round and a marker for the archive.", "evidence": ["E1", "E2"]},
+        {"topic": "proposed_architecture", "text": "One rule in Go says whether an idea is open. The page asks for the open ideas and shows them in the order in which they come.", "evidence": []},
+        {"topic": "components", "text": "- Rule for open ideas\n- List on the first page\n- Control that closes an idea", "evidence": []},
+        {"topic": "contracts", "text": "The list has title, start date and number of open questions of each idea. Closing sets the marker and returns the session.", "evidence": ["E2"]},
+        {"topic": "failures", "text": "If closing fails, the idea stays in the list and the page says why.", "evidence": []},
+        {"topic": "compatibility", "text": "Stored sessions have everything that the rule needs, so none is rewritten.", "evidence": ["E1"]}
+      ],
+      "decisions": [
+        {"what": "Whether an idea is open is computed at each look.", "why": "A stored answer could be older than the last round.", "alternatives": ["A field in the session, which every step would have to keep right"], "evidence": ["E1"]}
+      ],
+      "not_needed": []
+    }
+  ],
+  "review": [{"findings": []}, {"findings": []}],
+  "improve": [
+    {
+      "requirements": [
+        {
+          "id": "", "epic": "find-open-ideas", "name": "Rules of the repo hold", "kind": "compatibility",
+          "text": "The list of open ideas SHALL come without a new dependency and without a label that starts a factory.",
+          "critical": false, "from": [10, 13],
+          "scenarios": [
+            {
+              "id": "", "name": "Dependencies", "given": [], "when": ["the change is built"],
+              "then": ["it adds 0 dependencies"],
+              "of": [{"ticket": "open-ideas-on-start", "text": "The change adds 0 dependencies: yes/no"}],
+              "test": "A test reads go.mod and finds no dependency."
+            },
+            {
+              "id": "", "name": "Labels", "given": ["an idea has published issues"], "when": ["somebody closes that idea"],
+              "then": ["0 issues get a label"],
+              "of": [{"ticket": "close-idea-archive", "text": "Closing an idea gives 0 issues a label: yes/no"}],
+              "test": "A test with a fake GitHub counts the calls."
+            }
+          ]
+        }
+      ],
+      "design": {"parts": [], "decisions": [], "not_needed": []},
+      "tickets": [
+        {
+          "key": "open-ideas-on-start",
+          "title": "Show open ideas when Ideamill opens",
+          "goal": "The person sees every idea with an open question when Ideamill opens.",
+          "build": ["Rule that says whether an idea is open", "List of the open ideas on the first page"],
+          "acceptance": [
+            "Opening Ideamill with one idea whose last round has 1 unanswered question shows that idea in the list: yes/no",
+            "Opening Ideamill with one idea whose last round has 0 unanswered questions shows no entry for it: yes/no",
+            "An idea with an unanswered question in an earlier round but none in its last round is not listed: yes/no",
+            "An idea for which a brief was made is not listed even if it has an unanswered question: yes/no",
+            "Opening Ideamill with 0 open ideas shows 0 entries in the list: yes/no",
+            "The change adds 0 dependencies: yes/no"
+          ],
+          "tests": ["Table test of the rule for open ideas", "Page test with no, one and three open ideas"],
+          "not_in": ["The order of the list", "Closing an idea"]
+        },
+        {
+          "key": "close-idea-archive",
+          "title": "Close an unfinished idea into the archive",
+          "goal": "The person takes an unfinished idea off the list without losing it.",
+          "build": ["Control that closes an idea", "Archived marker in the stored idea"],
+          "acceptance": [
+            "Closing an idea with open questions removes it from the list at once: yes/no",
+            "After restarting Ideamill, the closed idea is still not in the list: yes/no",
+            "The stored record of the closed idea still exists with the archived marker: yes/no",
+            "Number of stored idea records is the same before and after closing one idea: yes/no",
+            "Closing one idea leaves the other open ideas and their order unchanged: yes/no",
+            "No delete control appears on any idea: yes/no",
+            "Closing an idea gives 0 issues a label: yes/no"
+          ],
+          "tests": ["Test that closes one of three ideas and reads the store again"],
+          "not_in": ["Deleting ideas"]
+        }
+      ],
+      "questions": []
+    }
+  ]
+}

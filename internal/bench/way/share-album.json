@@ -1,0 +1,37 @@
+{
+  "proposal": {
+    "needs": [{"text": "Grandparents want to see the family photos without an account"}],
+    "success": [{"text": "A guest sees the album within 1 minute after the link arrived"}],
+    "depends": [{"text": "There is none"}],
+    "impact": [{"text": "Albums without a link stay as private as they are"}],
+    "alternatives": [{"text": "Accounts for guests", "why_not": "Grandparents do not want another password"}]
+  },
+  "sources": {
+    "One album for a link": [3, 4],
+    "Secret of a link": [9],
+    "End of a link": [5, 6, 10]
+  },
+  "design": [
+    {
+      "parts": [
+        {"topic": "proposed_architecture", "text": "A link has a random secret. The server stores only its hash, with the album and the end, and looks it up at each request.", "evidence": []},
+        {"topic": "components", "text": "- Store of the links\n- Page for guests\n- Button that takes a link back", "evidence": []},
+        {"topic": "contracts", "text": "A link that holds answers with the album. Every other one answers with HTTP 404 and the same body.", "evidence": []},
+        {"topic": "data_and_states", "text": "A link holds until its end or until it is taken back, whichever comes first.", "evidence": []},
+        {"topic": "security_and_privacy", "text": "The secret has 128 random bits. The log writes the path without it, and the page tells the browser to send no referrer.", "evidence": []},
+        {"topic": "failures", "text": "If the store cannot be read, nobody gets in.", "evidence": []},
+        {"topic": "rollback", "text": "A setting turns all links off. The albums are not touched.", "evidence": []},
+        {"topic": "observability", "text": "The log counts opened and refused links without their secrets.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The server keeps only the hash of a secret.", "why": "Whoever reads the database cannot open an album with it.", "alternatives": ["The secret as it is, which makes each copy of the database a key"], "evidence": []}
+      ],
+      "not_needed": [
+        {"topic": "performance_and_reliability", "why": "A family has few guests, and looking up one hash costs nothing that matters."},
+        {"topic": "compatibility", "why": "There are no links yet, and accounts work as before."},
+        {"topic": "migration", "why": "No stored data changes."}
+      ]
+    }
+  ],
+  "review": [{"findings": []}]
+}

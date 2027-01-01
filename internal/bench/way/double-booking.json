@@ -1,0 +1,45 @@
+{
+  "proposal": {
+    "needs": [{"text": "A guest at the pier needs the boat that the page promised"}],
+    "success": [{"text": "In 1 season 0 guests find their boat taken by another booking"}],
+    "depends": [{"text": "There is none"}],
+    "impact": [{"text": "A guest who comes second sees a message in place of a booking"}],
+    "alternatives": [{"text": "A lock in the program", "why_not": "It does not help when two programs use the same file"}]
+  },
+  "sources": {
+    "One booking for each hour": [3, 4],
+    "Message for the second guest": [5],
+    "Old bookings stay": [8]
+  },
+  "files": {
+    "booking.go": "package heron\n\n// Book first looks whether the boat is free and then stores the booking.\nfunc (s *Store) Book(b Booking) error {\n\tif s.Taken(b.Boat, b.Hour) {\n\t\treturn ErrTaken\n\t}\n\treturn s.insert(b)\n}\n",
+    "booking_test.go": "package heron\n\nimport \"testing\"\n\nfunc TestBookTakenBoat(t *testing.T) {\n\ts := testStore(t)\n\tif err := s.Book(Booking{Boat: 1, Hour: 9}); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif err := s.Book(Booking{Boat: 1, Hour: 9}); err != ErrTaken {\n\t\tt.Errorf(\"got %v, want ErrTaken\", err)\n\t}\n}\n"
+  },
+  "evidence": [
+    {"files": [
+      {"path": "booking.go", "reason": "It stores a booking."},
+      {"path": "booking_test.go", "reason": "It shows how a taken boat is tested."}
+    ]},
+    {"evidence": [
+      {"file": "booking.go", "quote": "if s.Taken(b.Boat, b.Hour) {", "says": "The look whether the boat is free is a step of its own before the booking is stored."},
+      {"file": "booking_test.go", "quote": "err != ErrTaken", "says": "The second booking of an hour ends with ErrTaken if it comes later."}
+    ]}
+  ],
+  "design": [
+    {
+      "parts": [
+        {"topic": "current_state", "text": "A booking is stored after a separate look whether the boat is free. Two guests can both look before one of them stores.", "evidence": ["E1"]},
+        {"topic": "proposed_architecture", "text": "Look and storage become one statement of the database, which stores nothing if the hour is taken.", "evidence": []},
+        {"topic": "components", "text": "- The store of bookings\n- The booking page, which shows the message", "evidence": []},
+        {"topic": "contracts", "text": "A taken hour still ends with the error that callers know.", "evidence": ["E2"]},
+        {"topic": "failures", "text": "If the database is busy, the booking is refused and nothing is stored.", "evidence": []},
+        {"topic": "compatibility", "text": "Old double bookings stay, so the table gets no unique index over all rows. The statement looks only at the hour that is being booked.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "One statement looks and stores.", "why": "The database runs one writing statement at a time.", "alternatives": ["A unique index, which fails on old double bookings"], "evidence": ["E1"]}
+      ],
+      "not_needed": []
+    }
+  ],
+  "review": [{"findings": []}]
+}

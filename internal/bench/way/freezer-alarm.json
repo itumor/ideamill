@@ -1,0 +1,42 @@
+{
+  "proposal": {
+    "needs": [{"text": "Volunteers have to close the door before the food thaws"}],
+    "success": [{"text": "In 3 months no food thaws because of an open door"}],
+    "depends": [{"text": "A plan that says who is on duty at night"}],
+    "impact": [{"text": "Volunteers get messages at night"}],
+    "alternatives": [{"text": "A horn at night too", "why_not": "Nobody is in the kitchen then"}]
+  },
+  "sources": {
+    "Alarm for an open door": [3, 4, 8],
+    "Cleaning": [7],
+    "End of the alarm": [5]
+  },
+  "design": [
+    {
+      "parts": [
+        {"topic": "proposed_architecture", "text": "One rule gets the door, the temperature, the time and the switch for cleaning, and says what has to happen. It knows nothing of horn and message.", "evidence": []},
+        {"topic": "components", "text": "- The rule\n- The sender of messages\n- The control of horn and display", "evidence": []},
+        {"topic": "contracts", "text": "The rule answers with nothing, horn or message, and with the people who get the message.", "evidence": []},
+        {"topic": "failures", "text": "If a message cannot be sent, it is tried again each minute while the door is open.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The rule gets the time and does not ask a clock.", "why": "So a table test can try each hour.", "alternatives": ["A clock inside of the rule, which a test cannot move"], "evidence": []}
+      ],
+      "not_needed": [
+        {"topic": "compatibility", "why": "There is no alarm yet, so nothing has to stay the same."}
+      ]
+    }
+  ],
+  "review": [
+    {
+      "findings": [
+        {
+          "category": "acceptance", "severity": "minor", "place": "R2.1",
+          "quote": "the door is open for 59 minutes", "against": "",
+          "wrong": "Nothing says what happens after the 60 minutes.",
+          "write": "Add a case in which the switch has been on for 61 minutes.", "asks": ""
+        }
+      ]
+    }
+  ]
+}

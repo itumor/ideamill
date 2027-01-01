@@ -107,6 +107,41 @@ A specification is a file with `name`, `repo`, `messages`, `brief`, `proposal`, 
 them needs a deep design with a part about the rollback, and a criterion with a number. The answers were written for the benchmark. Some miss a
 defect, and one has a finding without a reason, so the numbers with `--llm fake` say nothing about a real model.
 
+## The whole way
+
+The command stops after the requirements. `internal/bench/way_test.go` takes the same cases further: reading, design, review, improvement, trace, score,
+gate, files and issues. [specification.md](specification.md#the-proof) says which targets it checks.
+
+```sh
+go test ./internal/bench -run TestWay -v
+```
+
+It is a test with recorded answers only. What a case needs for it beyond its own file stands in `internal/bench/way/<case>.json`:
+
+| Field | Meaning |
+|---|---|
+| `proposal` | What a brief does not say, such as the success criteria, as in `session.Proposal` |
+| `sources` | For each recorded requirement, by its name, the numbers of the statements on which it rests |
+| `files` | Files of the repo with their text |
+| `evidence`, `assumptions`, `design`, `review`, `improve` | What the model answers in each step, in order |
+
+A new case needs such a file too, and the test fails without it. An answer that is left over or missing is an error, as in the benchmark.
+
+### Repeat the proof with a real model
+
+A test never asks a real model, and its numbers are no condition for a merge. Repeat the proof by hand:
+
+1. Measure the first part with `ideamill bench --llm claude --out new.json`, three times as under [Compare](#compare). For the good cases `kept`, `ticket` and `test`
+   should have all of their whole, and `openspec` should say yes. Another model is chosen with `--llm` and `--model`.
+2. Start `ideamill serve --llm claude` with the same model, and open the page.
+3. Begin a session and say what the case says: its `messages`, or the texts of its `brief`. Most repos of the cases are invented, so choose none, or one of your own.
+   Answer the questions, and make the plan.
+4. Press "Write the specification". This runs all steps up to the improvement.
+5. Read the score, the mandatory checks and the coverage below the plan. The targets are at least 90 points, every check passed and no statement left alone.
+6. For `garden-club` and `tool-shed` say only the first message. Ideamill has to ask, and no ticket can be released while the question is open.
+
+Each run costs money with a paid model, and the results differ from run to run.
+
 ## Compare
 
 - Shares are compared as parts of their whole: 9 of 10 is worse than 15 of 15, and 10 of 10 is as good as 15 of 15.
@@ -153,4 +188,4 @@ There is at least one case for each kind, and a test fails if one has none:
 
 The briefs of the kind `real` are those of the exported sessions, word for word. In their recorded answers the titles and criteria of the
 tickets are those of the exported plans; everything else, also the requirements, was written for the benchmark. In all other cases
-everything is invented, also the repos.
+everything is invented, also the repos. The files in `internal/bench/way/` are invented for all cases, also those of the two real repos.

@@ -1,0 +1,25 @@
+{
+  "design": [
+    {
+      "parts": [
+        {"topic": "proposed_architecture", "text": "One server has the list. It decides for each request whether the name belongs into the answer.", "evidence": []},
+        {"topic": "components", "text": "- List of tools\n- Store of loans\n- Daily job that removes names", "evidence": []},
+        {"topic": "contracts", "text": "The answer has the state of each tool. It has the name of the borrower only for the owner of that tool.", "evidence": []},
+        {"topic": "data_and_states", "text": "A tool is free or out until a date. A loan keeps its dates when the name goes away.", "evidence": []},
+        {"topic": "security_and_privacy", "text": "The name never leaves the server for anybody but the owner. It is not hidden by the page, it is not sent.", "evidence": []},
+        {"topic": "failures", "text": "If the daily job fails, it takes the missed days with the next run.", "evidence": []},
+        {"topic": "rollback", "text": "The list can be switched off. Names that are gone do not come back, and that is wanted.", "evidence": []},
+        {"topic": "observability", "text": "The job writes how many names it removed, and no name.", "evidence": []}
+      ],
+      "decisions": [
+        {"what": "The server leaves the name out.", "why": "What the page only hides can still be read in the answer.", "alternatives": ["A page that hides the name"], "evidence": []}
+      ],
+      "not_needed": [
+        {"topic": "performance_and_reliability", "why": "One street shares a few dozen tools."},
+        {"topic": "compatibility", "why": "There is no list yet."},
+        {"topic": "migration", "why": "No old loans are taken over."}
+      ]
+    }
+  ],
+  "review": [{"findings": []}]
+}
