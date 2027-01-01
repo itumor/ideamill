@@ -101,14 +101,22 @@ started; `--data` names another one. `./ideamill serve -h` shows all flags.
 
 ## Quick start
 
-Do you only want a plan with tickets, without answering questions? Press **Quick start** in the navigation, or open `#/quick`.
+Do you want a plan with tickets, and then the issues, without answering questions? Press **Quick start** in the navigation, or open `#/quick`.
 
 1. Type your idea into the field, or say it: tap or hold the microphone button. Your words then stand in the field, and you can correct them. If there is a repo already, write `owner/name` on the left below it. Enter sends, Shift and Enter makes a new line.
 2. Watch the steps. Each is one line that says in the end what came out. You can close or reload the page meanwhile: the run goes on. **Stop** ends it.
 3. Small questions that the plan leaves open, such as what the page shows for a wrong number, Ideamill settles itself. Each answer stands in its ticket, and under the
    assumptions of the brief with the reason. What only you can decide, such as money or access, stays open.
 4. At the end the chat says how many epics and tickets there are, or why it ended earlier. **Go on** continues a run that failed or was stopped.
-5. **Details** opens the page of the session. Read the plan there, change it, approve it and publish it, as described below. Quick start approves and publishes nothing.
+5. Read the **Roadmap** below it: the milestones, the epics with their tickets, and how many tickets are ready to be built. Below stand what Ideamill assumed and why, and
+   apart from that what only you can decide. A ticket with such a point is not ready until you have decided.
+6. The card says to which repo the issues go and whether everybody can read it. Without a repo, write one into the field and press **Use this repo**. If the token is missing, the
+   card names the variable. **Download as OpenSpec files** works without one.
+7. Press the button, such as **Create 12 issues in owner/name**. That is your approval of exactly this plan and its specification, and the issues are created at once. Ideamill asks
+   once more only if a ticket looks like an old issue, or if everybody can read the repo and the card did not say so. At the end each epic and ticket links to its issue.
+
+Before you press that button nothing is approved and nothing is written to GitHub, and a spoken word never does it. **Details** opens the page of the session, where you can
+change the plan first. If the plan changed after the card was drawn, nothing is created and you see the new card.
 
 Two switches below the field are off until you turn them on, and the browser remembers them. **Send at once** sends what you said without another press, unless you
 typed meanwhile. **Read answers aloud** reads how the run ended; **Stop reading**, Escape or speaking ends that.
@@ -160,8 +168,8 @@ The top of the page says who gets your words for the model. These are all the wa
 | Some files of the code, 12 at most in one reading | the model | you press **Read the code** or **Write the specification**, or in a run. For a private repo only after you ticked that the model may get its code |
 | Feedback, and what became of the tickets with comments of the factory | the model | you press **Send what I think**, **Look for proposals** or **Look for rules** |
 | The answer that is read aloud | perhaps the maker of the voice: the browser takes a voice on this machine if it has one for the language | only with the switch **Conversation**, or **Read answers aloud** in Quick start |
-| The name of the repo | GitHub | you read the repo or look at what will be created, and in a run with a repo |
-| Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub** |
+| The name of the repo | GitHub, or GitLab or Jira if you chose that | you read the repo or look at what will be created, in a run with a repo, and when you open a **Quick start** that is ready |
+| Plan, requirements, assumptions, and quotes from the code | GitHub, or GitLab or Jira if you chose that, as issues. **In a public repo everybody can read them** | you press **Create the issues on GitHub**, or **Create 12 issues in owner/name** in Quick start |
 | Brief and plan as files | GitHub | you press **Create the repo** or **Bring the specification into the repo** |
 | Labels | GitHub | you press **Build with Proofmill** |
 
@@ -213,6 +221,9 @@ Nothing is lost, and no issue is created twice. Ideamill notes each issue before
 1. If the page names a reason, such as a token that is not accepted, repair that first. For a new token, set the variable and start Ideamill again.
 2. Open the session and press **Go on**. It shows what is still missing and writes nothing yet.
 3. Press **Go on** again. It creates the rest.
+
+In **Quick start** open the chat again and press the same button: it says how many issues are missing and creates only those. Leave the page open while it works, because closing
+it stops the publishing.
 
 Do not change the plan in between: a changed plan needs a new approval first. Giving tickets to Proofmill can be repeated in the same way: what has the label already is left alone.
 

@@ -37,6 +37,8 @@ import "embed"
 //go:embed repo.mjs
 //go:embed requirements.mjs
 //go:embed revisions.mjs
+//go:embed roadmap.mjs
+//go:embed roadmappage.mjs
 //go:embed sessions.mjs
 //go:embed specification.mjs
 //go:embed speech.mjs

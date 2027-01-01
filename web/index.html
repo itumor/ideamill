@@ -490,6 +490,30 @@
       <div id="quick-chat">
         <div id="quick-scroll" role="region" aria-label="Course of the chat" tabindex="0" hidden>
           <ol id="quick-lines"></ol>
+          <section id="roadmap" aria-labelledby="roadmap-title" hidden>
+            <h3 id="roadmap-title" tabindex="-1">Roadmap</h3>
+            <p id="roadmap-ready"></p>
+            <div id="roadmap-view"></div>
+            <p id="roadmap-target"></p>
+            <p id="roadmap-blocked"></p>
+            <form id="roadmap-form" aria-label="Repo of the issues">
+              <label for="roadmap-repo">Repo for the issues, as owner/name</label>
+              <input id="roadmap-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <button id="roadmap-pick" type="submit">Use this repo</button>
+            </form>
+            <div id="roadmap-question" role="group" aria-labelledby="roadmap-question-title" hidden>
+              <h4 id="roadmap-question-title" tabindex="-1">One more question before anything is created</h4>
+              <p id="roadmap-public"></p>
+              <div id="roadmap-doubles"></div>
+            </div>
+            <p id="roadmap-state"></p>
+            <p id="roadmap-done"></p>
+            <p id="roadmap-problem"></p>
+            <div class="buttons">
+              <button id="roadmap-create" type="button" hidden>Create the issues</button>
+              <button id="roadmap-files" type="button">Download as OpenSpec files</button>
+            </div>
+          </section>
           <div id="quick-next" class="buttons">
             <button id="quick-goon" type="button" hidden>Go on</button>
             <a id="quick-details" href="#/" hidden>Details</a>

@@ -2,6 +2,7 @@
 // in quick.mjs. Before its address is opened this module only adds listeners and calls nothing.
 import { askEvery, canGoOn, chatsOf, endingOf, isAtEnd, quickHash, quickID, stateName, stepLines, textOf, titleOf } from "./quick.mjs";
 import { startQuickVoice } from "./quickvoice.mjs";
+import { startRoadmap } from "./roadmappage.mjs";
 import { changeSession, createSession, goOnWithRun, readRun, readSession, startRun, stopRun } from "./sessions.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -72,6 +73,7 @@ export function startQuick(refresh) {
     for (const { item } of lines.values()) item.remove();
     lines = new Map();
     $("quick-news").textContent = "";
+    roadmap.show(null);
   }
 
   function say(problem) {
@@ -100,6 +102,8 @@ export function startQuick(refresh) {
       // Only an end that came while the person watched is news. Nobody wants to hear the old one after a reload.
       if (before === "running" && now.state !== "running") voice.read(endingOf(run, session.plan));
       if (before && before !== now.state) refresh();
+      await roadmap.show(session, run);
+      if (mine !== turn) return;
     } catch (error) {
       if (mine !== turn) return;
       stopping = false;
@@ -288,6 +292,11 @@ export function startQuick(refresh) {
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   }
+
+  const roadmap = startRoadmap({
+    reload: (id) => (id === shown ? watch(id) : undefined),
+    announce: (news) => { if ($("quick-news").textContent !== news) $("quick-news").textContent = news; },
+  });
 
   const voice = startQuickVoice({
     chat: () => shown,
