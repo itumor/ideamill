@@ -7,6 +7,7 @@ import { inPieces, meaningOf, startConversation, textToRead, watchSilence } from
 import { onAnswer } from "./interview.mjs";
 import { maxMinutes, record } from "./recorder.mjs";
 import { sessionID, transcribe } from "./sessions.mjs";
+import { missingSpeech, showHint } from "./speech.mjs";
 import { toWav } from "./wav.mjs";
 
 const holdTime = 500; // ms; a shorter press is a tap, and the next tap stops
@@ -31,6 +32,7 @@ const nothing = "Nothing was heard. Try again closer to the microphone.";
 const $ = (id) => document.getElementById(id);
 const placeOf = (name, field) => ({
   button: $(name), words: $(`${name}-words`), level: $(`${name}-level`), news: $(`${name}-news`), problem: $(`${name}-problem`), field: $(field),
+  hint: $(`${name}-hint`), kept: $(`${name}-kept`), again: $(`${name}-again`), discard: $(`${name}-discard`),
 });
 const message = placeOf("speak", "message");
 // What the person presses when the words in the field are right.
@@ -41,7 +43,8 @@ const { button, field } = message;
 
 let state = "ready";
 let place = message; // where the words of the newest recording go; there is one at a time
-let run = null; // the recording and its way to text: {recording, giveUp, id, edited, questions, byHand, heard}
+let run = null; // the recording and its way to text: {recording, giveUp, id, at, wav, edited, questions, byHand, heard}
+let kept = null; // the run whose recording was not written down; it stays in memory only, and there is one at a time
 let heldSince = null; // when the press began that started the recording
 let spaceDown = false; // the space bar is ours until it comes up
 let waiting = null; // the sending that waits: {timer, id, text}
@@ -67,6 +70,16 @@ function setState(next) {
   place.level.hidden = next !== "listening";
   place.level.value = 0;
   say(news[next], "", place);
+  showKept();
+}
+
+// showKept shows the buttons for the kept recording in its session, while nothing else is on its way.
+function showKept() {
+  for (const at of places) at.kept.hidden = !(kept?.at === at && kept.id === openID() && state === "ready" && !opening);
+}
+
+function clearHints() {
+  for (const at of places) at.hint.replaceChildren();
 }
 
 function say(text, problem = "", at = message) {
@@ -114,7 +127,7 @@ function cancel() {
   const old = run;
   run = null;
   keep();
-  old?.recording.cancel();
+  old?.recording?.cancel(); // it is missing while the page asks for the speech server
   old?.giveUp.abort();
   setState("ready");
   conversation.tell("leave");
@@ -157,41 +170,72 @@ function hush() {
 }
 
 async function speak(at = message) {
-  keep();
+  const waited = keep();
   place = at;
-  const mine = { giveUp: new AbortController(), id: openID(), edited: false, questions: latest?.questions ?? [], byHand: false };
+  const mine = { giveUp: new AbortController(), id: openID(), at, wav: null, edited: false, questions: latest?.questions ?? [], byHand: false };
   const silence = watchSilence();
   mine.heard = silence.heard;
   run = mine;
+  clearHints();
   setState("starting");
+  const missing = await missingSpeech();
+  if (run !== mine) return;
+  if (missing) {
+    run = null;
+    setState("ready");
+    conversation.tell("leave");
+    if (waited) say("Your words stay in the field. Press Send when they are right.");
+    showHint(at.hint, missing);
+    return;
+  }
   mine.recording = record({
-    started: () => setState("listening"),
+    started: () => {
+      kept = null; // the new recording takes its place
+      setState("listening");
+    },
     level: (value) => {
       at.level.value = value;
       // Whoever holds the button ends the recording by letting go.
       if (silence.ended(value, Date.now()) && conversation.state() === "listening" && heldSince === null) mine.recording.stop();
     },
   });
-  let text;
+  let sound;
+  try {
+    sound = await mine.recording.done;
+  } catch (error) {
+    if (run !== mine) return;
+    run = null;
+    setState("ready");
+    conversation.tell("leave");
+    say("", microphoneProblem(error), at);
+    return;
+  }
+  if (run !== mine) return;
+  if (conversation.state() === "listening" && !silence.heard() && !mine.byHand) {
+    // Nobody spoke until the time limit. A model may find words even in silence.
+    cancel();
+    say(nothing);
+    return;
+  }
+  if (sound.samples.length > 0) mine.wav = toWav(sound.samples, sound.sampleRate);
+  await writeDown(mine);
+}
+
+// writeDown brings the recording of mine to its field. If that fails, the recording is kept.
+async function writeDown(mine) {
+  const { at } = mine;
+  setState("writing");
+  conversation.tell("heard");
+  let text = "";
   let problem = "";
   try {
-    const sound = await mine.recording.done;
-    if (run !== mine) return;
-    if (conversation.state() === "listening" && !silence.heard() && !mine.byHand) {
-      // Nobody spoke until the time limit. A model may find words even in silence.
-      cancel();
-      say(nothing);
-      return;
-    }
-    setState("writing");
-    conversation.tell("heard");
-    text = await writeDown(sound, mine.giveUp.signal);
+    if (mine.wav) text = (await transcribe(mine.wav, mine.giveUp.signal)).text.trim();
   } catch (error) {
-    problem = error.message;
-    if (state !== "writing") problem = microphoneProblem(error);
+    problem = `Your words were not written down, but you can still type. ${error.message}`;
   }
   if (run !== mine) return; // cancelled, or another session is open
   run = null;
+  kept = problem ? mine : null;
   setState("ready");
   if (problem) {
     conversation.tell("leave");
@@ -201,13 +245,24 @@ async function speak(at = message) {
   else insert(text, mine.edited, at);
 }
 
-async function writeDown({ samples, sampleRate }, signal) {
-  if (samples.length === 0) return "";
-  try {
-    return (await transcribe(toWav(samples, sampleRate), signal)).text.trim();
-  } catch (cause) {
-    throw new Error(`Your words were not written down, but you can still type. ${cause.message}`, { cause });
-  }
+// writeAgain sends the kept recording once more. It stays kept until its words are there, also after Escape.
+async function writeAgain(at) {
+  if (at.kept.hidden) return;
+  conversation.tell("leave"); // Ideamill may be reading aloud
+  keep();
+  clearHints();
+  place = at;
+  run = { ...kept, giveUp: new AbortController(), recording: null, byHand: true, heard: () => true };
+  at.button.focus(); // the pressed button goes away
+  await writeDown(run);
+}
+
+function discard(at) {
+  if (at.kept.hidden) return;
+  kept = null;
+  at.button.focus(); // as above
+  showKept();
+  say("The recording is discarded.", "", at);
 }
 
 function microphoneProblem({ name }) {
@@ -308,6 +363,8 @@ for (const at of places) {
   at.button.addEventListener("click", (event) => {
     if (event.detail === 0) press(at);
   });
+  at.again.addEventListener("click", () => writeAgain(at));
+  at.discard.addEventListener("click", () => discard(at));
 }
 
 document.addEventListener("keydown", (event) => {
@@ -340,6 +397,7 @@ window.addEventListener("blur", () => {
 
 field.addEventListener("input", () => {
   if (run) run.edited = true;
+  if (kept) kept.edited = true; // its words are not sent by themselves any more
   keepAndSay();
 });
 $("message-form").addEventListener("submit", () => {
@@ -420,9 +478,13 @@ onAnswer((answer) => {
 // title or hides the session when it is done.
 window.addEventListener("hashchange", () => {
   opening = true;
+  clearHints();
   cancel();
 });
-const opened = new MutationObserver(() => { opening = false; });
+const opened = new MutationObserver(() => {
+  opening = false;
+  showKept();
+});
 opened.observe($("session-title"), { childList: true });
 opened.observe($("session"), { attributes: true, attributeFilter: ["hidden"] });
 

@@ -35,6 +35,7 @@ import "embed"
 //go:embed revisions.mjs
 //go:embed sessions.mjs
 //go:embed specification.mjs
+//go:embed speech.mjs
 //go:embed trace.mjs
 //go:embed voice.mjs
 //go:embed watch.mjs

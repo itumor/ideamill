@@ -450,8 +450,23 @@ fieldset label {
   margin: 0;
 }
 
-.voice p:empty {
+.voice p:empty,
+.voice .hint:empty {
   position: absolute; /* leaves no gap, and stays there for screen readers */
+}
+
+.voice .hint {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.voice .hint code {
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  user-select: all;
+  -webkit-user-select: all;
 }
 
 #speak,

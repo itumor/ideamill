@@ -52,8 +52,7 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.speech == nil {
-		writeError(w, http.StatusServiceUnavailable,
-			"Set --whisper to the address of a speech server and start it: "+speech.StartCommand)
+		writeError(w, http.StatusServiceUnavailable, s.noSpeech())
 		return
 	}
 	extendDeadlines(w, answerTimeout)
@@ -64,8 +63,7 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, speech.ErrNotWAV):
 		writeError(w, http.StatusBadRequest, "Send the recording as a WAV file with 16 kHz, mono and 16 bit.")
 	case errors.Is(err, speech.ErrAway):
-		writeError(w, http.StatusServiceUnavailable, fmt.Sprintf(
-			"Start the speech server that Ideamill expects at %s and try again: %s", s.speech.Address(), speech.StartCommand))
+		writeError(w, http.StatusServiceUnavailable, speechAway(s.speech.Address()))
 	case errors.Is(err, speech.ErrTimeout):
 		writeError(w, http.StatusGatewayTimeout, "Send a shorter recording: the speech server took too long.")
 	default:

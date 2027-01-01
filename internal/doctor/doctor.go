@@ -124,7 +124,7 @@ func checkSpeech(ctx context.Context, s Settings) Result {
 	}
 	if !client.Answers(ctx) { // has a time limit of its own
 		r.Found = "no server answers at " + client.Address()
-		r.Do = "Start it: " + speech.StartCommand + ". With Docker Compose it is the service speech, which a container of \"docker compose run\" cannot see."
+		r.Do = "Start it: " + speech.CommandFor(client.Address()) + ". With Docker Compose it is the service speech, which a container of \"docker compose run\" cannot see."
 		return r
 	}
 	r.OK = true

@@ -34,7 +34,8 @@ whisper-server -m ggml-base.bin -l auto --port 8178
 ```
 
 Leave it running and use a second terminal for the rest. On another system, build `whisper-server` as the page of whisper.cpp says, and start it with the
-same last line. Ideamill looks for it at `http://127.0.0.1:8178`; `--whisper` names another address. To do without speech, start with `--whisper ""`.
+same last line. Ideamill looks for it at `http://127.0.0.1:8178`; `--whisper` names another address, and then
+the port of the command must be the one of that address. To do without speech, start with `--whisper ""`.
 
 ## 3. Model
 
@@ -158,7 +159,11 @@ You can always type. To speak, go by what the page says below the button:
 - **The microphone is forbidden:** allow it for this page in the settings of the browser, and of the system.
 - **None was found, or it does not start:** connect one, or close other programs that use it.
 - **The browser gives no microphone to this address:** open Ideamill at `localhost` or `127.0.0.1`. Browsers give it to no other address without HTTPS.
-- **Your words were not written down:** the speech server does not answer. Start `whisper-server` as in [step 2](#2-speech) and run `./ideamill doctor`.
+- **No speech server runs:** nothing was recorded. The page shows the command that starts the server at the address that Ideamill uses, and where to get the
+  file of the model, as in [step 2](#2-speech). Press the button again when it runs: the page need not be loaded again. The demo has no speech.
+- **Your words were not written down:** the speech server stopped or could not handle the recording. `./ideamill doctor` says whether it answers. The
+  recording stays in the page: **Try again** sends the same one, and **Discard** drops it. A new recording takes its place, and it is gone when you close
+  or reload the page.
 - **Nothing was heard:** speak closer to the microphone, and check which one the system uses.
 
 ### The model gives no answer
