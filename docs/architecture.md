@@ -136,7 +136,9 @@ gets the steps as functions, so its tests need no model and no server. `internal
   gives no usable answer or takes too long in one of them, the run tries the step once more first, but not after a stop or another error. If it
   fails again at the requirements but the plain ones were stored, that is no error: the sentence of the step says it.
 - **The other steps are a help.** Their problem stands in their sentence, and the run goes on.
-- **`drop`** of the interview ends the run as `dropped` with the reason of the model. No plan is made.
+- **`drop`** of the interview ends the run as `dropped` with the reason of the model. No plan is made. The next message goes on with the interview, which does
+  not advise against the idea again, so the run goes on to a plan.
+- **A message in a session with a plan** changes that plan, see [Changing the plan in the chat](#changing-the-plan-in-the-chat).
 - **A stop** ends the step that works, and no further one starts. What was stored stays, and improving still stores its best revision.
 - **After a restart** nothing goes on by itself, because that would use the model without anybody asking. Before it serves, `server.Run` stores each run that
   was cut off as `stopped`, with the sentence that Ideamill was closed meanwhile. A session file that is broken is logged and does not prevent the start.
@@ -158,14 +160,34 @@ after the interview, and before that it needs the text again.
 `quick_text` has under the same key what the person typed, for the chat. It is written when the run starts, because `messages` gets the text only after the
 interview. Going on keeps it.
 
+### Changing the plan in the chat
+
+A `POST` with `text` in a session that has a plan makes no new one. `internal/server/quickchange.go` has what is different in such a run:
+
+- **The interview** does one round with the message first, so the brief, its decisions and its open points are right.
+- **The step `plan`** then asks `make.InstructFully` with the message, and takes all changes over, by the rules of `POST .../plan/changes`: a ticket that was
+  edited by hand changes only if the message names it, and a changed plan needs a new approval. All steps after it run again.
+- **What the interview changed already** is brought into the tickets by Go: an item of the scope that was worded anew or is gone is so in `covers` too, and a
+  point that the interview settled leaves `open`, also in a ticket that was edited by hand. Otherwise the plan would have errors or ask again.
+- **`quick_changes`** of the session has an entry for each message after the first, by its number. It keeps what the chat shows of the turn before: its text, its ending, and the plan
+  with what its card showed. It also has what the message did: the new, changed and removed tickets, and the wishes that were left out. The tickets are compared again
+  after each step that can change the plan. That a ticket no longer waits for a removed one is no change.
+- **Once and only once:** `applied` is stored in the same write as the changed plan. A run that goes on after it does not ask for the changes again, and one that
+  goes on before it still changes the plan, also if a person edited it meanwhile, and makes no new one.
+- **A message whose run ended between the interview and the plan** is in the brief, but not in the plan. So the next message brings it along: `instructions` has both.
+
 ### Quick start, the run as a chat
 
 `#/quick` is a new chat and `#/quick/{id}` the one of a session. `web/quick.mjs` has the rules and `web/quickpage.mjs` the page. The page of
 the session stays as it is: "Details" leads there.
 
 - **Sending** creates a session in the mode `autonomous` with the first line of the text as its title, at most 200 characters, and starts the run. If the start
-  is refused, the sentence is shown, the text stays in the field, and the next try takes the same session. In a chat whose run ended, sending starts
-  a new run in its session, which replaces the one before.
+  is refused, the sentence is shown, the text stays in the field, and the next try takes the same session. In a chat whose run ended, sending
+  goes on with it: in a session with a plan the message changes that plan.
+- **The turns before** stay above the newest message, from `quick_changes`, also after a reload: the text, what it changed, the ending, and the earlier card. Their steps are not
+  kept. An earlier card is drawn from what was stored of it, and its button is off. None of it is announced.
+- **What changed** stands before the ending of the newest run, in a line each for the new, the changed and the removed tickets, and for each wish that was not done.
+  While the run of such a chat works, the page reads the session again after each step.
 - **The lines** are the text of the person, each step that began, and the ending. The run does not mark a problem of a step that is only a help, so its line
   shows the sentence like any other. A step is shown as a problem only if the run ended at it as `dropped`, `failed` or `stopped`.
 - **"Go on"** after `failed` and `stopped` is the `POST` without `text`, so nothing that is done is paid for again.
@@ -196,6 +218,8 @@ the page of a session has too, and beside them only `GET /newrepo`. It stores no
 - **A new repo** on GitHub has an owner, a name, who can read it and a licence. `nameFrom` in `web/newrepo.mjs` proposes the name from the title of the session, and
   `GET /newrepo` the owner, which is the one of the token; it is asked only when the card offers a new repo. If nobody knows the owner, the field stays empty. The repo is
   private and without a licence unless the person chooses otherwise. Under the form stands who can read it and what it gets.
+- **If issues exist already** and the plan is not published as it is now, `issuesText` says before the press what happens to them, from `issues` and the plan: missing ones are created, those that
+  exist get the new text unless a person edited, closed or deleted them, and those of tickets that are gone stay open.
 - **The button** says what it does: "Create 12 issues in owner/name", the epics and tickets without those that a person left out. It calls `approve` with both
   hashes of the `readiness` from which the card was drawn, `publish` as a dry run, and `publish`. Before the plan is published nothing but `GET` is sent without a press.
 - **The button for a new repo** is "Create the private repo owner/name and 12 issues in it". It is there as soon as `nameProblem` accepts the names, and calls `POST /newrepo`
@@ -284,6 +308,31 @@ type Session struct {
 	NoRequirement map[string]NoRequirement `json:"no_requirement"` // S4 -> why that decision needs no requirement; never nil
 	QuickText map[string]string    `json:"quick_text"` // latest -> what the person typed for that run; never nil
 	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
+	QuickChanges map[string]QuickChange `json:"quick_changes"` // 1, 2 and so on -> a message that went on with a chat; never nil
+}
+
+// QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
+type QuickChange struct {
+	Text   string     `json:"text"`             // what the person had typed for the run before
+	State  string     `json:"state"`            // how that run ended; empty if there was none
+	Reason string     `json:"reason,omitempty"`
+	Card   *QuickCard `json:"card,omitempty"`   // what its card showed beside the plan; missing without one
+	Plan   *plan.Plan `json:"plan,omitempty"`   // the plan that the message changes, as it was before; missing if the run makes one
+	Instructions []string  `json:"instructions"` // what the plan has to follow: the message, and earlier ones that did not reach it
+	Points  []string          `json:"points"`   // the open points before the message
+	Scope   map[string]string `json:"scope"`    // S1 -> the item of the scope before the message
+	Applied bool              `json:"applied"`  // the plan has the changes
+	New, Changed, Removed []QuickTicket       // JSON: small letters; {key, title}
+	LeftOut []QuickWish `json:"left_out"`       // {wish, why}
+}
+
+type QuickCard struct { // JSON: small letters
+	Repo, Stage        string
+	Assumptions, Risks []string          // of the brief
+	Waves              [][]string
+	Results            map[string]string // key of a ticket -> its result of the readiness
+	Issues             map[string]Issue
+	Doubles            map[string]Double
 }
 
 // Settled is the answer to a question that the plan or improving had left open, see "Settling the open questions".
@@ -1778,7 +1827,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `GET /api/sessions/{id}/step` | `{running, name, began, problem}`: what works for this session now. `name` is `interview`, `plan`, `code`, `assumptions`, `requirements`, `design`, `review` or `improve` for a step of the page, `quick` for a run through all steps, `settle` for the open questions, `feedback`, or `changes` for those of the plan; it is empty if nothing runs. `began` is missing then. `problem` is the sentence of the last step if it ended with an error, or without all of its work, and nobody received the answer. It is said once and is missing otherwise. 404 without the session |
 | `POST /api/sessions/{id}/step/stop` | ends the step of the page that runs. Nothing of it is stored, except for improving, which stores its best revision so far; the call that started the step answers 409 then, and that of improving as always. `quick` has a route of its own, and `feedback` and `changes` end with their request: this one leaves them alone. Returns the same as `GET` but no `problem`, also if nothing runs, and can still say `running` until the step has ended. 404 without the session |
 | `POST /api/sessions/{id}/messages` | `{text}`; runs one round, returns the session. 409 while the model works for this session, 502 if the model fails; both change nothing |
-| `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
+| `POST /api/sessions/{id}/quick` | `{text, repo}`, `repo` is optional; sets the mode `autonomous` and the repo, starts a run through all steps up to the improved specification and answers at once with 202 and the `Quick` of the run. In a session with a plan the text changes that plan, see "Changing the plan in the chat". Without `text` the newest run goes on where it ended, with the repo that it began with. 400 for a wrong repo, without `text` also if there is no run or `repo` is another one, 404 without the session, 409 while the model works for this session, and without `text` if the run is `ready` or `dropped`, 429 if two runs work already, 503 without a model; all of them change nothing. See "One run for all steps" |
 | `GET /api/sessions/{id}/quick` | the `Quick` of the newest run: its state, and each step with its times and its sentence. `state` is empty if there was none. Only if it is `ready` there is also `target`, `{repo, public, problem}`: where the issues would go, with an empty `repo` without one. `public` says whether everybody can read it and is missing if nobody knows; `problem` is the sentence about a missing token or another reason why no issue can be created. 404 without the session |
 | `POST /api/sessions/{id}/quick/stop` | ends that run; what was stored stays. Returns the same as `GET`, also if nothing runs, and can still say `running` until the step has ended |
 | `POST /api/sessions/{id}/notes?name=FILE` | the body is the `.txt`, `.md`, `.vtt` or `.srt` file itself, at most 1 MB; without `name` it is pasted text. Removes time stamps, then does the same as `messages` with the text. 400 without text, 413 above 1 MB, 415 for another ending |

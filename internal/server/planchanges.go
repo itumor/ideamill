@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"reflect"
@@ -64,23 +65,50 @@ func (s *Server) proposeChanges(w http.ResponseWriter, r *http.Request, instruct
 	}
 
 	extendDeadlines(w, roundTimeout+10*time.Second)
-	ctx, cancel := context.WithTimeout(r.Context(), roundTimeout)
-	defer cancel()
-	defer context.AfterFunc(s.life, cancel)()
-	changes, leftOut, err := makeplan.InstructFully(ctx, s.provider, sess, instruction)
+	changes, leftOut, err := s.askChanges(r.Context(), sess, instruction)
 	if err != nil {
-		late := errors.Is(ctx.Err(), context.DeadlineExceeded)
-		if ctx.Err() == nil || late {
-			log.Printf("session %s: %v", id, err)
-		}
-		if late {
-			writeError(w, http.StatusGatewayTimeout, "Try again, or use a faster model: the changes took too long.")
-			return
-		}
-		writeError(w, http.StatusBadGateway, "Try again in other words, or look at the output of Ideamill: the model gave no usable changes.")
+		writeStepError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, instructionAnswer{proposal{planHash(sess), changes}, leftOut})
+}
+
+// askChanges asks the model what the instruction changes in the plan of sess. It stores nothing.
+func (s *Server) askChanges(caller context.Context, sess *session.Session, instruction string) ([]plan.Change, []makeplan.LeftOut, error) {
+	ctx, cancel := s.stepContext(caller, roundTimeout)
+	defer cancel()
+	changes, leftOut, err := makeplan.InstructFully(ctx, s.provider, sess, instruction)
+	if err == nil {
+		return changes, leftOut, nil
+	}
+	late := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	if ctx.Err() == nil || late {
+		log.Printf("session %s: %v", sess.ID, err)
+	}
+	if late {
+		return nil, nil, &stepError{http.StatusGatewayTimeout, "Try again, or use a faster model: the changes took too long.", err}
+	}
+	return nil, nil, &stepError{http.StatusBadGateway, "Try again in other words, or look at the output of Ideamill: the model gave no usable changes.", err}
+}
+
+// errUnfit means that changes do not fit the plan, so none was applied.
+var errUnfit = errors.New("the changes do not fit the plan")
+
+// applyChanges puts base with the changes into v, all or none. base is the plan of v, perhaps with what the caller corrected.
+func applyChanges(v *session.Session, base plan.Plan, changes []plan.Change) error {
+	used := []string{}
+	for key := range v.Issues {
+		used = append(used, key)
+	}
+	next, dropped, err := plan.Apply(base, scopeOf(v), used, changes)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnfit, err)
+	}
+	dropScope(&v.Brief, dropped)
+	dropPoints(&v.Brief, base, next)
+	v.HandEdited = stillHandEdited(v.HandEdited, next, changes)
+	setPlan(v, next)
+	return nil
 }
 
 // takeOver applies the changes that the person took over, all or none. Like a plan that was
@@ -106,7 +134,6 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.endRound(id)
-	var unfit error
 	sess, err := store.Update(id, func(v *session.Session) error {
 		if v.Plan == nil {
 			return errNoPlan
@@ -114,22 +141,9 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request) {
 		if planHash(v) != in.Hash {
 			return errPlanChanged
 		}
-		used := []string{}
-		for key := range v.Issues {
-			used = append(used, key)
-		}
-		next, dropped, err := plan.Apply(*v.Plan, scopeOf(v), used, in.Changes)
-		if err != nil {
-			unfit = err
-			return err
-		}
-		dropScope(&v.Brief, dropped)
-		dropPoints(&v.Brief, *v.Plan, next)
-		v.HandEdited = stillHandEdited(v.HandEdited, next, in.Changes)
-		setPlan(v, next)
-		return nil
+		return applyChanges(v, *v.Plan, in.Changes)
 	})
-	if unfit != nil {
+	if errors.Is(err, errUnfit) {
 		writeError(w, http.StatusUnprocessableEntity, "Ask for the changes again: these do not fit the plan.")
 		return
 	}

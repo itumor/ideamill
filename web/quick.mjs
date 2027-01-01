@@ -54,6 +54,46 @@ export function endingOf(run, plan) {
   return "";
 }
 
+// The messages with which the person went on, the oldest first. The newest one belongs to the run that the chat shows.
+const wentOn = (session) => Object.entries(session?.quick_changes ?? {}).sort(([a], [b]) => a - b).map(([, change]) => change);
+
+// changeLines says in a few lines what a message did to the plan: {key, state, text}. Without a change of a plan there is none.
+export function changeLines(change) {
+  if (!change?.applied) return [];
+  const names = (tickets) => tickets.map(({ key, title }) => title?.trim() || key).join("; ");
+  const kinds = [["new", "New", change.new], ["changed", "Changed", change.changed], ["removed", "Removed", change.removed]].filter(([, , tickets]) => tickets?.length);
+  const lines = kinds.map(([key, word, tickets]) => ({ key, state: "change", text: `${word}: ${names(tickets)}.` }));
+  if (!lines.length) lines.push({ key: "same", state: "change", text: "No ticket changed." });
+  (change.left_out ?? []).forEach(({ wish, why }, i) => lines.push({ key: `left-${i}`, state: "change", text: `Not done: “${wish}”. ${why}` }));
+  return lines;
+}
+
+// newestChanges returns the changeLines for the run that the chat shows.
+export const newestChanges = (session) => changeLines(wentOn(session).at(-1));
+
+// earlierLines returns what stands above the newest message: for each run before it the text, what it changed, its ending and
+// its card. A line with a card has it in card, together with its plan.
+export function earlierLines(session) {
+  const all = wentOn(session);
+  return all.flatMap(({ text, state, reason, card, plan }, i) => {
+    const ending = state === "ready"
+      ? `The plan was ready, with ${count(plan?.epics?.length ?? 0, "epic")} and ${count(plan?.tickets?.length ?? 0, "ticket")}.`
+      : endingOf({ state, reason }, plan);
+    return [
+      ...(text ? [{ key: "person", state: "person", text }] : []),
+      ...changeLines(all[i - 1]),
+      ...(ending ? [{ key: "ending", state: "ending", text: ending }] : []),
+      ...(card && plan ? [{ key: "card", state: "earlier", text: "", card: { ...card, plan } }] : []),
+    ].map((line) => ({ ...line, key: `turn-${i}-${line.key}`, name: "", quiet: true }));
+  });
+}
+
+// hasNews tells whether the session has to be read again, because a step ended in a chat that changes its plan.
+export const hasNews = (session, before, now) => {
+  const ended = (run) => (run?.steps ?? []).filter((step) => step.ended).length;
+  return wentOn(session).length > 0 && ended(before) !== ended(now);
+};
+
 // canGoOn tells whether the run can go on where it ended.
 export const canGoOn = (run) => run?.state === "failed" || run?.state === "stopped";
 

@@ -128,7 +128,18 @@ Two switches below the field are off until you turn them on, and the browser rem
 typed meanwhile. **Read answers aloud** reads how the run ended and, if the plan is ready, a short summary of the card: how many milestones,
 epics and tickets there are, how many tickets are ready to be built, and how many open points only you can decide. **Stop reading**, Escape or speaking ends that.
 
-The side bar has your earlier Quick starts. Sending another text in one of them starts a new run in the same session.
+The side bar has your earlier Quick starts, and you can go on in each of them.
+
+### Change the plan in the chat
+
+Do you want something else? Write it in the same chat, such as "leave out the export". Ideamill brings the brief up to date, changes the plan and does the steps after it again.
+
+- The chat then names the tickets that are new, changed or removed, and what was not done with the reason. Below is a new card, which needs its own press of the button.
+- The earlier card stays above, but its button is off: it can no longer create anything.
+- A ticket that you edited by hand under **Details** changes only if your message names it. One thing leaves it all the same: an open point that your message settles.
+- If Ideamill advised against your idea, write why you want it all the same. Then it makes the plan.
+- If issues exist already, the card says before you press what happens to them. Missing ones are created. Those that exist get the new text, unless somebody edited, closed or deleted
+  them on GitHub. The issues of removed tickets stay open: close them yourself.
 
 ## The first idea
 

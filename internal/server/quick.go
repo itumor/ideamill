@@ -40,8 +40,8 @@ type quickRun struct {
 	done chan struct{} // closed after the final state was stored and the session is free
 }
 
-// startQuick takes one message, starts the run that makes a finished specification of it, and answers at once. The run
-// does not end with the request. Without a text the newest run goes on, see resumeQuick.
+// startQuick takes one message, starts the run that makes a finished specification of it, and answers at once. In a session
+// with a plan the message changes that plan, see quickPlan. The run does not end with the request. Without a text the newest run goes on, see resumeQuick.
 func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Text string `json:"text"`
@@ -71,6 +71,7 @@ func (s *Server) startQuick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.launchQuick(w, id, func(v *session.Session) (session.Quick, quickstart.Steps, error) {
+		goOnInChat(v, in.Text) // first, because it keeps what the lines below replace
 		repo := in.Repo
 		if repo == "" {
 			repo = v.Repo
@@ -168,7 +169,9 @@ func (s *Server) resumeQuick(v *session.Session, repo string) (session.Quick, qu
 	if beforePlan && in.Text == "" {
 		return refuse(http.StatusConflict, "Send the text again: this run is of an older version of Ideamill, which did not keep it.")
 	}
-	if known && !beforePlan && hash != "" && hash != in.Plan {
+	// What the person wrote has to reach the plan also if they edited it meanwhile, so quickPlan looks itself how far it is.
+	changing := first == quickstart.StepPlan && changesPlan(v)
+	if known && !beforePlan && !changing && hash != "" && hash != in.Plan {
 		if first == quickstart.StepPlan {
 			run = quickstart.Done(run, first, "The plan that is stored counts, so none was made again.")
 		}
@@ -225,6 +228,7 @@ func (s *Server) noteQuickPlan(id string, made *session.Session) {
 			in, _ := v.LatestQuickInput()
 			in.Plan = planHash(made)
 			v.SetQuickInput(in)
+			v.NoteChangedTickets()
 			return nil
 		})
 	}
@@ -366,7 +370,7 @@ func (s *Server) quickSteps(id, text, repo string) quickstart.Steps {
 				count(len(scopeOf(sess)), "item"), count(len(sess.Brief.OpenPoints()), "open point")), nil
 		},
 		Plan: func(ctx context.Context) (string, error) {
-			sess, err := s.planStep(ctx, id)
+			sess, err := s.quickPlan(ctx, id)
 			if err != nil {
 				return "", noAnswer(err)
 			}
