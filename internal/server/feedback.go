@@ -57,8 +57,7 @@ func (s *Server) takeFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// Two answers to one question never run side by side, and no new plan is made meanwhile.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then send your words again.")
+	if !s.startNamed(w, id, "send your words again", work{name: workFeedback}) {
 		return
 	}
 	defer s.endRound(id)

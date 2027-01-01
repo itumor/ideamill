@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/itumor/ideamill/internal/evidence"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 	"github.com/itumor/ideamill/internal/tracker/issue"
 )
@@ -39,14 +40,14 @@ func (s *Server) checkAssumptions(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round changes the assumptions, and reading the code changes what is known about them.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then check the assumptions.")
+	step := s.startStep(w, r, id, quickstart.StepAssumptions, "check the assumptions")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, evidenceTimeout+10*time.Second)
-	sess, err := s.assumptionsStep(r.Context(), id, in.Hash)
-	writeStep(w, sess, err)
+	sess, err := s.assumptionsStep(step.ctx, id, in.Hash)
+	step.write(w, sess, err)
 }
 
 // assumptionsStep compares the technical assumptions of the brief with the code and stores what came out. shown is the

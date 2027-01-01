@@ -12,6 +12,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/plan"
 	makeplan "github.com/itumor/ideamill/internal/plan/make"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/readiness"
 	"github.com/itumor/ideamill/internal/session"
 )
@@ -67,18 +68,14 @@ func (s *Server) makePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round changes the brief, so the two never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then make the plan.")
+	step := s.startStep(w, r, id, quickstart.StepPlan, "make the plan")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, planTimeout+10*time.Second)
-	sess, err := s.planStep(r.Context(), id)
-	if errors.Is(err, errRules) {
-		writeLessonsError(w, err)
-		return
-	}
-	writeStep(w, sess, err)
+	sess, err := s.planStep(step.ctx, id)
+	step.write(w, sess, err)
 }
 
 // planStep makes the plan from the brief and replaces the present one. The model works outside of the lock of the Store, so

@@ -12,6 +12,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/interview"
 	"github.com/itumor/ideamill/internal/llm"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -132,14 +133,14 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runRound(w http.ResponseWriter, r *http.Request, text string) {
 	id := r.PathValue("id")
 	// Before the session is read, so that a round always builds on the one before.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait for the answer to the last message, then send this one again.")
+	step := s.startStep(w, r, id, quickstart.StepInterview, sendAgain)
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, roundTimeout+10*time.Second)
-	sess, err := s.interviewStep(r.Context(), id, text)
-	writeStep(w, sess, err)
+	sess, err := s.interviewStep(step.ctx, id, text)
+	step.write(w, sess, err)
 }
 
 // interviewStep runs one round of the interview with what the person said and returns the stored session, see interviewRound.
@@ -183,21 +184,4 @@ func (s *Server) interviewRound(caller context.Context, id, text string) (*sessi
 		return nil, nil, err
 	}
 	return sess, result, nil
-}
-
-// startRound reports whether the session was free. Then endRound must follow.
-func (s *Server) startRound(id string) bool {
-	s.roundsMu.Lock()
-	defer s.roundsMu.Unlock()
-	if s.rounds[id] {
-		return false
-	}
-	s.rounds[id] = true
-	return true
-}
-
-func (s *Server) endRound(id string) {
-	s.roundsMu.Lock()
-	defer s.roundsMu.Unlock()
-	delete(s.rounds, id)
 }

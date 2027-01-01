@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/requirements"
 	"github.com/itumor/ideamill/internal/session"
 )
@@ -41,23 +42,25 @@ func (s *Server) writeRequirements(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round, the plan and the evidence change what the model gets here, so they never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then write the specification.")
+	step := s.startStep(w, r, id, quickstart.StepRequirements, "write the specification")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, writeSpecTimeout+10*time.Second)
-	sess, failure, err := s.specStep(r.Context(), id, in.Hash)
+	sess, failure, err := s.specStep(step.ctx, id, in.Hash)
 	if err != nil {
-		writeStepError(w, err)
+		step.fail(w, err)
 		return
 	}
 	report, err := reportSpec(sess)
 	if err != nil {
-		writePlanError(w, err)
+		step.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, writtenSpec{report, writeSpecFailure(failure)})
+	failed := writeSpecFailure(failure)
+	step.note(failed)
+	writeJSON(w, http.StatusOK, writtenSpec{report, failed})
 }
 
 // specStep lets the model word the criteria that have no requirement or only a plain one, for the plan with that hash. If

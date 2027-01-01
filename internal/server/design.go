@@ -11,6 +11,7 @@ import (
 
 	"github.com/itumor/ideamill/internal/design"
 	"github.com/itumor/ideamill/internal/plan"
+	"github.com/itumor/ideamill/internal/quickstart"
 	"github.com/itumor/ideamill/internal/session"
 )
 
@@ -38,23 +39,25 @@ func (s *Server) writeDesign(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	// A round, the plan, the evidence and the requirements change what the model gets here, so they never run side by side.
-	if !s.startRound(id) {
-		writeError(w, http.StatusConflict, "Wait until the model has finished its work for this session, then write the design.")
+	step := s.startStep(w, r, id, quickstart.StepDesign, "write the design")
+	if step == nil {
 		return
 	}
-	defer s.endRound(id)
+	defer step.end()
 	extendDeadlines(w, designTimeout+10*time.Second)
-	sess, failure, err := s.designStep(r.Context(), id, in.Hash)
+	sess, failure, err := s.designStep(step.ctx, id, in.Hash)
 	if err != nil {
-		writeStepError(w, err)
+		step.fail(w, err)
 		return
 	}
 	report, err := reportSpec(sess)
 	if err != nil {
-		writePlanError(w, err)
+		step.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, writtenSpec{report, writeDesignFailure(failure, report.Spec.Design != nil)})
+	failed := writeDesignFailure(failure, report.Spec.Design != nil)
+	step.note(failed)
+	writeJSON(w, http.StatusOK, writtenSpec{report, failed})
 }
 
 // designStep lets the model write the technical design of the plan with that hash, which must have requirements. If the
