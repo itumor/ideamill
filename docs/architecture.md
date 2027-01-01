@@ -309,6 +309,7 @@ type Session struct {
 	QuickText map[string]string    `json:"quick_text"` // latest -> what the person typed for that run; never nil
 	Settled   map[string]Settled   `json:"settled"`  // id of a question -> its answer; never nil
 	QuickChanges map[string]QuickChange `json:"quick_changes"` // 1, 2 and so on -> a message that went on with a chat; never nil
+	PlainQuestions map[string]PlainQuestion `json:"plain_questions"` // key of a finding in reviews -> how it is put to the person; never nil
 }
 
 // QuickChange is one message that went on with a chat, see "Changing the plan in the chat".
@@ -385,6 +386,13 @@ type ReviewFinding struct { // JSON: small letters; against and asks are left ou
 	Quote, Against            string // word for word; the second one only of a contradiction or a double
 	Wrong, Write              string
 	Asks                      string // a question that only the person can decide
+}
+
+// PlainQuestion has the words for the person; the finding keeps those for the specification. ReviewFinding.Key gives the key,
+// a SHA-256 over the finding. An entry leaves when no review has that finding any more.
+type PlainQuestion struct {
+	Title       string `json:"title"`
+	Recommended string `json:"recommended"`
 }
 
 // Revision is what one run of improving ended with, see "Improving a specification".
@@ -1230,6 +1238,7 @@ check by itself: it stops a release through the score or through one of these ch
 package review // internal/quality/review
 
 func Review(ctx context.Context, provider llm.Provider, sess *session.Session, known []quality.Finding) ([]session.ReviewFinding, error)
+func WithPlainQuestions(ctx context.Context, provider llm.Provider, sess *session.Session, known []quality.Finding) ([]session.ReviewFinding, map[string]session.PlainQuestion, error)
 func ForQuality(review session.Review) []quality.Finding
 ```
 
@@ -1248,6 +1257,9 @@ that do not fit the evidence, and tickets that are too large. It corrects nothin
 - **A repetition goes too**: a finding in the same category and at the same place as one of Go, if one of the two texts is a part of the other,
   or if Go says of a statement that no requirement comes from it. A finding with `against` is never a repetition of one of Go, because Go sees no contradictions.
 - **A `blocker`** needs a quote of the person or of a critical requirement; otherwise it counts as `major`. At most 20 findings stay, the worst first.
+- **Plain words.** A finding that is put to the person can have `plain_title` and `plain_answer`, which `review.md` wants without numbers such as R14, keys of
+  tickets, SHALL and orders such as "Add a requirement". They are not in `required`. If both are filled, `WithPlainQuestions` returns them beside the findings,
+  and they are stored in `plain_questions`. `Review` is the same call without them.
 - **Findings lapse.** `reviews` has them by `spec_sha256`, each with its `plan_sha256`. `Session.PresentReview` returns them only if both are the
   present ones. If a person takes a change back, they count again.
 - **A change after the review** makes the score worth nothing, because the findings are not in it. `Session.ReviewOutdated` is true if `reviews` has an
@@ -1301,8 +1313,11 @@ The answer of the call says `off` if `--spec-rounds` is 0: then no model is aske
 - **`design_edits`** is written by `PUT /spec` for each entry of the design that it changes, before the design is stored. A text counts only while the design has exactly these words.
   The older texts that still stand in a design of the session are kept, so a save that is refused takes no protection away.
 - **A question** comes from a finding with `asks`, from a finding about the brief, or from the model that improves. It has a recommendation and goes into `questions`, where at
-  most 4 (guided) or 2 (assisted) are open at once. In `autonomous` it becomes an open point of the brief. The brief changes in no other way. The model that improves does not
-  get the recommended answer, only that the question is open.
+  most 4 (guided) or 2 (assisted) are open at once. In `autonomous` it becomes an open point of the brief. The brief changes in no other way.
+- **Words of a question.** If `plain_questions` has the finding, the question shows that title and that answer, and neither `wrong` nor `write`. Its text is `asks`, or for a
+  finding about the brief without `asks` the title as a question. Without an entry the title is `wrong` and the recommendation is `write`. `improve.md` wants plain words too.
+- **What the model gets of it.** While a question is open, the model that improves gets only its text. After the answer it gets the finding with place, quote, `asks` and
+  `write`, which is a proposal and counts only as far as the answer agrees.
 - **Never twice.** `asked` of the newest revision has every question so far. One with the same text is not asked again, nor one at the same place that says the same in other words
   or is about the same quote, or, as the reasons of a check have no quote, about the same finding. Two questions are different if they ask for something else (who, when, how often), name another action (read, delete), or if each names a thing that the other
   does not while the rest is the same.

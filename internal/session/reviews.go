@@ -1,6 +1,13 @@
 package session
 
-import "github.com/itumor/ideamill/internal/plan"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"strings"
+
+	"github.com/itumor/ideamill/internal/plan"
+)
 
 // Review is what the independent reviewer found in one specification.
 type Review struct {
@@ -21,6 +28,30 @@ type ReviewFinding struct {
 	Wrong    string `json:"wrong"`             // what is wrong
 	Write    string `json:"write"`             // what to write instead
 	Asks     string `json:"asks,omitempty"`    // the question, if only the person can decide
+}
+
+// PlainQuestion is how a finding is put to the person: in words for somebody who does not write programs. The finding keeps
+// its own words, which are meant for the specification.
+type PlainQuestion struct {
+	Title       string `json:"title"`
+	Recommended string `json:"recommended"` // the answer, as the person could say it
+}
+
+// Key identifies the finding in Session.PlainQuestions.
+func (f ReviewFinding) Key() string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{f.Category, f.Severity, f.Place, f.Quote, f.Against, f.Wrong, f.Write, f.Asks}, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// keepPlainQuestions drops the entries whose finding is in no review of the session.
+func (s *Session) keepPlainQuestions() {
+	found := map[string]bool{}
+	for _, review := range s.Reviews {
+		for _, f := range review.Findings {
+			found[f.Key()] = true
+		}
+	}
+	maps.DeleteFunc(s.PlainQuestions, func(key string, _ PlainQuestion) bool { return !found[key] })
 }
 
 // PresentReview returns the review of the present plan with its present specification, if there is one. Every other one

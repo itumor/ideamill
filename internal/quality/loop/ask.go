@@ -52,10 +52,9 @@ func (r *runner) work() []task {
 			if f.Asks == "" && ofBrief(sess, f.Place) {
 				continue // see askReview
 			}
+			// Write can be an answer that nobody gave. So add lets a finding with a question pass only after the person said
+			// more, and improve.md says that their answer counts and not Write.
 			t := task{Place: f.Place, Evidence: f.Quote, Wrong: f.Wrong, Write: f.Write, Asks: f.Asks}
-			if f.Asks != "" {
-				t.Write = "" // it is an answer that nobody gave
-			}
 			if f.Against != "" {
 				t.Wrong += fmt.Sprintf(" The other place says: %q", f.Against)
 			}
@@ -139,9 +138,18 @@ func (r *runner) askReview() {
 	}
 }
 
-// questionOf returns the question that a finding of the review puts to the person, if it puts one.
+// questionOf returns the question that a finding of the review puts to the person, if it puts one. What is wrong and what to
+// write is worded for the specification, so the person sees it only if the reviewer gave no plain words.
 func (r *runner) questionOf(f session.ReviewFinding) (session.Question, bool) {
+	plain, ok := r.sess.PlainQuestions[f.Key()]
+	ok = ok && oneLine(plain.Title) != "" && oneLine(plain.Recommended) != ""
 	switch {
+	case ok && f.Asks != "":
+		return session.Question{Title: plain.Title, Text: f.Asks, Recommended: plain.Recommended}, true
+	case ok && ofBrief(r.sess, f.Place):
+		// The title makes the text another one for each finding. The rest has no word that sameQuestion compares.
+		text := strings.TrimRight(oneLine(plain.Title), ".:?! ") + ": what should it be?"
+		return session.Question{Title: plain.Title, Text: text, Recommended: plain.Recommended}, true
 	case f.Asks != "":
 		return session.Question{Title: f.Wrong, Text: f.Asks, Recommended: f.Write}, true
 	case ofBrief(r.sess, f.Place):

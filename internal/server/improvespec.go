@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"strconv"
 	"sync"
@@ -220,6 +221,7 @@ func storeImproved(v *session.Session, result *loop.Result) {
 	}
 	if result.Review != nil {
 		v.Reviews[specHash(v)] = *result.Review
+		maps.Copy(v.PlainQuestions, result.Plain) // the Store keeps those of the reviews that are there
 	}
 	v.Questions = append(v.Questions, result.Questions...)
 	for _, point := range result.OpenPoints {

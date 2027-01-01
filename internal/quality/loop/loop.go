@@ -45,8 +45,9 @@ type Result struct {
 	Spec    plan.Spec
 	Code    session.DesignCode // what the design rests on; only if HasCode
 	HasCode bool
-	Review  *session.Review // nil if the revision was not reviewed
-	Changed bool            // the plan or the specification is another one than before
+	Review  *session.Review                  // nil if the revision was not reviewed
+	Plain   map[string]session.PlainQuestion // for Session.PlainQuestions, also of findings that Review does not have
+	Changed bool                             // the plan or the specification is another one than before
 
 	Questions  []session.Question // new ones
 	OpenPoints []string           // new ones, without the mark; only in the mode autonomous
@@ -227,7 +228,7 @@ func (r *runner) lookAt(ctx context.Context, rev *revision) error {
 	defer cancel()
 	sess := r.at(*rev)
 	known := quality.Check(quality.Input{Session: sess}, r.Rubric, nil).Findings
-	findings, err := review.Review(ctx, r.Reviewer, sess, known)
+	findings, questions, err := review.WithPlainQuestions(ctx, r.Reviewer, sess, known)
 	var bad *openspec.SpecError
 	if errors.As(err, &bad) || errors.Is(err, openspec.ErrNoRequirement) {
 		return nil
@@ -236,6 +237,7 @@ func (r *runner) lookAt(ctx context.Context, rev *revision) error {
 		return err
 	}
 	rev.review = &session.Review{Plan: plan.Hash(rev.plan), Findings: findings}
+	maps.Copy(r.sess.PlainQuestions, questions)
 	return nil
 }
 
@@ -319,7 +321,7 @@ func (r *runner) result(start revision, stop string, problem error) *Result {
 		}
 	}
 	return &Result{
-		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review,
+		Plan: r.best.plan, Spec: r.best.spec, Code: r.best.code, HasCode: r.best.hasCode, Review: r.best.review, Plain: r.sess.PlainQuestions,
 		Changed: !same(r.best, start), Questions: r.questions, OpenPoints: r.points, Problem: problem,
 		Revision: session.Revision{
 			Time: time.Now().UTC().Round(0), Plan: plan.Hash(r.best.plan), Spec: r.best.spec,
