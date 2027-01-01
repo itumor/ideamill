@@ -33,14 +33,37 @@ export function nameProblem({ owner, name }) {
   return "";
 }
 
+const nameLimit = 50; // characters of a proposed name; GitHub allows 100
+
+// nameFrom proposes a name for the repo from the title of the idea. nameProblem accepts it, whatever the title is.
+export function nameFrom(title) {
+  const words = (title ?? "").normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  let name = (words.shift() ?? "new-idea").slice(0, nameLimit);
+  for (const word of words) {
+    if (name.length + 1 + word.length > nameLimit) break;
+    name += `-${word}`;
+  }
+  return name;
+}
+
 const readers = (wanted) => (wanted.private ? "only people with access to it can read it" : "everybody can read it");
 const kindOf = (wanted) => (wanted.private ? "private" : "public");
 
-// question says what will be created, before the person confirms.
-export function question(wanted) {
+// fullName names a new repo with who can read it, such as "private repo octo/shop".
+export const fullName = (wanted) => `${kindOf(wanted)} repo ${wanted.owner}/${wanted.name}`;
+
+// contentsOf says who can read a new repo and what it gets.
+export function contentsOf(wanted) {
   const license = wanted.license ? `the licence ${licenses.get(wanted.license) ?? wanted.license}` : "no licence";
-  return `Create the ${kindOf(wanted)} repo ${wanted.owner}/${wanted.name} on GitHub? It is ${kindOf(wanted)}: ${readers(wanted)}. It gets ${license}, a README with the brief, docs/roadmap.md with the plan, and the OpenSpec files.`;
+  return `It is ${kindOf(wanted)}: ${readers(wanted)}. It gets ${license}, a README with the brief, docs/roadmap.md with the plan, and the OpenSpec files.`;
 }
+
+// question says what will be created, before the person confirms.
+export const question = (wanted) => `Create the ${fullName(wanted)} on GitHub? ${contentsOf(wanted)}`;
+
+// begunText says that a new repo is not finished. button is what goes on with it.
+export const begunText = (begun, button) =>
+  `The ${fullName(begun)} was begun and is not finished: ${readers(begun)}. Press ${button}: it is not created twice.`;
 
 const $ = (id) => document.getElementById(id);
 
@@ -162,7 +185,7 @@ export function startNewRepo(changed) {
     $("newrepo-begun").hidden = !begun;
     write("newrepo-question", asked ? question(asked.wanted) : "");
     write("newrepo-create", asked ? `Create ${asked.wanted.owner}/${asked.wanted.name}` : "Create the repo");
-    write("newrepo-state", begun ? `The ${kindOf(begun)} repo ${begun.owner}/${begun.name} was begun and is not finished: ${readers(begun)}. Press “Go on”: it is not created twice.` : "");
+    write("newrepo-state", begun ? begunText(begun, "“Go on”") : "");
     // The buttons stay enabled for the focus; they do nothing while a call runs.
     for (const id of ["newrepo-create", "newrepo-back", "newrepo-go"]) {
       if (working) $(id).setAttribute("aria-disabled", "true");

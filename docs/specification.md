@@ -25,7 +25,7 @@ interview, the plan or the requirements fail. **Go on** in the chat, or the same
 not repeat what is done. See [One run for all steps](architecture.md#one-run-for-all-steps).
 
 An idea without a repo skips reading the code. You approve the plan with its specification before any issue is written. In **Quick start** one button under the
-roadmap does both: it approves exactly what the card shows and creates the issues. Giving tickets to a factory is a second approval.
+roadmap does both: it approves exactly what the card shows and creates the issues, and before them a new repo if you have none and confirmed its name and who can read it. Giving tickets to a factory is a second approval.
 
 ## The numbers
 

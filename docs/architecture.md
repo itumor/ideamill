@@ -186,21 +186,28 @@ the session stays as it is: "Details" leads there.
 
 ### The roadmap and one yes
 
-When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs` has the rules and `web/roadmappage.mjs` the page. It uses only routes that
-the page of a session has too, and stores nothing of its own: `issues`, `doubles` and the stage tell how far publishing is.
+When a run is `ready`, the chat shows one card below its lines. `web/roadmap.mjs` has the rules and `web/roadmappage.mjs` the page. It uses the routes that
+the page of a session has too, and beside them only `GET /newrepo`. It stores nothing of its own: `new_repos`, `issues`, `doubles` and the stage tell how far it is.
 
 - **The card** has the milestones, the epics with their tickets in the order of `waves`, how many tickets are `ready` by `scores`, and the assumptions with
   their reasons. Apart from them stand the points that only a person decides: the open points of the brief and `open` of the tickets.
 - **The repo** comes from `target` of `GET /quick`, with who can read it and what is missing, such as the token. `internal/server/quicktarget.go` asks with
-  `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card has a field, which sends `POST /repo`.
+  `github.Reader`, which cannot write, for 10 seconds at most. Without a repo the card offers two ways: a field for one that exists, which sends `POST /repo`, and a form for a new one.
+- **A new repo** on GitHub has an owner, a name, who can read it and a licence. `nameFrom` in `web/newrepo.mjs` proposes the name from the title of the session, and
+  `GET /newrepo` the owner, which is the one of the token; it is asked only when the card offers a new repo. If nobody knows the owner, the field stays empty. The repo is
+  private and without a licence unless the person chooses otherwise. Under the form stands who can read it and what it gets.
 - **The button** says what it does: "Create 12 issues in owner/name", the epics and tickets without those that a person left out. It calls `approve` with both
   hashes of the `readiness` from which the card was drawn, `publish` as a dry run, and `publish`. Without a press nothing but `GET` is sent.
+- **The button for a new repo** is "Create the private repo owner/name and 12 issues in it". It is there as soon as `nameProblem` accepts the names, and calls `POST /newrepo`
+  between `approve` and the dry run. If the name is taken, nothing is created, the card says so, and the focus goes to the name. If it breaks before the repo is finished,
+  `new_repos` has what the person confirmed: the form is gone, and the same button goes on with that repo, also after a reload. Once the repo is finished it is the one of
+  the session, and the button names the issues that are missing.
 - **It asks once more** only if the dry run names a double for which no choice is stored, or a public repo of which the card did not say so. The next press is the
   answer: a double without another choice is stored as `create`, and the same calls run again.
 - **A changed plan** or specification is refused by `approve` or `publish` with 409. Then nothing was created, and the card is drawn anew.
 - **Meanwhile** the page reads the session every two seconds and says how many issues exist. In the end each epic and ticket links to its issue, also after a reload.
   After a break the button names how many are missing and goes on, as `tracker.Publish` does. Closing the page while it publishes is such a break.
-- **With errors in the plan, without a repo or with a `problem` of the target** there is no button. The OpenSpec files can be downloaded all the same.
+- **With errors in the plan, without a repo and a usable name for a new one, or with a `problem` of the target** there is no button. The OpenSpec files can be downloaded all the same.
 
 ## Stages of a session
 
@@ -1267,6 +1274,7 @@ func CreateRepo(ctx context.Context, client NewRepoClient, s Session, r NewRepoR
 
 For an approved plan of a session without a repo, a person can create one on GitHub: owner, name, private (the default) or public, and a
 licence. The page shows the full name and who can read it, and sends the call only after a confirmation. Then the plan is published as usual.
+In a Quick start the button of the card is this confirmation, see "The roadmap and one yes".
 
 - **Refused before any call** unless exactly this plan is approved, and if the session has a repo, issues or another new repo that is not
   finished. A plan of which no OpenSpec files can be made is refused too. Publishing, releasing and this exclude each other for a session.
@@ -1774,6 +1782,7 @@ Each part registers its own routes in its own file of `internal/server`, so that
 | `POST /api/sessions/{id}/approve` | `{plan_sha256, spec_sha256}`; approves exactly this plan with its requirements and returns the session. `spec_sha256` is needed if the plan has a specification, and is left out otherwise. 404 without a plan, 409 if the plan or the specification has another hash, 422 if the plan has errors |
 | `GET /api/sessions/{id}/openspec.zip` | the saved plan as OpenSpec files in a ZIP archive; needs no approval and changes nothing. `proposal.md` of a specification that is not ready says DRAFT and the failed checks. 404 without a plan, 422 if it has errors, if it has no specification and no criterion with a condition and a result, or if its specification has a problem that makes valid files impossible, such as a change of a requirement that the repo does not have. See above |
 | `POST /api/sessions/{id}/publish` | `{dry_run, plan_sha256, repo}`, all three as the page showed them; returns the `tracker.Result` with `repo` and `public`, and with `warning` if the specification is not ready for a release. 409 before any call to the tracker without an approval of that hash, if the session has another plan, another repo or none, if its project is on another GitLab or Jira server, or while it is being published; 422 with the names of the fields if the project in Jira requires some that Ideamill cannot fill; 503 without a token, 404 if the tracker shows no such repo, 502, 503 or 504 if it refuses, has reached its limit or is too slow. See below |
+| `GET /api/sessions/{id}/newrepo` | `{owner}`: the login of the owner of the token, to whom a new repo would belong if the person names nobody else. It only reads, with the client that cannot write. 404 without the session, 503 without a token, 502 if GitHub does not say it |
 | `POST /api/sessions/{id}/newrepo` | `{plan_sha256, owner, name, private, license, confirmed}`; creates that repo with its first files, makes it the repo of the session and returns `{repo, private, commit}`. After an error the same call goes on. Without `private` it is private. 400 without `confirmed: true` or with a wrong name or licence; before any call to GitHub 409 unless exactly this plan is approved, if the session has a repo, issues or another unfinished new repo, or while it is being published, and 422 for the same reasons as `openspec.zip`; 409 too if the name exists, or if the new repo is gone, became public or has a commit of somebody else; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/release` | `{plan_sha256, repo, keys}`, as the page showed them; gives these tickets to Proofmill and returns `{released, already, not_released}`. 400 without keys; before any call to GitHub 409 for a project on GitLab or in Jira and unless exactly this plan is published in this repo, or while the session is being published or released, 409 with all reasons if a mandatory check fails, and 422 if a key is an epic, unknown or not `ready`; 503 without a token, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
 | `POST /api/sessions/{id}/specification` | `{plan_sha256, repo}`, as the page showed them; opens or updates the pull request with the OpenSpec files and returns `{number, branch, commit, created, edited}`; `edited` means that a person changed its text, which stays. Before any call to GitHub 409 unless exactly this plan is published in this repo, or while the session is being published or released, and 422 for the same reasons as `openspec.zip`; 409 too if the branch has a commit of somebody else, if the repo is empty or has these files already; 503 without a token, 404 if GitHub shows no such repo, 502, 503 or 504 if GitHub refuses, has reached its limit or is too slow. See above |
